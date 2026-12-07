@@ -42,7 +42,7 @@
 /* Photo galleries: a dense contact-sheet feel, with tight gaps and short rows,
    so no single frame takes over the screen. Phones get two-ish per row. */
 .justify--photos {
-  gap: 6px;
+  gap: 18px;
 }
 @media (max-width: 900px) {
   .justify.justify--photos {
@@ -52,7 +52,7 @@
 @media (max-width: 640px) {
   .justify.justify--photos {
     --row: 150px !important;
-    gap: 4px;
+    gap: 10px;
   }
 }
 
