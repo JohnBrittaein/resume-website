@@ -39,16 +39,20 @@
     --row: 220px !important;
   }
 }
-/* Photographs on phones: one per row, full width, at their natural shape. */
+/* Photo galleries: a dense contact-sheet feel, with tight gaps and short rows,
+   so no single frame takes over the screen. Phones get two-ish per row. */
+.justify--photos {
+  gap: 6px;
+}
+@media (max-width: 900px) {
+  .justify.justify--photos {
+    --row: 200px !important;
+  }
+}
 @media (max-width: 640px) {
-  .justify--photos .justify__item {
-    flex-basis: 100%;
-  }
-  .justify--photos {
-    margin-inline: calc(-1 * var(--gutter));
-  }
-  .justify--photos figcaption {
-    padding-inline: var(--gutter);
+  .justify.justify--photos {
+    --row: 150px !important;
+    gap: 4px;
   }
 }
 
