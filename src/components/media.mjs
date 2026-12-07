@@ -40,14 +40,21 @@ export function zoomable(image, { group, sizes, eager, className } = {}) {
 
 // Justified rows: every image keeps its own aspect ratio; rows fill the width.
 // Portrait and landscape mix freely; span: "full" gives an image its own row.
-export function gallery(images, { group = "gallery", row = 340, variant = "", captions = true, hero = false } = {}) {
+// `rows` mirrors the CSS row heights at smaller screens ([max-width, height] pairs)
+// so `sizes` tells the browser how wide each frame really renders; otherwise
+// phones download near-full-screen files for small thumbnails.
+export function gallery(images, { group = "gallery", row = 340, rows = null, variant = "", captions = true, hero = false } = {}) {
+  // Justified rows stretch to fill the width, so allow some headroom over ar * height.
+  const px = (ar, h) => `${Math.round(Math.min(ar, 2.5) * h * 1.4)}px`;
+  const sizesFor = (ar) =>
+    rows ? [...rows.map(([bp, h]) => `(max-width: ${bp}px) ${px(ar, h)}`), px(ar, row)].join(", ") : `(max-width: 640px) 100vw, ${Math.round(Math.min(ar, 2.5) * row * 1.1)}px`;
   return html`<div class="justify ${variant}" style="--row:${row}px">
     ${images.map((im, i) => {
       // Optional hero: the first landscape frame gets a row to itself.
       if (hero && i === 0 && ratioOf(im) >= 1.3) im = { ...im, span: "full" };
       const ar = ratioOf(im);
       return html`<figure class="justify__item${im.span === "full" ? " justify__item--full" : ""}" style="--ar:${ar}">
-        ${zoomable(im, { group, sizes: im.span === "full" ? "100vw" : `(max-width: 640px) 100vw, ${Math.round(Math.min(ar, 2.5) * row * 1.1)}px` })}
+        ${zoomable(im, { group, sizes: im.span === "full" ? "100vw" : sizesFor(ar) })}
         ${captions && im.caption ? html`<figcaption class="justify__cap">${im.caption}</figcaption>` : ""}
       </figure>`;
     })}
