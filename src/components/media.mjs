@@ -111,4 +111,22 @@ export function audioPlayer(track, { size = "" } = {}) {
   </div>`;
 }
 
+// Rows of audio clips played side by side, e.g. an original sample next to its resynthesis.
+export function comparisonTable({ columns, rows }) {
+  return html`<div class="compare">
+    ${columns.length ? html`<div class="compare__head mono" aria-hidden="true"><span></span>${columns.map((c) => html`<span>${c}</span>`)}</div>` : ""}
+    ${rows.map(
+      (r) => html`<div class="compare__row">
+        <span class="compare__label">${r.label}</span>
+        ${r.tracks.map(
+          (src, i) => html`<div class="compare__cell">
+            <span class="compare__col mono">${columns[i] || ""}</span>
+            ${audioPlayer({ src, title: `${r.label}, ${(columns[i] || `clip ${i + 1}`).toLowerCase()}` })}
+          </div>`
+        )}
+      </div>`
+    )}
+  </div>`;
+}
+
 export { esc };

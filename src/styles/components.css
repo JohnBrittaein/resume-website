@@ -821,3 +821,54 @@
   max-height: 88vh;
   object-fit: cover;
 }
+
+/* ---------- Audio comparison (original vs. processed) ---------- */
+.compare {
+  border-block: 1px solid var(--line);
+  margin-bottom: 2rem;
+}
+.compare__head,
+.compare__row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.7fr) 1fr 1fr;
+  gap: 0.5rem 1.25rem;
+  align-items: center;
+}
+.compare__head {
+  padding: 0.75rem 0 0.25rem;
+  color: var(--signal);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.compare__row {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+.compare__head + .compare__row {
+  border-top: 0;
+}
+.compare__label {
+  font-weight: 600;
+}
+/* Column names repeat in each cell only when the columns stack on phones. */
+.compare__col {
+  display: none;
+}
+@media (max-width: 640px) {
+  .compare__head {
+    display: none;
+  }
+  .compare__row {
+    grid-template-columns: 1fr;
+  }
+  .compare__cell {
+    display: grid;
+    grid-template-columns: 7.5rem 1fr;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .compare__col {
+    display: block;
+    color: var(--muted);
+  }
+}

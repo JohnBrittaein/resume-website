@@ -127,6 +127,16 @@ async function normalize(raw, { section, slug, dir, file }) {
     resolveAsset(a.src, dir, label);
     return { ...a, title: a.title || raw.title };
   });
+  // Side-by-side audio comparisons: { columns: ["Sample", "Resynthesized"], rows: [{ label, tracks: [src, src] }] }
+  item.comparisons = raw.comparisons
+    ? {
+        columns: raw.comparisons.columns || [],
+        rows: raw.comparisons.rows.map((r) => {
+          r.tracks.forEach((src) => resolveAsset(src, dir, label));
+          return r;
+        }),
+      }
+    : null;
   item.documents = (raw.documents || []).map((d) => {
     resolveAsset(d.file, dir, label);
     return d;

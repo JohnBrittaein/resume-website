@@ -1,6 +1,6 @@
 import { html, md, isTodo } from "../../scripts/lib/html.mjs";
 import { url } from "../../scripts/lib/paths.mjs";
-import { audioPlayer, videoEmbed, embed, picture, zoomable } from "../components/media.mjs";
+import { audioPlayer, comparisonTable, videoEmbed, embed, picture, zoomable } from "../components/media.mjs";
 import { pageHead, breadcrumbs, specList, linkList, credits, prevNext, arrow } from "../components/ui.mjs";
 
 // Items that live in Music, plus Work items cross-listed with alsoIn: ["music"].
@@ -28,7 +28,9 @@ function track(item, n, site) {
     <span class="track__play">
       ${a
         ? audioPlayer(a)
-        : item.video
+        : item.comparisons
+          ? html`<a class="more mono" href="${url(item.url)}">Hear the comparisons ${arrow}</a>`
+          : item.video
           ? html`<a class="more mono" href="${url(item.url)}">Watch the demo ${arrow}</a>`
           : html`<a class="more mono" href="${url(item.url)}">Details ${arrow}</a>`}
     </span>
@@ -96,6 +98,7 @@ export function musicItem(ctx, item) {
   <div class="item__grid">
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}
+      ${item.comparisons ? comparisonTable(item.comparisons) : ""}
       ${item.video ? videoEmbed(item.video) : ""}
       ${item.embeds.map(embed)}
       ${item.cover && !item.video ? html`<figure class="item__figure item__figure--cover">${zoomable(item.cover, { group: item.slug, sizes: "(max-width: 900px) 100vw, 60vw" })}</figure>` : ""}
