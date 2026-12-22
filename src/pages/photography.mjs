@@ -105,7 +105,8 @@ ${prevNext(shoots, item)}`;
     path: item.url,
     section: "photography",
     theme: "dark",
-    title: item.title,
+    // pageTitle: optional browser-tab title, so repeat shows by one band stay distinct.
+    title: item.pageTitle || item.title,
     description: item.summary || `${item.title}: ${[item.categoryLabel, item.dateText, item.location].filter(Boolean).join(", ")}. Photography by ${site.name}.`,
     og: item.og,
     ogType: "article",
