@@ -8,7 +8,7 @@ import { pageHead, breadcrumbs, specList, linkList, credits, prevNext, KIND_LABE
 function videoList(items) {
   return items
     .filter((i) => (i.section === "video" || i.video) && (i.video || i.placeholder))
-    .map((i) => ({ item: i, category: i.section === "video" ? i.category : "demos" }));
+    .flatMap((i) => (i.videos.length ? i.videos : [null]).map((v) => ({ item: v ? { ...i, video: v } : i, category: i.section === "video" ? i.category : "demos" })));
 }
 
 function tile({ item }) {
@@ -21,7 +21,7 @@ function tile({ item }) {
     ${videoEmbed(item.video)}
     <figcaption>
       <span class="vtile__meta mono">${demo ? `${KIND_LABEL[item.kind]} demo` : item.categoryLabel}${item.year ? ` · ${item.year}` : ""}</span>
-      <a class="vtile__title" href="${url(item.url)}">${item.title} ${arrow}</a>
+      <a class="vtile__title" href="${url(item.url)}">${item.title}${item.video.caption ? `: ${item.video.caption}` : ""} ${arrow}</a>
     </figcaption>
   </figure>`;
 }

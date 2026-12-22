@@ -142,10 +142,13 @@ async function normalize(raw, { section, slug, dir, file }) {
     return d;
   });
 
-  if (raw.video) {
-    const v = typeof raw.video === "string" ? { youtube: raw.video } : raw.video;
-    item.video = { aspect: "16/9", title: raw.title, ...v };
-  }
+  // `video` is one video or a list; item.video is the first, item.videos all of them.
+  item.videos = (Array.isArray(raw.video) ? raw.video : raw.video ? [raw.video] : []).map((v) => ({
+    aspect: "16/9",
+    title: raw.title,
+    ...(typeof v === "string" ? { youtube: v } : v),
+  }));
+  if (item.videos.length) item.video = item.videos[0];
 
   item.summary = raw.summary || firstSentence(raw.description);
   item.lede = raw.summary || "";

@@ -85,7 +85,7 @@ export function workItem(ctx, item) {
     ? html`<div class="prose item__intro">${md(item.description, { placeholders: site.showPlaceholders })}</div>`
     : html`<div class="item__grid">
     <div class="item__main">
-      ${item.video ? html`<div class="item__stage${item.video.aspect === "9/16" ? " item__stage--tall" : ""}">${videoEmbed(item.video)}</div>` : ""}
+      ${item.videos.map((v) => html`<div class="item__stage${v.aspect === "9/16" ? " item__stage--tall" : ""}">${videoEmbed(v)}</div>`)}
       ${lead ? html`<figure class="item__figure">${zoomable(lead, { group: item.slug, sizes: "(max-width: 900px) 100vw, 62vw" })}${lead.caption ? html`<figcaption class="mono">${lead.caption}</figcaption>` : ""}</figure>` : ""}
       ${section("Overview", md(item.description, { placeholders: site.showPlaceholders }))}
       ${item.problem ? section("Problem", md(item.problem)) : ""}

@@ -99,7 +99,7 @@ export function musicItem(ctx, item) {
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}
       ${item.comparisons ? comparisonTable(item.comparisons) : ""}
-      ${item.video ? videoEmbed(item.video) : ""}
+      ${item.videos.map((v) => html`<div class="item__stage${v.aspect === "9/16" ? " item__stage--tall" : ""}">${videoEmbed(v)}</div>`)}
       ${item.embeds.map(embed)}
       ${item.cover && !item.video ? html`<figure class="item__figure item__figure--cover">${zoomable(item.cover, { group: item.slug, sizes: "(max-width: 900px) 100vw, 60vw" })}</figure>` : ""}
       <div class="prose">${md(item.description, { placeholders: site.showPlaceholders })}</div>

@@ -25,6 +25,10 @@ export default {
   role: "Sole developer: designed and built the engine, the studio, and the Max patch, with weekly research meetings shaping the design.",
   tools: ["Cycling '74 Max", "JavaScript", "Web MIDI", "Python (build script)", "SVG"],
   skills: ["Algorithmic composition", "Generative graphics", "Real-time audio/MIDI", "UI design", "Data modeling"],
+  video: [
+    { youtube: "bjIDM_0kh7M", title: "Audio Visual Color Project demo" },
+    { youtube: "okI3FNkWGEc", aspect: "9/16", title: "Audio Visual Color Project short", caption: "short" },
+  ],
   images: [
     { src: "/images/projects/avc-geometry-editor.png", alt: "The studio's combine tab with a custom arrow-shaped geometry being drawn on an 8 by 8 grid", caption: "Drawing a new geometry" },
     { src: "/images/projects/avc-connections.png", alt: "List of connections such as pitch from height on page and loudness from color brightness", caption: "Connections: shape properties mapped to sound and visuals" },
