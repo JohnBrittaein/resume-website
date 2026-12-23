@@ -51,6 +51,15 @@ export default {
       { label: "Musician", href: "/music/" },
       { label: "Artist", href: "/art/" },
     ],
+    // Rotating banner at the top of the homepage, in this order.
+    // { show: "latest" } is always the newest show; { release: "latest" } the newest music release.
+    // Others name an item by section and folder; `photo` (optional) picks a specific image.
+    banner: [
+      { show: "latest" },
+      { section: "work", slug: "fpga-looper", photo: "20260513_233106", label: "Engineering" },
+      { release: "latest" },
+      { section: "art", slug: "johns-wacky-world-vol-1", photo: "Cigarette Coyote", label: "Art" },
+    ],
     tiles: {
       photography: [
         ["dsm-street-style-open-2026", "DSC06408"],

@@ -35,6 +35,48 @@ export function homePage(ctx) {
   const artPick = t.art ? pick(t.art) : artSeries[0]?.cover;
   const workPick = t.work ? pick(t.work) : engineering.find((i) => i.cover)?.cover;
 
+  // Rotating banner slides (content/site.js → home.banner).
+  const slides = (site.home?.banner || [])
+    .map((b) => {
+      let item, image, kicker = b.label;
+      if (b.show === "latest") (item = shows[0]), (kicker ||= "Latest show");
+      else if (b.release === "latest") (item = latest), (kicker ||= "Latest release");
+      else item = real.find((i) => i.section === b.section && i.slug === b.slug);
+      if (!item) return null;
+      image = (b.photo && item.images.find((im) => im.id === b.photo)) || item.cover;
+      if (!image) return null;
+      const sub = [item.dateText, item.location, item.subtitle].filter(Boolean).join(" · ");
+      return { item, image, kicker: kicker || item.categoryLabel || "", sub };
+    })
+    .filter(Boolean);
+
+  const banner = slides.length
+    ? html`<section class="banner wrap-wide" aria-roledescription="carousel" aria-label="Featured" data-banner>
+  <div class="banner__track">
+    ${slides.map((s, i) => {
+      const wide = ratioOf(s.image) >= 1.2;
+      return html`<a class="banner__slide${wide ? "" : " banner__slide--fit"}" href="${url(s.item.url)}" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${slides.length}: ${s.item.title}"${i ? html` aria-hidden="true" tabindex="-1"` : ""} data-slide>
+      ${wide ? "" : html`<span class="banner__backdrop" aria-hidden="true">${picture(s.image, { sizes: "50vw", alt: "" })}</span>`}
+      ${picture(s.image, { sizes: wide ? "(max-width: 1440px) 100vw, 1440px" : "(max-width: 700px) 100vw, 60vw", eager: i === 0, alt: s.image.alt, className: "banner__img" })}
+      <span class="banner__cap">
+        <span class="banner__kicker mono">${s.kicker}</span>
+        <span class="banner__title">${s.item.title} ${arrow}</span>
+        ${s.sub ? html`<span class="banner__sub mono">${s.sub}</span>` : ""}
+      </span>
+    </a>`;
+    })}
+  ${slides.length > 1
+    ? html`<div class="banner__controls">
+    <button class="banner__btn" type="button" data-banner-prev aria-label="Previous slide">←</button>
+    <span class="banner__dots">${slides.map((s, i) => html`<button class="banner__dot" type="button" data-banner-dot="${i}" aria-label="Show slide ${i + 1}: ${s.item.title}"${i ? "" : html` aria-current="true"`}></button>`)}</span>
+    <button class="banner__btn" type="button" data-banner-next aria-label="Next slide">→</button>
+    <button class="banner__btn banner__pause mono" type="button" data-banner-pause aria-label="Pause slideshow">❚❚</button>
+  </div>`
+    : ""}
+  </div>
+</section>`
+    : "";
+
   const label = (name, note) => html`<span class="tile__label"><span class="tile__name">${name} ${arrow}</span><span class="tile__note mono">${note}</span></span>`;
 
   const body = html`
@@ -47,6 +89,8 @@ export function homePage(ctx) {
     </nav>
   </div>
 </section>
+
+${banner}
 
 <section class="mosaic wrap" aria-label="Sections">
   <a class="tile tile--photo" href="${url("/photography/")}">
