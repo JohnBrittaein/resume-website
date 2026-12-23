@@ -14,12 +14,12 @@
   height: var(--header-h);
 }
 .wordmark {
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   font-size: 1.35rem;
   letter-spacing: 0.02em;
   line-height: 1;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -31,7 +31,7 @@
 .nav a {
   font-family: var(--font-mono);
   font-size: 0.85rem;
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   text-decoration: none;
@@ -94,8 +94,8 @@
   gap: 1rem;
   padding: 0.55rem 0;
   font-size: clamp(2rem, 9vw, 3.5rem);
-  font-weight: 800;
-  text-shadow: var(--glow);
+  font-weight: var(--fw-display);
+  text-shadow: var(--glow-soft);
   text-transform: uppercase;
   line-height: 1;
   text-decoration: none;
@@ -208,10 +208,10 @@ main {
 }
 .cta__title {
   font-size: clamp(2rem, 1rem + 3.6vw, 4.25rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
   grid-row: span 2;
 }
 .cta__text {
@@ -258,10 +258,10 @@ main {
 .pager__title {
   color: var(--fg);
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.1;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .pager__link:hover .pager__title {
   text-decoration: underline;
@@ -283,11 +283,11 @@ main {
 }
 .site-footer__say {
   font-size: clamp(1.5rem, 1rem + 2vw, 2.5rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.05;
   max-width: 20ch;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .site-footer__mail {
   font-size: var(--fs-lede);

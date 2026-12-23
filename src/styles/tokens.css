@@ -15,6 +15,10 @@
 :root {
   --font-sans: "Inconsolata", ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
   --font-mono: var(--font-sans);
+  /* Weights: headings and display type stay light (the banner's look);
+     small labels and buttons get a touch more weight to stay readable. */
+  --fw-display: 400;
+  --fw-strong: 500;
 
   --signal: #ffd900;
   --signal-ink: #111111;

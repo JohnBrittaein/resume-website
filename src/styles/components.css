@@ -320,7 +320,7 @@
   border-bottom: 1px solid var(--line);
   text-decoration: none;
   font-size: var(--fs-small);
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 .links a:hover {
   color: var(--link-hover-fg);
@@ -396,7 +396,7 @@
 }
 .work-row__title {
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.15;
 }
@@ -477,7 +477,7 @@
   place-items: center;
   height: 100%;
   font-size: clamp(3rem, 8vw, 6rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   color: var(--muted);
 }
 .card--music .card__media {
@@ -496,7 +496,7 @@
 }
 .card__title {
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.1;
 }
@@ -720,7 +720,7 @@
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   min-height: 2.75rem;
@@ -755,7 +755,7 @@
   border: 1px solid var(--signal);
   color: var(--signal);
   font-size: 0.7rem;
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.08em;
   line-height: 1.4;
   text-shadow: none;
@@ -848,7 +848,7 @@
   border-top: 0;
 }
 .compare__label {
-  font-weight: 600;
+  font-weight: var(--fw-strong);
 }
 /* Column names repeat in each cell only when the columns stack on phones. */
 .compare__col {

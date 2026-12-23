@@ -16,13 +16,13 @@
   /* 13 monospace characters at 0.5em each = 6.5em, so 100cqi / 6.6 fills the width. */
   font-size: 13vw;
   font-size: 15.1cqi;
-  font-weight: 900;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 0.9;
   letter-spacing: 0;
   margin: 0.15em 0 0;
   white-space: nowrap;
-  text-shadow: 0 0 10px rgba(200, 200, 200, 0.7), 0 0 2px rgba(255, 255, 255, 0.9);
+  text-shadow: var(--glow-soft);
 }
 .hero__intro {
   display: grid;
@@ -33,10 +33,10 @@
 }
 .hero__lead {
   font-size: var(--fs-h2);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.05;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .hero__text {
   font-size: var(--fs-lede);
@@ -118,10 +118,10 @@
 .directory__label {
   container-type: inline-size;
   font-size: clamp(1.8rem, 3.6vw, 4rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
   overflow-wrap: anywhere;
 }
 .directory__text {
@@ -322,10 +322,10 @@
 }
 .shoot__title {
   font-size: clamp(1.4rem, 1rem + 1.4vw, 2.3rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.05;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .shoot:hover .shoot__title {
   text-decoration: underline;
@@ -410,11 +410,11 @@
 .track__title {
   display: inline;
   font-size: clamp(1.25rem, 1rem + 1.1vw, 1.9rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.1;
   text-decoration: none;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 a.track__title:hover {
   color: var(--signal);
@@ -477,7 +477,7 @@ a.track__title:hover {
 }
 .vtile__title {
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.05;
   text-decoration: none;
@@ -579,7 +579,7 @@ a.track__title:hover {
   gap: 1rem;
   margin-top: 0.9rem;
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
 }
 .art-strip__label .mono {
@@ -623,7 +623,7 @@ a.track__title:hover {
   font-size: var(--fs-small);
 }
 .writing__title {
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   line-height: 1.3;
 }
 .writing__item:hover .writing__title {
@@ -657,7 +657,7 @@ a.track__title:hover {
   padding-top: 1rem;
   border-top: 1px solid var(--line-strong);
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.25;
 }
@@ -701,7 +701,7 @@ a.track__title:hover {
   margin-top: 1.5rem;
 }
 .entry__title {
-  font-weight: 700;
+  font-weight: var(--fw-strong);
 }
 .entry__role {
   margin-top: 0.35rem;
@@ -737,7 +737,7 @@ a.track__title:hover {
 }
 .contact__mail {
   font-size: clamp(1.3rem, 1rem + 1.4vw, 2.1rem);
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   overflow-wrap: anywhere;
   text-decoration-thickness: 2px;
 }
@@ -770,10 +770,10 @@ a.track__title:hover {
 }
 .photo-cta__title {
   font-size: clamp(1.6rem, 1rem + 1.6vw, 2.5rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.05;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .photo-cta:hover .photo-cta__title {
   color: var(--signal);
@@ -812,7 +812,7 @@ a.track__title:hover {
 
 .notfound a {
   font-size: var(--fs-h3);
-  font-weight: 700;
+  font-weight: var(--fw-strong);
 }
 
 /* ================= Additions (v3.1) ================= */
@@ -922,10 +922,10 @@ a.track__title:hover {
 }
 .pcard__title {
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.15;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .pcard:hover .pcard__title {
   color: var(--signal);
@@ -1015,11 +1015,11 @@ a.track__title:hover {
 }
 .release__title {
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1.1;
   text-decoration: none;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
   margin-top: 0.3rem;
 }
 .release__title:hover {
@@ -1052,12 +1052,12 @@ a.track__title:hover {
   gap: 0.25rem 0.75rem;
   margin: 0.4rem 0 clamp(1.5rem, 3vw, 2.5rem);
   font-size: clamp(1.15rem, 0.9rem + 1.3vw, 2rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
 }
 .hero__roles a {
   text-decoration: none;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .hero__roles a:hover {
   color: var(--signal);
@@ -1137,10 +1137,10 @@ a.track__title:hover {
 }
 .tile__name {
   font-size: clamp(1.3rem, 1rem + 1.2vw, 2.1rem);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .tile:hover .tile__name {
   color: var(--signal);
@@ -1172,10 +1172,10 @@ a.track__title:hover {
 .latest__cover img { width: 100%; aspect-ratio: 1; object-fit: cover; }
 .latest__title {
   font-size: var(--fs-h3);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   text-decoration: none;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .latest__title:hover { color: var(--signal); }
 .latest__date { color: var(--muted); margin: 0.35rem 0 0.9rem; }

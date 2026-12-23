@@ -28,6 +28,15 @@ ol,
 ul {
   margin: 0;
 }
+/* Headings are light by default; size, not weight, carries the hierarchy. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: var(--fw-display);
+}
 ol,
 ul {
   padding: 0;
@@ -142,22 +151,22 @@ a {
 }
 .page-title {
   font-size: var(--fs-h1);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 0.95;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .page-title--item {
   font-size: clamp(2.2rem, 1rem + 4.2vw, 4.75rem);
 }
 .section-title {
   font-size: var(--fs-h2);
-  font-weight: 800;
+  font-weight: var(--fw-display);
   text-transform: uppercase;
   line-height: 1;
-  text-shadow: var(--glow);
+  text-shadow: var(--glow-soft);
 }
 .lede {
   font-size: var(--fs-lede);
@@ -216,7 +225,7 @@ code {
   color: var(--fg);
   font-family: var(--font-mono);
   font-size: 0.9rem;
-  font-weight: 700;
+  font-weight: var(--fw-strong);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   text-decoration: none;
