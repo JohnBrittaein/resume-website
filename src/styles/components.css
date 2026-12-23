@@ -540,7 +540,7 @@
   background: color-mix(in srgb, var(--fg) 4%, transparent);
   border: 1px solid var(--line);
   border-bottom-color: var(--line-strong);
-  border-radius: 0;
+  border-radius: var(--radius);
   font-size: 1rem;
   color-scheme: inherit;
 }

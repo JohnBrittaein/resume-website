@@ -18,6 +18,8 @@
   /* Weights: headings and display type stay light (the banner's look);
      small labels and buttons get a touch more weight to stay readable. */
   --fw-display: 400;
+  /* Corner rounding for images, cards, buttons and fields: just enough to soften edges. */
+  --radius: 4px;
   --fw-strong: 500;
 
   --signal: #ffd900;

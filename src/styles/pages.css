@@ -1359,3 +1359,40 @@ a.track__title:hover {
     transition: none;
   }
 }
+
+/* ---------- Soft corners ----------
+   One small radius (--radius in tokens.css) on everything that frames an image
+   or acts as a control. Containers clip, so hover zooms keep their corners. */
+.zoom,
+.video,
+.card__media,
+.tgrid__item .zoom,
+.work-row__thumb,
+.directory__thumb,
+.shoot__media,
+.pcard__media,
+.release__cover,
+.latest__cover,
+.photo-band__item,
+.item__figure,
+.tile,
+.tile__img,
+.banner__track,
+.ph,
+.embed iframe {
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.photo-band__item img,
+.item__figure img,
+.latest__cover img,
+.justify__item img {
+  border-radius: var(--radius);
+}
+.btn,
+.filter,
+.banner__btn,
+.pager__link,
+.lightbox__stage img {
+  border-radius: var(--radius);
+}
