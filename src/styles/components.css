@@ -872,3 +872,41 @@
     color: var(--muted);
   }
 }
+
+/* ---------- Even thumbnail grid (projects, art previews) ---------- */
+.tgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-min, 260px), 100%), 1fr));
+  gap: 18px;
+}
+.tgrid__item {
+  min-width: 0;
+}
+.tgrid__item .zoom {
+  aspect-ratio: var(--tile-ar, 4 / 3);
+  overflow: hidden;
+  background: var(--surface);
+}
+.tgrid__item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.5s var(--ease);
+}
+.tgrid__item .zoom:hover img {
+  transform: scale(1.03);
+}
+.tgrid__cap {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 0.5rem;
+}
+@media (max-width: 640px) {
+  .tgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}

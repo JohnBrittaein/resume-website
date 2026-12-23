@@ -1,6 +1,6 @@
 import { html, md } from "../../scripts/lib/html.mjs";
 import { url } from "../../scripts/lib/paths.mjs";
-import { gallery } from "../components/media.mjs";
+import { gallery, grid } from "../components/media.mjs";
 import { pageHead, breadcrumbs, linkList, credits, prevNext, arrow, badge } from "../components/ui.mjs";
 
 // How many pieces of each series to show on the /art/ overview.
@@ -22,7 +22,7 @@ ${pageHead({
         <p class="section-note mono">${[s.categoryLabel, `${s.images.length} pieces`, s.year].filter(Boolean).join(" · ")}</p>
       </div>
       ${s.lede ? html`<p class="art-series__lede">${s.lede}</p>` : ""}
-      ${gallery(s.images.slice(0, PREVIEW), { group: s.slug, row: 300, captions: true })}
+      ${grid(s.images.slice(0, PREVIEW), { group: s.slug, ratio: "1 / 1", min: 200 })}
       <p class="art-series__more"><a class="more mono" href="${url(s.url)}">${s.images.length > PREVIEW ? `All ${s.images.length} pieces` : "View the series"} ${arrow}</a></p>
     </section>`
   )}

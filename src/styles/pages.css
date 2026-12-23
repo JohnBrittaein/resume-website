@@ -221,24 +221,20 @@
   gap: clamp(2rem, 4vw, 3.5rem) calc(var(--gap) * 2);
   align-items: start;
 }
+/* Two across, then three across; every card is the same 4:3 shape. */
 .recent__grid > * {
   grid-column: span 4;
 }
-.recent__grid > :nth-child(5n + 1) {
-  grid-column: span 7;
-}
+.recent__grid > :nth-child(5n + 1),
 .recent__grid > :nth-child(5n + 2) {
-  grid-column: span 5;
+  grid-column: span 6;
 }
-.recent__grid > :nth-child(5n + 2) .card__media {
-  aspect-ratio: 4 / 5;
+.recent__grid .card__media {
+  aspect-ratio: 4 / 3;
 }
 @media (max-width: 760px) {
   .recent__grid > * {
     grid-column: 1 / -1 !important;
-  }
-  .recent__grid > :nth-child(5n + 2) .card__media {
-    aspect-ratio: 4 / 3;
   }
 }
 
@@ -449,23 +445,19 @@ a.track__title:hover {
   color: var(--muted);
   font-weight: 400;
 }
+/* Every video sits in the same 16:9 frame on an even grid; tall clips are
+   pillarboxed by the player instead of getting a differently shaped tile. */
 .vgrid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr));
   gap: clamp(1.5rem, 3vw, 2.5rem) calc(var(--gap) * 2);
-  align-items: flex-start;
-}
-.vgrid::after {
-  content: "";
-  flex-grow: 999999;
+  align-items: start;
 }
 .vtile {
-  flex: calc(var(--ar) * 100) 1 calc(var(--ar) * 300px);
-  min-width: min(15rem, 100%);
-  max-width: 100%;
+  min-width: 0;
 }
 .vtile .video {
-  --ar: inherit;
+  aspect-ratio: 16 / 9;
 }
 .vtile figcaption {
   display: grid;

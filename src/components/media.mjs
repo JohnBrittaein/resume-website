@@ -61,6 +61,19 @@ export function gallery(images, { group = "gallery", row = 340, rows = null, var
   </div>`;
 }
 
+// Even grid: every thumbnail gets the same frame (cropped to fill), so mixed
+// photos, screenshots and diagrams line up. The lightbox shows each image whole.
+export function grid(images, { group = "gallery", ratio = "4 / 3", min = 260, captions = false } = {}) {
+  return html`<div class="tgrid" style="--tile-ar:${ratio};--tile-min:${min}px">
+    ${images.map(
+      (im) => html`<figure class="tgrid__item">
+        ${zoomable(im, { group, sizes: `(max-width: 640px) 50vw, ${Math.round(min * 1.6)}px` })}
+        ${captions && im.caption ? html`<figcaption class="tgrid__cap">${im.caption}</figcaption>` : ""}
+      </figure>`
+    )}
+  </div>`;
+}
+
 // Clearly-marked empty slot for content that doesn't exist yet.
 export function placeholderFrame({ label = "[ADD PHOTOGRAPH]", ratio = 1.5, note = "" } = {}) {
   return html`<div class="ph" style="--ar:${ratio}" role="img" aria-label="Placeholder: ${label}">

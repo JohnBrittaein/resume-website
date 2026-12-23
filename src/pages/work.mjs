@@ -1,6 +1,6 @@
 import { html, md, isTodo, linkAttrs } from "../../scripts/lib/html.mjs";
 import { url } from "../../scripts/lib/paths.mjs";
-import { picture, zoomable, gallery, videoEmbed, ratioOf } from "../components/media.mjs";
+import { picture, zoomable, gallery, grid, videoEmbed, ratioOf } from "../components/media.mjs";
 import { pageHead, breadcrumbs, filters, workRow, specList, linkList, credits, prevNext, arrow, extArrow, badge } from "../components/ui.mjs";
 
 // Engineering entries, plus items from other sections cross-listed with alsoIn: ["work"].
@@ -107,7 +107,7 @@ export function workItem(ctx, item) {
     </aside>
   </div>`}
 </article>
-${rest.length ? html`<div class="wrap-wide item__gallery">${gallery(rest, { group: item.slug, row: isArt ? 360 : 300 })}</div>` : ""}
+${rest.length ? html`<div class="wrap-wide item__gallery">${grid(rest, { group: item.slug, captions: true })}</div>` : ""}
 ${prevNext(siblings, item)}`;
 
   return {
