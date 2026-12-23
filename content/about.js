@@ -5,18 +5,18 @@ export default {
 
   // Paragraphs support [links](https://…), **bold**, and *italics*.
   intro: [
-    "Computer engineer in Des Moines, Iowa, building software and lab automation at Ames National Laboratory. Computer Engineering at Iowa State University, minor in Music Technology. Outside the lab, I photograph concerts and events and make music.",
+    "Computer engineer in Des Moines, Iowa, building software and lab automation at Ames National Laboratory. B.S. in Computer Engineering from Iowa State University (2026), minor in Music Technology. Outside the lab, I photograph concerts and events and make music.",
   ],
   // One line for the homepage "About" block.
-  short: "Computer engineer in Des Moines: software and lab automation at Ames National Laboratory, Computer Engineering at Iowa State University. Also a concert photographer and musician.",
+  short: "Computer engineer in Des Moines: software and lab automation at Ames National Laboratory, Iowa State Computer Engineering graduate. Also a concert photographer and musician.",
 
   education: [
     {
       school: "Iowa State University",
       place: "Ames, IA",
       url: "https://www.iastate.edu/",
-      degree: "Bachelor of Computer Engineering, minor in Music Technology",
-      notes: ["GPA: 3.38 (current)"],
+      degree: "Bachelor of Science in Computer Engineering, minor in Music Technology",
+      notes: ["Graduated December 2026", "GPA: 3.41"],
     },
     {
       school: "Des Moines Area Community College",
@@ -74,8 +74,12 @@ export default {
         { label: "FPGA Development", href: "/work/fpga-looper/" },
         { label: "Computer Architecture", href: "/work/mips-cpus/" },
         "Circuit Design",
-        { label: "PCB & Enclosure Fabrication", href: "/work/multi-effects-looper/" },
+        { label: "PCB Design", href: "/work/multi-effects-looper/" },
+        { label: "Enclosure Fabrication", href: "/work/multi-effects-looper/" },
+        { label: "Real-Time Systems", href: "/work/fpga-looper/" },
+        { label: "IoT Devices", href: "/work/cyflybot/" },
         { label: "Robotics & Sensor Fusion", href: "/work/#robotics" },
+        { label: "ROS 2", href: "/work/cyflybot/" },
         { label: "LabVIEW", href: "/work/rxn-rover/" },
         { label: "Quartus Prime", href: "/work/twelve-step-sequencer/" },
         { label: "Vivado", href: "/work/fpga-looper/" },
@@ -99,6 +103,7 @@ export default {
       items: [
         { label: "3D Modeling & Animation", href: "/art/3d-renders/" },
         { label: "Music Production", href: "/music/" },
+        { label: "Sound Synthesis", href: "/music/additive-resynthesis/" },
         { label: "Blender", href: "/art/3d-renders/" },
         { label: "Cinema 4D", href: "/art/3d-renders/" },
         "Adobe Photoshop",
