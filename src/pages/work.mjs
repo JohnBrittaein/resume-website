@@ -59,6 +59,40 @@ ${pageHead({
   };
 }
 
+// Playable browser games, keyed by an item's `game` field.
+const games = {
+  "wackah-mole": () => html`<section class="whack" data-wackah="${url("/games/wackah-mole/")}" aria-label="Play Wackah Mole">
+  <div class="whack__field" data-wm-field style="background-image: url('${url("/games/wackah-mole/field.webp")}')">
+    <div class="whack__overlay" data-wm-overlay>
+      <p class="whack__msg" data-wm-msg><strong class="whack__big">Wackah Mole</strong>Bonk the moles before they duck back down. Leave the angry ones alone, they bite.<br>The moles learn where you're slow as you play.</p>
+      <button class="btn btn--solid" type="button" data-wm-start>Start</button>
+      <noscript><p class="whack__msg">The game needs JavaScript.</p></noscript>
+    </div>
+  </div>
+  <div class="whack__panel">
+    <div class="whack__hud">
+    <dl class="whack__stats">
+      <div><dt class="mono">Score</dt><dd data-wm-score>0</dd></div>
+      <div><dt class="mono">Best</dt><dd data-wm-best>0</dd></div>
+      <div><dt class="mono">Moles</dt><dd data-wm-moles>1</dd></div>
+    </dl>
+    <div class="whack__meter">
+      <p class="mono whack__label" id="wm-health">Health</p>
+      <div class="whack__health" data-wm-health role="meter" aria-labelledby="wm-health" aria-valuemin="0" aria-valuemax="5" aria-valuenow="5"></div>
+    </div>
+    </div>
+    <div class="whack__brain">
+      <label class="whack__toggle"><input type="checkbox" data-wm-brain-toggle> Show the mole brain</label>
+      <p class="whack__note">Rings show which holes the moles have learned to like (yellow, where you're slow) or avoid (red). They share one Q-learning brain that keeps learning across visits: <span data-wm-updates>0</span> updates so far.</p>
+      <div class="whack__buttons">
+        <button class="btn" type="button" data-wm-sound>Sound: on</button>
+        <button class="btn" type="button" data-wm-reset>Reset brain</button>
+      </div>
+    </div>
+  </div>
+</section>`,
+};
+
 const section = (title, content) => (content && !isTodo(content) ? html`<section class="item__section"><h2 class="item__h mono">${title}</h2>${content}</section>` : "");
 
 export function workItem(ctx, item) {
@@ -66,8 +100,9 @@ export function workItem(ctx, item) {
   const isArt = item.kind === "art";
   const siblings = items.filter((i) => i.section === "work");
   const cat = item.categoryLabel;
-  const lead = isArt ? null : item.images[0];
-  const rest = isArt ? item.images : item.images.slice(1);
+  const game = games[item.game] ? games[item.game]() : "";
+  const lead = isArt || game ? null : item.images[0];
+  const rest = isArt || game ? item.images : item.images.slice(1);
   const details = Array.isArray(item.details)
     ? html`<ul class="bullets">${item.details.map((d) => html`<li>${d}</li>`)}</ul>`
     : item.details
@@ -80,6 +115,7 @@ export function workItem(ctx, item) {
   <h1 class="page-title page-title--item">${item.title}</h1>
   ${item.subtitle || item.inProgress ? html`<p class="item__sub mono">${item.subtitle || ""} ${badge(item)}</p>` : ""}
   ${item.lede ? html`<p class="lede">${item.lede}</p>` : ""}
+  ${game}
 
   ${isArt
     ? html`<div class="prose item__intro">${md(item.description, { placeholders: site.showPlaceholders })}</div>`

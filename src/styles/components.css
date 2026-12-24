@@ -906,3 +906,165 @@
     gap: 10px;
   }
 }
+
+/* ---------- Wackah Mole (playable game on its project page) ---------- */
+.whack {
+  display: grid;
+  grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+  gap: clamp(1.25rem, 3vw, 2.5rem);
+  align-items: start;
+  margin: clamp(1.5rem, 3vw, 2.25rem) 0 clamp(2rem, 5vw, 3.5rem);
+}
+@media (max-width: 760px) {
+  .whack { grid-template-columns: minmax(0, 1fr); }
+}
+.whack__field {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  background: #2a5a1c center / 100% 100% no-repeat;
+  border-radius: var(--radius);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.whack.is-playing .whack__field { cursor: crosshair; }
+.whack__field.is-shaking { animation: whack-shake 0.5s linear; }
+@keyframes whack-shake {
+  10%, 50%, 90% { transform: translateX(-6px); }
+  30%, 70% { transform: translateX(6px); }
+}
+.whack__hole {
+  position: absolute;
+  width: 20%;
+  aspect-ratio: 1 / 1.15;
+  transform: translate(-50%, -85%);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: inherit;
+  border-radius: 0;
+}
+.whack__hole:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.whack__clip {
+  position: absolute;
+  inset: 0 0 15% 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.whack__mole {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  image-rendering: pixelated;
+  transform: translateY(100%);
+  transition: transform 0.12s ease-in;
+}
+.whack__hole.is-up .whack__mole,
+.whack__hole.is-attack .whack__mole {
+  transform: translateY(27%);
+  transition: transform 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+.whack__hole.is-attack .whack__mole { filter: drop-shadow(0 0 4px #ff2a2a) drop-shadow(0 0 2px #ff2a2a); }
+.whack__hole.is-hit .whack__mole { transform: translateY(38%) scale(1.1, 0.85); transition: transform 0.08s; }
+.whack__heat {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: 2%;
+  height: 30%;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+.whack__field.show-brain .whack__heat {
+  --h: var(--heat, 0);
+  opacity: 1;
+  box-shadow: 0 0 0 3px rgba(255, 217, 0, max(0, var(--h))), 0 0 14px 4px rgba(255, 217, 0, calc(max(0, var(--h)) * 0.7));
+  background: rgba(255, 40, 40, calc(max(0, var(--h) * -1) * 0.6));
+}
+.whack__float {
+  position: absolute;
+  transform: translate(-50%, -150%);
+  font-family: var(--font-mono);
+  font-size: clamp(0.8rem, 2.6vw, 1rem);
+  font-weight: var(--fw-strong);
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  animation: whack-float 0.8s ease-out forwards;
+}
+.whack__float--good { color: var(--signal); }
+.whack__float--bad { color: #ff6b6b; }
+@keyframes whack-float {
+  to { transform: translate(-50%, -320%); opacity: 0; }
+}
+.whack__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: rgba(6, 10, 30, 0.72);
+  backdrop-filter: blur(2px);
+}
+.whack__overlay[hidden] { display: none; }
+.whack__msg { max-width: 30ch; line-height: 1.5; color: var(--fg); }
+.whack__big {
+  display: block;
+  margin-bottom: 0.5rem;
+  font-size: clamp(1.6rem, 1rem + 2vw, 2.2rem);
+  font-weight: var(--fw-display);
+  text-shadow: var(--glow-soft);
+}
+.whack__stats {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: start;
+  gap: 0 clamp(1.5rem, 4vw, 3rem);
+  margin: 0 0 1.5rem;
+}
+.whack__stats dt { font-size: var(--fs-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.whack__stats dd { margin: 0.2rem 0 0; font-size: clamp(1.6rem, 1rem + 2vw, 2.4rem); font-variant-numeric: tabular-nums; }
+.whack__label { font-size: var(--fs-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.5rem; }
+.whack__health {
+  height: 14px;
+  max-width: 320px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: linear-gradient(90deg, var(--bar) calc(var(--health, 1) * 100%), transparent 0);
+  --bar: #3ddc5a;
+  transition: background 0.2s;
+}
+.whack__health[data-level="warn"] { --bar: #ffd900; }
+.whack__health[data-level="low"] { --bar: #ff8000; }
+.whack__health[data-level="crit"] { --bar: #ff3b3b; }
+.whack__brain { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.whack__toggle { display: inline-flex; align-items: center; gap: 0.6rem; cursor: pointer; }
+.whack__toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--signal); }
+.whack__note { margin: 0.75rem 0 1.25rem; max-width: 46ch; color: var(--muted); line-height: 1.55; font-size: 0.95rem; }
+.whack__buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+@media (max-width: 760px) {
+  /* Keep score and health above the field on phones, where the panel would sit below it. */
+  .whack { gap: 1rem; }
+  .whack__panel { display: contents; }
+  .whack__hud { order: -1; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.75rem 1.5rem; }
+  .whack__stats { margin: 0; }
+  .whack__stats dd { font-size: 1.5rem; }
+  .whack__meter { flex: 1 1 8rem; max-width: 12rem; }
+  .whack__label { margin-bottom: 0.4rem; }
+  .whack__brain { margin-top: 0.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .whack__mole, .whack__hole.is-up .whack__mole, .whack__hole.is-attack .whack__mole { transition: none; }
+  .whack__field.is-shaking { animation: none; }
+  .whack__float { animation-duration: 0.01s; }
+}
