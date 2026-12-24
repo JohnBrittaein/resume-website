@@ -64,7 +64,7 @@ const games = {
   "wackah-mole": () => html`<section class="whack" data-wackah="${url("/games/wackah-mole/")}" aria-label="Play Wackah Mole">
   <div class="whack__field" data-wm-field style="background-image: url('${url("/games/wackah-mole/field.webp")}')">
     <div class="whack__overlay" data-wm-overlay>
-      <p class="whack__msg" data-wm-msg><strong class="whack__big">Wackah Mole</strong>Bonk the moles. Leave the angry ones alone.</p>
+      <p class="whack__msg" data-wm-msg><strong class="whack__big">Wackah Mole</strong>Hit the moles before they hide. Don't hit the red ones.</p>
       <button class="btn btn--solid" type="button" data-wm-start>Start</button>
       <noscript><p class="whack__msg">The game needs JavaScript.</p></noscript>
     </div>
@@ -82,10 +82,10 @@ const games = {
     </div>
     </div>
     <div class="whack__brain">
-      <label class="whack__toggle"><input type="checkbox" data-wm-brain-toggle> Show the mole brain</label>
+      <label class="whack__toggle"><input type="checkbox" data-wm-brain-toggle> Show learned values</label>
       <div class="whack__buttons">
         <button class="btn" type="button" data-wm-sound>Sound: on</button>
-        <button class="btn" type="button" data-wm-reset>Reset brain</button>
+        <button class="btn" type="button" data-wm-reset>Reset learning</button>
       </div>
     </div>
   </div>

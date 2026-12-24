@@ -168,7 +168,7 @@ document.querySelectorAll("[data-wackah]").forEach((root) => {
       score = Math.max(0, score - 50);
       health--;
       learn(m.s, m.a, 1, m.pos);
-      floatText(hole, "Bit you! \u221250", "bad");
+      floatText(hole, "\u221250", "bad");
       shake();
       setTimeout(() => lower(m), 220);
       if (health <= 0) gameOver();
@@ -225,7 +225,7 @@ document.querySelectorAll("[data-wackah]").forEach((root) => {
     if (record) { best = score; store.set(BEST_KEY, String(best)); }
     saveBrain();
     render();
-    msg.innerHTML = `<strong class="whack__big">Game over</strong>Score ${score}${record ? " \u00b7 new best!" : ` \u00b7 best ${best}`}`;
+    msg.innerHTML = `<strong class="whack__big">Game over</strong>Score ${score}${record ? " \u00b7 new best" : ` \u00b7 best ${best}`}`;
     startBtn.textContent = "Play again";
     overlay.hidden = false;
     startBtn.focus({ preventScroll: true });

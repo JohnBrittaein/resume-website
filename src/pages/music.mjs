@@ -90,7 +90,7 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
 const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["otamatone", "Otamatone"], ["throat-singing", "Throat singing"]];
 const synthSection = () => html`<section class="synth" data-synth="${url("/synth/")}" aria-labelledby="synth-title">
   <div class="synth__head">
-    <h2 class="section-title synth__title" id="synth-title">Play it</h2>
+    <h2 class="section-title synth__title" id="synth-title">Browser synth</h2>
   </div>
   <div class="synth__bar">
     <div class="synth__presets" role="group" aria-label="Instrument">

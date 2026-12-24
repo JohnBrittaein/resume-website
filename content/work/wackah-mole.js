@@ -4,11 +4,11 @@ export default {
   category: "machine-learning",
   featured: false,
   order: 5,
-  summary: "A whack-a-mole game where the moles learn from you with reinforcement learning. Play it right here.",
+  summary: "A whack-a-mole game where the moles use reinforcement learning to avoid the player. Playable in the browser.",
   game: "wackah-mole",
   cover: "/images/projects/WackahMolePreview.jpg",
   description:
-    "A whack-a-mole style Android game where the mole's behavior is driven by a reinforcement learning algorithm rather than scripted movement, with animated sprites, a game timer, and score tracking.\n\nThe version above is a browser port of the original Java code. It keeps the same Q-learning setup: the state is the hole a mole is in, the actions are hide, attack, or pop up in any of the 15 holes, and the learning rate (0.1), discount (0.9) and exploration rate (30%) match the app. Getting bonked costs a mole -1, escaping earns +0.5 and biting you earns +1, so over time the moles drift toward the holes you're slowest to reach. In the web version all the moles share one brain, saved in your browser so it keeps learning between visits.",
+    "A whack-a-mole style Android game where the mole's behavior is driven by a reinforcement learning algorithm rather than scripted movement, with animated sprites, a game timer, and score tracking.\n\nThe game above is a browser version of the original Java code with the same Q-learning setup. The state is the hole a mole is in, and the actions are hide, attack, or pop up in one of the 15 holes, with a learning rate of 0.1, discount of 0.9 and 30% exploration. A mole gets -1 for being hit, +0.5 for escaping and +1 for biting the player, so over time the moles favor the holes the player is slowest to reach. All moles share one Q-table, which is saved in the browser between visits.",
   role: 'Team member (3-person team): designed the mole\'s reinforcement-learning "brain," created the game art, and implemented the gameplay logic.',
   skills: ["Reinforcement learning", "Android development", "Game art and asset design", "Game loop design"],
   tools: ["Java", "Android Studio", "Gradle", "JavaScript (web port)"],
