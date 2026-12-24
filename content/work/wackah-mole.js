@@ -12,6 +12,5 @@ export default {
   role: 'Team member (3-person team): designed the mole\'s reinforcement-learning "brain," created the game art, and implemented the gameplay logic.',
   skills: ["Reinforcement learning", "Android development", "Game art and asset design", "Game loop design"],
   tools: ["Java", "Android Studio", "Gradle", "JavaScript (web port)"],
-  images: [{ src: "/images/projects/WackahMolePreview.jpg", alt: "Wackah Mole whack-a-mole game preview" }],
   links: [{ label: "GitHub repository", url: "https://github.com/JohnBrittaein/Wackah_Mole" }],
 };
