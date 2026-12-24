@@ -102,9 +102,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         cache[id] = parsePreset(await res.arrayBuffer());
       }
       use(cache[id], label);
-      say(matchMedia("(hover: none)").matches
-        ? "Tap the keys below. Lower on a key plays louder."
-        : "Play with your computer keys (A W S E D F T G Y H U J K, Z/X for octave) or the keys below.");
+      say("");
     } catch {
       say(`Couldn't load ${label}.`);
     }
@@ -132,7 +130,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     worker = worker || new Worker(base + "analyze-worker.js");
     root.classList.add("is-busy");
     say(`Analyzing ${label}\u2026`);
-    const t0 = performance.now();
     worker.onmessage = (e) => {
       const m = e.data;
       if (m.type === "progress") say(`Analyzing ${label}: ${m.msg.toLowerCase()}\u2026`);
@@ -142,7 +139,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         yours = m.result;
         yoursBtn.hidden = false;
         loadPreset("yours");
-        say(`Done in ${((performance.now() - t0) / 1000).toFixed(1)} s: ${label} is now 64 sine waves. Play it!`);
+        say("");
       }
     };
     worker.postMessage({ samples: mono, sr: decoded.sampleRate }, [mono.buffer]);
@@ -200,7 +197,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     };
     tick();
     recTimer = setInterval(tick, 100);
-    say("Recording: sing, hum or play one steady note, then press Stop (max 6 s).");
   });
 
   // ---------- controls ----------

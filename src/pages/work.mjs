@@ -64,7 +64,7 @@ const games = {
   "wackah-mole": () => html`<section class="whack" data-wackah="${url("/games/wackah-mole/")}" aria-label="Play Wackah Mole">
   <div class="whack__field" data-wm-field style="background-image: url('${url("/games/wackah-mole/field.webp")}')">
     <div class="whack__overlay" data-wm-overlay>
-      <p class="whack__msg" data-wm-msg><strong class="whack__big">Wackah Mole</strong>Bonk the moles before they duck back down. Leave the angry ones alone, they bite.<br>The moles learn where you're slow as you play.</p>
+      <p class="whack__msg" data-wm-msg><strong class="whack__big">Wackah Mole</strong>Bonk the moles. Leave the angry ones alone.</p>
       <button class="btn btn--solid" type="button" data-wm-start>Start</button>
       <noscript><p class="whack__msg">The game needs JavaScript.</p></noscript>
     </div>
@@ -83,7 +83,6 @@ const games = {
     </div>
     <div class="whack__brain">
       <label class="whack__toggle"><input type="checkbox" data-wm-brain-toggle> Show the mole brain</label>
-      <p class="whack__note">Rings show which holes the moles have learned to like (yellow, where you're slow) or avoid (red). They share one Q-learning brain that keeps learning across visits: <span data-wm-updates>0</span> updates so far.</p>
       <div class="whack__buttons">
         <button class="btn" type="button" data-wm-sound>Sound: on</button>
         <button class="btn" type="button" data-wm-reset>Reset brain</button>

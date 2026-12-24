@@ -91,7 +91,6 @@ const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["o
 const synthSection = () => html`<section class="synth" data-synth="${url("/synth/")}" aria-labelledby="synth-title">
   <div class="synth__head">
     <h2 class="section-title synth__title" id="synth-title">Play it</h2>
-    <p class="synth__intro">Every sound below is 64 sine waves. Pick one of the analyzed instruments, or upload or record your own note and the analyzer turns it into an instrument right here in your browser. Nothing gets uploaded anywhere.</p>
   </div>
   <div class="synth__bar">
     <div class="synth__presets" role="group" aria-label="Instrument">
@@ -107,20 +106,17 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   <div class="synth__display">
     <figure class="synth__panel">
       <canvas class="synth__bars" data-synth-bars aria-hidden="true"></canvas>
-      <figcaption class="mono">Partials sounding now (1 → 64)</figcaption>
     </figure>
     <figure class="synth__panel">
       <canvas class="synth__map" data-synth-map aria-hidden="true"></canvas>
-      <figcaption class="mono">Partials over time (low at the bottom, loop shaded)</figcaption>
     </figure>
   </div>
   <div class="synth__controls">
-    <label class="synth__limit"><span class="mono">Partials</span><input type="range" min="1" max="64" value="64" data-synth-limit aria-describedby="synth-limit-help"><output class="synth__num" data-synth-limit-out>64</output></label>
+    <label class="synth__limit"><span class="mono">Partials</span><input type="range" min="1" max="64" value="64" data-synth-limit><output class="synth__num" data-synth-limit-out>64</output></label>
     <div class="synth__oct" role="group" aria-label="Octave"><span class="mono">Octave</span><button class="btn" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="btn" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>
   </div>
-  <p class="synth__help" id="synth-limit-help">Drag <strong>Partials</strong> down while you play to hear the sound with fewer sine waves, all the way down to a plain beep.</p>
   <div class="synth__keys" data-synth-keys></div>
-  <p class="synth__status mono" data-synth-status aria-live="polite">Loading\u2026</p>
+  <p class="synth__status mono" data-synth-status aria-live="polite"></p>
   <noscript><p>The synth needs JavaScript.</p></noscript>
 </section>`;
 

@@ -225,7 +225,7 @@ document.querySelectorAll("[data-wackah]").forEach((root) => {
     if (record) { best = score; store.set(BEST_KEY, String(best)); }
     saveBrain();
     render();
-    msg.innerHTML = `<strong class="whack__big">Game over</strong>Score ${score}${record ? " \u00b7 new best!" : ` \u00b7 best ${best}`}<br>The moles just learned a little more about you.`;
+    msg.innerHTML = `<strong class="whack__big">Game over</strong>Score ${score}${record ? " \u00b7 new best!" : ` \u00b7 best ${best}`}`;
     startBtn.textContent = "Play again";
     overlay.hidden = false;
     startBtn.focus({ preventScroll: true });
@@ -258,7 +258,6 @@ document.querySelectorAll("[data-wackah]").forEach((root) => {
   // ---- Brain view --------------------------------------------------------------------------
   const brainToggle = out("brain-toggle");
   function drawBrain() {
-    out("updates").textContent = updates.toLocaleString();
     if (!brainToggle.checked) return;
     // How much the moles like popping up in each hole, averaged over every state they could be in.
     const pref = holes.map((_, h) => { let t = 0; for (let s = 0; s < N; s++) t += Q[s * A + h + 2]; return t / N; });
