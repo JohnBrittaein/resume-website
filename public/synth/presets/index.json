@@ -1,0 +1,22 @@
+[
+ {
+  "id": "cello",
+  "name": "Cello"
+ },
+ {
+  "id": "flute",
+  "name": "Flute"
+ },
+ {
+  "id": "otamatone",
+  "name": "Otamatone"
+ },
+ {
+  "id": "piano",
+  "name": "Piano"
+ },
+ {
+  "id": "throat-singing",
+  "name": "Throat Singing"
+ }
+]

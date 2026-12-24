@@ -86,6 +86,44 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
   };
 }
 
+// Playable additive synth (src/js/additive.js, public/synth/).
+const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["otamatone", "Otamatone"], ["throat-singing", "Throat singing"]];
+const synthSection = () => html`<section class="synth" data-synth="${url("/synth/")}" aria-labelledby="synth-title">
+  <div class="synth__head">
+    <h2 class="section-title synth__title" id="synth-title">Play it</h2>
+    <p class="synth__intro">Every sound below is 64 sine waves. Pick one of the analyzed instruments, or upload or record your own note and the analyzer turns it into an instrument right here in your browser. Nothing gets uploaded anywhere.</p>
+  </div>
+  <div class="synth__bar">
+    <div class="synth__presets" role="group" aria-label="Instrument">
+      ${PRESETS.map(([id, name]) => html`<button class="filter" type="button" data-synth-preset="${id}" aria-pressed="false">${name}</button>`)}
+      <button class="filter synth__yours" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Your sound</button>
+    </div>
+    <div class="synth__actions">
+      <label class="btn btn--solid synth__upload">Upload a sample<input type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac" data-synth-file></label>
+      <button class="btn" type="button" data-synth-record>Record</button>
+    </div>
+  </div>
+  <p class="synth__info mono" data-synth-info></p>
+  <div class="synth__display">
+    <figure class="synth__panel">
+      <canvas class="synth__bars" data-synth-bars aria-hidden="true"></canvas>
+      <figcaption class="mono">Partials sounding now (1 → 64)</figcaption>
+    </figure>
+    <figure class="synth__panel">
+      <canvas class="synth__map" data-synth-map aria-hidden="true"></canvas>
+      <figcaption class="mono">Partials over time (low at the bottom, loop shaded)</figcaption>
+    </figure>
+  </div>
+  <div class="synth__controls">
+    <label class="synth__limit"><span class="mono">Partials</span><input type="range" min="1" max="64" value="64" data-synth-limit aria-describedby="synth-limit-help"><output class="synth__num" data-synth-limit-out>64</output></label>
+    <div class="synth__oct" role="group" aria-label="Octave"><span class="mono">Octave</span><button class="btn" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="btn" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>
+  </div>
+  <p class="synth__help" id="synth-limit-help">Drag <strong>Partials</strong> down while you play to hear the sound with fewer sine waves, all the way down to a plain beep.</p>
+  <div class="synth__keys" data-synth-keys></div>
+  <p class="synth__status mono" data-synth-status aria-live="polite">Loading\u2026</p>
+  <noscript><p>The synth needs JavaScript.</p></noscript>
+</section>`;
+
 export function musicItem(ctx, item) {
   const { site, items } = ctx;
   const all = musicItems(items).filter((i) => i.section === "music");
@@ -95,6 +133,7 @@ export function musicItem(ctx, item) {
   <h1 class="page-title page-title--item">${item.title}</h1>
   ${item.subtitle ? html`<p class="item__sub mono">${item.subtitle}</p>` : ""}
   ${item.lede ? html`<p class="lede">${item.lede}</p>` : ""}
+  ${item.synth ? synthSection() : ""}
   <div class="item__grid">
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}

@@ -1068,3 +1068,89 @@
   .whack__field.is-shaking { animation: none; }
   .whack__float { animation-duration: 0.01s; }
 }
+
+/* ---------- Playable additive synth (music/additive-resynthesis) ---------- */
+.synth {
+  margin: clamp(1.75rem, 4vw, 2.75rem) 0 clamp(2.5rem, 6vw, 4rem);
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.025);
+  transition: border-color 0.2s, background-color 0.2s;
+}
+.synth.is-drop { border-color: var(--signal); background: rgba(255, 217, 0, 0.06); }
+.synth__head { display: grid; gap: 0.5rem; margin-bottom: 1.25rem; }
+.synth__title { margin: 0; }
+.synth__intro { max-width: 62ch; color: var(--muted); line-height: 1.55; margin: 0; }
+.synth__bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem 1.5rem; }
+.synth__presets, .synth__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.synth__presets .filter[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.synth__yours[hidden] { display: none; }
+.synth__upload { position: relative; overflow: hidden; }
+.synth__upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.synth__upload:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+[data-synth-record].is-rec { border-color: #ff4d4d; color: #ff4d4d; }
+[data-synth-record].is-rec::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; margin-right: 0.5em; border-radius: 50%; background: #ff4d4d; animation: synth-blink 1s steps(2, start) infinite; }
+@keyframes synth-blink { to { visibility: hidden; } }
+.synth__info { min-height: 1.4em; margin: 1rem 0 0.75rem; font-size: var(--fs-mono); letter-spacing: 0.04em; color: var(--muted); }
+.synth__display { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+@media (max-width: 760px) { .synth__display { grid-template-columns: 1fr; } }
+.synth__panel { margin: 0; }
+.synth__panel canvas { display: block; width: 100%; height: clamp(120px, 18vw, 190px); border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.35); }
+.synth__panel figcaption { margin-top: 0.4rem; font-size: var(--fs-mono); letter-spacing: 0.04em; color: var(--muted); }
+.synth.is-busy .synth__panel canvas { opacity: 0.5; }
+.synth__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2.5rem; margin-top: 1.25rem; }
+.synth__limit, .synth__oct { display: flex; align-items: center; gap: 0.75rem; }
+.synth__limit .mono, .synth__oct .mono { font-size: var(--fs-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.synth__limit input { width: clamp(160px, 28vw, 320px); accent-color: var(--signal); }
+.synth__num { min-width: 2.6ch; font-variant-numeric: tabular-nums; font-size: 1.15rem; text-align: center; }
+.synth__oct .btn { padding: 0.35rem 0.8rem; min-width: 2.5rem; }
+.synth__help { margin: 0.75rem 0 1.25rem; color: var(--muted); font-size: 0.95rem; max-width: 62ch; }
+.synth__keys {
+  --whites: 15;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--whites), 1fr);
+  height: clamp(120px, 16vw, 170px);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.synth__key {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 0.5rem;
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: #f2f2f2;
+  color: #555;
+  cursor: pointer;
+  transition: background-color 0.06s;
+}
+.synth__key.is-down { background: var(--signal); }
+.synth__key--black {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  left: calc(var(--w) / var(--whites) * 100%);
+  width: calc(100% / var(--whites) * 0.62);
+  height: 60%;
+  transform: translateX(-50%);
+  background: #16161c;
+  color: #aaa;
+  border-color: #000;
+}
+.synth__key--black.is-down { background: var(--signal); color: #111; }
+.synth__key-label { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.04em; pointer-events: none; }
+.synth__status { margin: 1rem 0 0; min-height: 1.4em; font-size: var(--fs-mono); letter-spacing: 0.04em; color: var(--fg); }
+@media (max-width: 640px) {
+  /* one octave on phones */
+  .synth__keys { --whites: 8 !important; }
+  .synth__key--hi { display: none; }
+  .synth__key-label { display: none; }
+  .synth__panel:nth-child(2) { display: none; }
+  .synth__panel canvas { height: 110px; }
+  .synth__controls { gap: 1rem 1.5rem; }
+}
