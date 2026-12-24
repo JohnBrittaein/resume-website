@@ -5,5 +5,4 @@ export default {
   location: "XBK",
   cover: "DSC03272",
   summary: "10 Watt Robot, DIPSOS, The Other Brothers, and Procedure at DIPSOS' 8th annual post-Thanksgiving blowout at XBK.",
-  description: "[ADD DESCRIPTION]",
 };

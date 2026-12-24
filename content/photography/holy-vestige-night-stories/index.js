@@ -5,5 +5,4 @@ export default {
   location: "The Haunt",
   cover: "DSC09111",
   summary: "Holy Vestige and Night Stories at The Haunt.",
-  description: "[ADD DESCRIPTION]",
 };

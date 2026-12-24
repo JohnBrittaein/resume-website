@@ -5,5 +5,4 @@ export default {
   location: "Des Moines",
   cover: "DSC07984",
   summary: "Des Moines at night.",
-  description: "[ADD DESCRIPTION]",
 };

@@ -5,5 +5,4 @@ export default {
   location: "Iowa",
   cover: "DSC06065",
   summary: "A longhorn and a black sheep resting together in a pasture.",
-  description: "[ADD DESCRIPTION]",
 };

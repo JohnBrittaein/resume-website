@@ -5,5 +5,4 @@ export default {
   location: "The AHole",
   cover: "DSC02109",
   summary: "Monkey Syndicate and Toon Smokes packed into the AHole.",
-  description: "[ADD DESCRIPTION]",
 };

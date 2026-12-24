@@ -5,5 +5,4 @@ export default {
   location: "Iowa",
   cover: "DSC05685",
   summary: "Rural Iowa.",
-  description: "[ADD DESCRIPTION]",
 };

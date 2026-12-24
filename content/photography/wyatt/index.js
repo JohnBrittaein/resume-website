@@ -7,5 +7,4 @@ export default {
   location: "Iowa",
   cover: "DSC08525",
   summary: "A trip to the art center.",
-  description: "[ADD DESCRIPTION]",
 };

@@ -15,7 +15,6 @@
 }
 .wordmark {
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   font-size: 1.35rem;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -209,8 +208,7 @@ main {
 .cta__title {
   font-size: clamp(2rem, 1rem + 3.6vw, 4.25rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
-  line-height: 1;
+  line-height: 1.08;
   text-shadow: var(--glow-soft);
   grid-row: span 2;
 }
@@ -259,7 +257,6 @@ main {
   color: var(--fg);
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.1;
   text-shadow: var(--glow-soft);
 }
@@ -284,7 +281,6 @@ main {
 .site-footer__say {
   font-size: clamp(1.5rem, 1rem + 2vw, 2.5rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.05;
   max-width: 20ch;
   text-shadow: var(--glow-soft);

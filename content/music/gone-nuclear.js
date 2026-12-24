@@ -12,5 +12,4 @@ export default {
     { label: "Spotify", url: "https://open.spotify.com/album/01UqYS3FLVOcRFWH3Yj7Tx" },
     { label: "Apple Music", url: "https://music.apple.com/us/album/gone-nuclear-single/1868119776" },
   ],
-  description: "[ADD DESCRIPTION]",
 };

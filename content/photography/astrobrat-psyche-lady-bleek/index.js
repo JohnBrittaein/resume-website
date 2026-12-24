@@ -5,5 +5,4 @@ export default {
   location: "MU Terrace, Ames",
   cover: "DSC01524",
   summary: "Astrobrat, Psyche, and Lady Bleek at Terrace Tuesday on the MU Terrace.",
-  description: "[ADD DESCRIPTION]",
 };

@@ -5,5 +5,4 @@ export default {
   location: "",
   cover: "DSC03655",
   summary: "Taxidermy, specimens, and found things.",
-  description: "[ADD DESCRIPTION]",
 };

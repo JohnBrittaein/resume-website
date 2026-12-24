@@ -5,5 +5,4 @@ export default {
   date: "2026",
   order: 1,
   cover: "Kool Kat",
-  description: "[ADD DESCRIPTION]",
 };

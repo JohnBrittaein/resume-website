@@ -5,5 +5,4 @@ export default {
   location: "The Haunt",
   cover: "DSC02994",
   summary: "Toon Smokes' album release show at The Haunt, with Odd Pets and Quade.",
-  description: "[ADD DESCRIPTION]",
 };

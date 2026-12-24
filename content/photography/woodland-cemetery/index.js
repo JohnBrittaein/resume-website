@@ -5,5 +5,4 @@ export default {
   location: "Des Moines",
   cover: "DSC03814",
   summary: "Headstones, mausoleums, and angels at Woodland Cemetery.",
-  description: "[ADD DESCRIPTION]",
 };

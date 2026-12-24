@@ -5,5 +5,4 @@ export default {
   location: "Des Moines",
   cover: "DSC08562",
   summary: "Empty concourses, glass, and hallways inside the Des Moines skywalk.",
-  description: "[ADD DESCRIPTION]",
 };

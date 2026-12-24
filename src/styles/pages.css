@@ -17,8 +17,7 @@
   font-size: 13vw;
   font-size: 15.1cqi;
   font-weight: var(--fw-display);
-  text-transform: uppercase;
-  line-height: 0.9;
+  line-height: 1;
   letter-spacing: 0;
   margin: 0.15em 0 0;
   white-space: nowrap;
@@ -34,7 +33,6 @@
 .hero__lead {
   font-size: var(--fs-h2);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.05;
   text-shadow: var(--glow-soft);
 }
@@ -319,7 +317,6 @@
 .shoot__title {
   font-size: clamp(1.4rem, 1rem + 1.4vw, 2.3rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.05;
   text-shadow: var(--glow-soft);
 }
@@ -407,7 +404,6 @@
   display: inline;
   font-size: clamp(1.25rem, 1rem + 1.1vw, 1.9rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.1;
   text-decoration: none;
   text-shadow: var(--glow-soft);
@@ -470,7 +466,6 @@ a.track__title:hover {
 .vtile__title {
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.05;
   text-decoration: none;
 }
@@ -763,7 +758,6 @@ a.track__title:hover {
 .photo-cta__title {
   font-size: clamp(1.6rem, 1rem + 1.6vw, 2.5rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.05;
   text-shadow: var(--glow-soft);
 }
@@ -915,7 +909,6 @@ a.track__title:hover {
 .pcard__title {
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.15;
   text-shadow: var(--glow-soft);
 }
@@ -1008,7 +1001,6 @@ a.track__title:hover {
 .release__title {
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.1;
   text-decoration: none;
   text-shadow: var(--glow-soft);
@@ -1045,7 +1037,6 @@ a.track__title:hover {
   margin: 0.4rem 0 clamp(1.5rem, 3vw, 2.5rem);
   font-size: clamp(1.15rem, 0.9rem + 1.3vw, 2rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
 }
 .hero__roles a {
   text-decoration: none;
@@ -1130,8 +1121,7 @@ a.track__title:hover {
 .tile__name {
   font-size: clamp(1.3rem, 1rem + 1.2vw, 2.1rem);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
-  line-height: 1;
+  line-height: 1.08;
   text-shadow: var(--glow-soft);
 }
 .tile:hover .tile__name {
@@ -1165,7 +1155,6 @@ a.track__title:hover {
 .latest__title {
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   text-decoration: none;
   text-shadow: var(--glow-soft);
 }

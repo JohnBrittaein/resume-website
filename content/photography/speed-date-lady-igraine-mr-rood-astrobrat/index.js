@@ -5,5 +5,4 @@ export default {
   location: "Locals Bar & Stage",
   cover: "DSC01093",
   summary: "Speed Date, Lady Igraine, Mr. Rood, and Astrobrat at Locals Bar & Stage.",
-  description: "[ADD DESCRIPTION]",
 };

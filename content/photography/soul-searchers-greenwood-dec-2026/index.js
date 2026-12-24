@@ -6,5 +6,4 @@ export default {
   location: "Greenwood Lounge",
   cover: "DSC04249",
   summary: "Soul Searchers back at Greenwood Lounge in December.",
-  description: "[ADD DESCRIPTION]",
 };

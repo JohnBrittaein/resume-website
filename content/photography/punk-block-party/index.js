@@ -5,5 +5,4 @@ export default {
   location: "Des Moines",
   cover: "DSC09902",
   summary: "A Halloween-edition punk rock block party with More Cheese.",
-  description: "[ADD DESCRIPTION]",
 };

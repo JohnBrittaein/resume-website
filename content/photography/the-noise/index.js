@@ -6,5 +6,4 @@ export default {
   location: "Des Moines",
   cover: "DSC00523",
   summary: "Basements, backyards and stages.",
-  description: "[ADD DESCRIPTION]",
 };

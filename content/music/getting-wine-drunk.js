@@ -8,5 +8,4 @@ export default {
       title: "Getting Wine Drunk at a Restaurant and Passing Out",
     },
   ],
-  description: "[ADD DESCRIPTION]",
 };

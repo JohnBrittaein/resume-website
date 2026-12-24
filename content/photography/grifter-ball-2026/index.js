@@ -5,5 +5,4 @@ export default {
   location: "",
   cover: "DSC04338",
   summary: "A backyard festival from afternoon into night: halfpipe skating and BMX, bands under tents and in a garage, and a fire performer.",
-  description: "[ADD DESCRIPTION]",
 };

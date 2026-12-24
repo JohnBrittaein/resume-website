@@ -5,5 +5,4 @@ export default {
   location: "Des Moines & Ames",
   cover: "DSC08730",
   summary: "Streets, buildings, and underpasses by day.",
-  description: "[ADD DESCRIPTION]",
 };

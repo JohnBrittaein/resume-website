@@ -5,5 +5,4 @@ export default {
   location: "LMNOP",
   cover: "DSC04032",
   summary: "Astrobrat at LMNOP.",
-  description: "[ADD DESCRIPTION]",
 };

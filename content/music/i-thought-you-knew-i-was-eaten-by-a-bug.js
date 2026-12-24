@@ -12,5 +12,4 @@ export default {
     { label: "Spotify", url: "https://open.spotify.com/album/5bohoGDdm1YEnm2gDUOVQV" },
     { label: "Apple Music", url: "https://music.apple.com/us/album/i-thought-you-knew-i-was-eaten-by-a-bug-single/1873442961" },
   ],
-  description: "[ADD DESCRIPTION]",
 };

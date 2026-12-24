@@ -12,5 +12,4 @@ export default {
     { label: "Spotify", url: "https://open.spotify.com/album/6Ef43O6t0ELKOQKqZ56mWF" },
     { label: "Apple Music", url: "https://music.apple.com/us/album/song-with-no-meaning-single/1869802232" },
   ],
-  description: "[ADD DESCRIPTION]",
 };

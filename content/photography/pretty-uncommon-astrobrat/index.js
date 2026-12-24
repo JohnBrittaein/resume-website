@@ -5,5 +5,4 @@ export default {
   location: "AHole",
   cover: "DSC00523",
   summary: "Pretty Uncommon and Astrobrat play a basement show at AHole.",
-  description: "[ADD DESCRIPTION]",
 };

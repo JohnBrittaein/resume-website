@@ -5,5 +5,4 @@ export default {
   location: "XBK",
   cover: "DSC03146-2",
   summary: "Astrobrat, LAMP, and Keep Flying under colored stage light at XBK.",
-  description: "[ADD DESCRIPTION]",
 };

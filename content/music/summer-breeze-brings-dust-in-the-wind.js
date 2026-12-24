@@ -12,5 +12,4 @@ export default {
     { label: "Spotify", url: "https://open.spotify.com/album/1gnFPvsUSNxgpfFVDQprbn" },
     { label: "Apple Music", url: "https://music.apple.com/us/album/summer-breeze-brings-dust-in-the-wind-single/1877252151" },
   ],
-  description: "[ADD DESCRIPTION]",
 };

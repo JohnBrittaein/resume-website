@@ -5,5 +5,4 @@ export default {
   location: "Strychnine",
   cover: "DSC00935",
   summary: "Procedure at Strychnine.",
-  description: "[ADD DESCRIPTION]",
 };

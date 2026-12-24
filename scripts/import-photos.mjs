@@ -119,7 +119,6 @@ if (!existsSync(indexPath)) {
   category: ${JSON.stringify(category)}, // must match a slug in content/site.js → categories.${section}
   date: ${JSON.stringify(date)}, // from the photos' capture date; "2026-09" or "2026" also work
   location: "", // [ADD LOCATION]
-  description: "[ADD DESCRIPTION]",
   // cover: "${path.basename(imported[0], ".jpg")}", // file name of the cover photo (default: first)
   // featured: true, // show on the homepage
   // links: [{ label: "Band on Instagram", url: "https://instagram.com/…" }],
@@ -133,7 +132,7 @@ const missingAlt = sidecar.filter((p) => !p.alt).length;
 console.log(`
 Imported ${imported.length - skipped} image(s) into content/${section}/${slug}/ (${skipped} already there).
 Next:
-  1. Edit content/${section}/${slug}/index.js (title, category, location, description).
+  1. Edit content/${section}/${slug}/index.js (title, category, location; description optional).
   2. Write alt text for each image in content/${section}/${slug}/photos.json${missingAlt ? ` (${missingAlt} missing)` : ""}.
      Reorder the entries there to change the gallery order; add "span": "full" to give an image its own row.
   3. npm run dev   and look at http://localhost:8080/${section}/${slug}/

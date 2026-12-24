@@ -4,5 +4,4 @@ export default {
   featured: false,
   order: 1,
   audio: [{ src: "/audiofiles/Sea_of_Tranquility.mp3", title: "Sea of Tranquility" }],
-  description: "[ADD DESCRIPTION]",
 };

@@ -30,7 +30,6 @@
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
   padding-top: 0.5rem;
 }
@@ -397,7 +396,6 @@
 .work-row__title {
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.15;
 }
 .work-row__sub {
@@ -497,7 +495,6 @@
 .card__title {
   font-size: var(--fs-h3);
   font-weight: var(--fw-display);
-  text-transform: uppercase;
   line-height: 1.1;
 }
 .card:hover .card__title {
@@ -900,7 +897,6 @@
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--muted);
   padding-top: 0.5rem;
 }

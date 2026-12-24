@@ -6,5 +6,4 @@ export default {
   location: "Iowa",
   cover: "DSC00793",
   summary: "Flash portraits in the woods.",
-  description: "[ADD DESCRIPTION]",
 };
