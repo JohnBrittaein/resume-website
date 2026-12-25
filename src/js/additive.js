@@ -6,7 +6,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => [...root.querySelectorAll(s)];
   const status = $("[data-synth-status]");
-  const info = $("[data-synth-info]");
+  const savedEl = $("[data-synth-saved]"), nameIn = $("[data-synth-name]"), delBtn = $("[data-synth-delete]");
   const barsCanvas = $("[data-synth-bars]");
   const mapCanvas = $("[data-synth-map]");
   const octOut = $("[data-synth-oct-out]");
@@ -72,7 +72,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- notes ----------
   let inst = null, baseNote = 60, mapZone = 0;
-  let meter = null, mapImage = null, mapFor = null, view = "partials";
+  let meter = null, mapImage = null, mapFor = null, view = "partials", mapImageB = null, mapForB = null, mapZoneB = 0;
   const held = new Map(); // source -> note
   const sustained = new Set();
   const stack = []; // held notes in the order pressed (for legato with glide on)
@@ -95,8 +95,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     held.set(src, note);
     stack.push(note);
     paintKey(note, true);
-    const z = nearest(inst.zones, note);
-    if (z !== mapZone) { mapZone = z; drawMap(); }
+    const z = nearest(inst.zones, note), zb = inst.zonesB ? nearest(inst.zonesB, note) : 0;
+    if (z !== mapZone || zb !== mapZoneB) { mapZone = z; mapZoneB = zb; drawMap(); }
   }
   function noteOff(src) {
     const note = held.get(src);
@@ -125,12 +125,14 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- instruments ----------
   const cache = {};
-  const custom = { label: "Your instrument", zones: [] };
+  const custom = { label: "Custom", zones: [] };
+  let saved = [], savedName = ""; // named instruments kept in this browser
   let mode = "cello";
-  const zoneText = (z) => `${z.f0.toFixed(1)} Hz \u00b7 ${((z.rows * z.rowMs) / 1000).toFixed(1)} s \u00b7 ${z.loop ? "loops while held" : "plays once"}`;
+  const zoneText = (z) => `${((z.rows * z.rowMs) / 1000).toFixed(1)} s${z.loop ? " \u00b7 loop" : ""}`;
 
   async function getPreset(id) {
     if (id === "yours") return custom;
+    if (id.startsWith("saved:")) { const it = saved.find((x) => x.name === id.slice(6)); return it ? { label: it.name, zones: it.zones } : { zones: [] }; }
     const label = PRESETS.find(([p]) => p === id)[1];
     if (!cache[id]) {
       say(`Loading ${label}\u2026`);
@@ -144,21 +146,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   function use(next) {
     inst = next;
     send();
-    if (!inst.zones.length) { info.textContent = ""; drawMap(); labelKeys(); return; }
+    if (!inst.zones.length) { drawMap(); labelKeys(); return; }
     const roots = inst.zones.map((z) => z.root).sort((a, b) => a - b);
     baseNote = Math.max(24, Math.min(84, 12 * Math.floor(roots[(roots.length - 1) >> 1] / 12)));
     mapZone = Math.min(mapZone, inst.zones.length - 1);
     octOut.textContent = noteName(baseNote);
     labelKeys();
     drawMap();
-    if (inst.zonesB) info.textContent = `Morph \u00b7 ${inst.labelA} to ${inst.labelB}`;
-    else if (inst.zones.length === 1) {
-      const z = inst.zones[0];
-      info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.harmonic === false ? " \u00b7 inharmonic" : ""}${z.stereo ? " \u00b7 stereo" : ""}`;
-    } else {
-      const notes = inst.zones.map((z) => noteName(z.root));
-      info.textContent = `${inst.label} \u00b7 ${inst.zones.length} samples \u00b7 ${notes.length > 5 ? `${notes[0]} to ${notes[notes.length - 1]}` : notes.join(", ")}`;
-    }
   }
 
   async function select(id) {
@@ -167,6 +161,19 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     morphPanel.hidden = id !== "morph";
     try {
       if (id === "morph") return await buildMorph();
+      if (id.startsWith("saved:")) {
+        // open a saved instrument for playing and editing
+        const it = saved.find((x) => x.name === id.slice(6));
+        if (!it) return;
+        custom.zones = it.zones.slice();
+        savedName = it.name;
+        nameIn.value = it.name;
+        renderZones();
+        $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
+        mapZone = 0;
+        use(custom);
+        return;
+      }
       mapZone = 0;
       use(await getPreset(id));
     } catch {
@@ -176,8 +183,46 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   $$("[data-synth-preset]").forEach((b) => b.addEventListener("click", () => { wake(); select(b.dataset.synthPreset); }));
 
   // ---------- morph ----------
+  function renderSaved() {
+    savedEl.replaceChildren(...saved.map((it) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "filter";
+      b.dataset.synthPreset = "saved:" + it.name;
+      b.setAttribute("aria-pressed", String(mode === "saved:" + it.name));
+      b.textContent = it.name;
+      b.addEventListener("click", () => { wake(); select(b.dataset.synthPreset); });
+      return b;
+    }));
+    delBtn.hidden = !saved.some((x) => x.name === savedName);
+    fillMorphOptions();
+  }
+  function persistSaved() {
+    dbp.then((db) => { if (db) try { db.transaction("kv", "readwrite").objectStore("kv").put(saved, "saved"); } catch {} });
+  }
+  $("[data-synth-save]").addEventListener("click", () => {
+    if (!custom.zones.length) return;
+    const name = nameIn.value.trim() || `Instrument ${saved.length + 1}`;
+    nameIn.value = name;
+    const it = { name, zones: custom.zones.slice() }, at = saved.findIndex((x) => x.name === name);
+    if (at >= 0) saved[at] = it; else saved.push(it);
+    savedName = name;
+    persistSaved();
+    mode = "saved:" + name;
+    renderSaved();
+    $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
+    say(`Saved ${name}`);
+  });
+  delBtn.addEventListener("click", () => {
+    saved = saved.filter((x) => x.name !== savedName);
+    savedName = "";
+    nameIn.value = "";
+    persistSaved();
+    renderSaved();
+    say("Deleted");
+  });
   function fillMorphOptions() {
-    const opts = [...PRESETS, ...(custom.zones.length ? [["yours", "Your instrument"]] : [])];
+    const opts = [...PRESETS, ...saved.map((x) => ["saved:" + x.name, x.name]), ...(custom.zones.length ? [["yours", "Custom"]] : [])];
     for (const sel of [morphA, morphB]) {
       const keep = sel.value;
       sel.replaceChildren(...opts.map(([v, t]) => new Option(t, v)));
@@ -190,6 +235,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const [a, b] = await Promise.all([getPreset(morphA.value), getPreset(morphB.value)]);
     if (!a.zones.length || !b.zones.length) return;
     mapZone = 0;
+    mapZoneB = 0;
     use({ label: "Morph", labelA: morphA.selectedOptions[0].text, labelB: morphB.selectedOptions[0].text, zones: a.zones, zonesB: b.zones });
   }
   morphA.addEventListener("change", () => mode === "morph" && buildMorph());
@@ -238,11 +284,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       meta.textContent = zoneText(z);
       const btns = document.createElement("span");
       btns.className = "synth__zone-btns";
-      if (z.audio) btns.append(small("Original", `Play the original ${z.name}`, () => playOriginal(z)));
-      if (z.raw) btns.append(small("Trim", `Trim ${z.name}`, () => openTrim(z)));
+      if (z.audio) btns.append(small("Orig", `Play the original ${z.name}`, () => playOriginal(z)));
       btns.append(
-        small("Resynthesized", `Play ${z.name} resynthesized`, () => playResynth(z)),
-        small("Remove", `Remove ${z.name}`, () => {
+        small("Synth", `Play ${z.name} resynthesized`, () => playResynth(z)),
+        ...(z.raw ? [small("Trim", `Trim ${z.name}`, () => openTrim(z))] : []),
+        small("\u00d7", `Remove ${z.name}`, () => {
           if (editing && editing.zone === z) closeTrim();
           custom.zones.splice(i, 1);
           changed();
@@ -294,6 +340,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     req.onsuccess = () => {
       if (Array.isArray(req.result) && req.result.length) { custom.zones = req.result; renderZones(); }
     };
+    const rs = db.transaction("kv").objectStore("kv").get("saved");
+    rs.onsuccess = () => { if (Array.isArray(rs.result)) { saved = rs.result; renderSaved(); } };
   }
 
   // ---------- export ----------
@@ -349,9 +397,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const left = cut(raw.left, s, e, raw.sr), right = raw.right ? cut(raw.right, s, e, raw.sr) : null;
     const audio = right ? left.map((v, i) => 0.5 * (v + right[i])) : left.slice();
     root.classList.add("is-busy");
-    say(`Analyzing ${name}\u2026`);
+    say("Analyzing\u2026");
     try {
-      const z = await call("analyze", { samples: left, right, sr: raw.sr }, right ? [left.buffer, right.buffer] : [left.buffer], (msg) => say(`Analyzing ${name}: ${msg.toLowerCase()}\u2026`));
+      const z = await call("analyze", { samples: left, right, sr: raw.sr }, right ? [left.buffer, right.buffer] : [left.buffer]);
       const zone = { ...z, name, audio, sr: raw.sr, raw, trim: [s, e] };
       if (replace && custom.zones.includes(replace)) {
         custom.zones.splice(custom.zones.indexOf(replace), 1, zone);
@@ -388,7 +436,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   let editing = null;
   function openTrim(z) {
     editing = { zone: z, raw: z.raw, mono: monoOf(z.raw), s: z.trim[0], e: z.trim[1], drag: null };
-    $("[data-synth-trim-name]").textContent = z.name;
     trimEl.hidden = false;
     drawWave();
     trimEl.scrollIntoView({ block: "nearest" });
@@ -488,7 +535,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       clearInterval(recTimer);
       stream.getTracks().forEach((t) => t.stop());
       rec = null;
-      recBtn.textContent = "Record sample";
+      recBtn.textContent = "Rec";
       recBtn.classList.remove("is-rec");
       const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
       const name = `Recording ${++recordings}`;
@@ -499,7 +546,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     recBtn.classList.add("is-rec");
     const tick = () => {
       const s = (Date.now() - t0) / 1000;
-      recBtn.textContent = `Stop (${s.toFixed(1)} s)`;
+      recBtn.textContent = `Stop ${s.toFixed(1)}`;
       if (s >= 6 && rec) rec.stop();
     };
     tick();
@@ -523,7 +570,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     take = [];
     takeLink.hidden = true;
     post({ type: "record", on: true });
-    takeBtn.textContent = "Stop recording";
+    takeBtn.textContent = "Stop";
     takeBtn.classList.add("is-rec");
   });
   function finishTake() {
@@ -539,11 +586,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     for (const c of take) for (let i = 0; i < c.length; i++, o += 2) wav.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
     if (takeLink.href) URL.revokeObjectURL(takeLink.href);
     takeLink.href = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-    takeLink.textContent = `Download WAV (${(len / 2 / sr).toFixed(1)} s)`;
+    takeLink.textContent = `WAV ${(len / 2 / sr).toFixed(1)} s`;
     takeLink.hidden = false;
     take = null;
     takeBtn.disabled = false;
-    takeBtn.textContent = "Record output";
+    takeBtn.textContent = "Bounce";
     takeBtn.classList.remove("is-rec");
   }
 
@@ -555,7 +602,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       const hook = () => {
         const names = [];
         access.inputs.forEach((input) => { input.onmidimessage = onMidi; names.push(input.name); });
-        midiBtn.textContent = names.length ? `MIDI: ${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : "MIDI: no device";
+        midiBtn.textContent = names.length ? "MIDI \u2713" : "MIDI \u2013";
+        midiBtn.title = names.length ? names.join(", ") : "No MIDI device";
       };
       access.onstatechange = hook;
       hook();
@@ -603,7 +651,38 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     input.addEventListener("input", apply);
     apply();
   });
-  $("[data-synth-freeze]").addEventListener("change", (e) => { params.freeze = e.target.checked; post({ type: "param", name: "freeze", value: params.freeze }); });
+  $("[data-synth-freeze]").addEventListener("click", (e) => {
+    params.freeze = !params.freeze;
+    e.currentTarget.setAttribute("aria-pressed", String(params.freeze));
+    post({ type: "param", name: "freeze", value: params.freeze });
+  });
+
+  // ---------- knobs ----------
+  // Drag up/down (shift for fine), scroll wheel, arrow keys on focus, double-click to reset.
+  const arcPath = (a0, a1, r = 18) => {
+    const p = (a) => `${24 + r * Math.sin(a)} ${24 - r * Math.cos(a)}`;
+    return `M ${p(a0)} A ${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${p(a1)}`;
+  };
+  const A0 = (-135 * Math.PI) / 180, A1 = (135 * Math.PI) / 180;
+  $$("[data-knob]").forEach((k) => {
+    const input = k.querySelector("input"), svg = k.querySelector("svg"), lo = +input.min, hi = +input.max;
+    const zero = lo < 0 ? 0 : lo; // bipolar knobs fill from the centre
+    k.querySelector(".knob__track").setAttribute("d", arcPath(A0, A1));
+    const draw = () => {
+      const t = (+input.value - lo) / (hi - lo), a = A0 + t * (A1 - A0), az = A0 + ((zero - lo) / (hi - lo)) * (A1 - A0);
+      k.querySelector(".knob__arc").setAttribute("d", Math.abs(a - az) < 0.01 ? "" : arcPath(Math.min(a, az), Math.max(a, az)));
+      k.querySelector(".knob__tick").setAttribute("transform", `rotate(${(a * 180) / Math.PI} 24 24)`);
+    };
+    const set = (v) => { input.value = Math.round(Math.min(hi, Math.max(lo, v))); input.dispatchEvent(new Event("input")); };
+    input.addEventListener("input", draw);
+    let drag = null;
+    svg.addEventListener("pointerdown", (e) => { e.preventDefault(); svg.setPointerCapture(e.pointerId); drag = { y: e.clientY, v: +input.value }; input.focus({ preventScroll: true }); });
+    svg.addEventListener("pointermove", (e) => { if (drag) set(drag.v + ((drag.y - e.clientY) / (e.shiftKey ? 600 : 150)) * (hi - lo)); });
+    ["pointerup", "pointercancel"].forEach((t) => svg.addEventListener(t, () => { drag = null; }));
+    svg.addEventListener("dblclick", () => set(+input.dataset.default));
+    svg.addEventListener("wheel", (e) => { e.preventDefault(); set(+input.value - Math.sign(e.deltaY) * Math.max(1, (hi - lo) / 50)); }, { passive: false });
+    draw();
+  });
   $$("[data-synth-oct]").forEach((b) => b.addEventListener("click", () => shiftOctave(+b.dataset.synthOct)));
   function shiftOctave(d) {
     baseNote = Math.max(24, Math.min(96, baseNote + 12 * d));
@@ -713,15 +792,21 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   function shownZone() {
     if (!inst || !inst.zones.length) return null;
-    if (inst.zonesB && morphValue > 0.5) return inst.zonesB[nearest(inst.zonesB, baseNote + 12)];
     return inst.zones[mapZone];
   }
+  function shownZoneB() {
+    return inst && inst.zonesB && inst.zonesB.length ? inst.zonesB[Math.min(mapZoneB, inst.zonesB.length - 1)] : null;
+  }
   function drawMap() {
-    const zone = shownZone();
+    const zone = shownZone(), zb = shownZoneB();
     $$("[data-synth-view='spectrogram']").forEach((b) => { b.disabled = !(zone && zone.spec); });
-    mapFor = zone;
-    if (!zone) { mapImage = null; return; }
-    if (view === "spectrogram" && zone.spec) { mapImage = drawSpectrogram(zone); return; }
+    mapFor = zone; mapForB = zb;
+    if (!zone) { mapImage = mapImageB = null; return; }
+    mapImage = imageFor(zone);
+    mapImageB = zb ? imageFor(zb) : null;
+  }
+  function imageFor(zone) {
+    if (view === "spectrogram" && zone.spec) return drawSpectrogram(zone);
     // partials over time: x = row, y = partial (1 at the bottom), brightness = cube root of amp
     const { rows, partials: P, amps } = zone;
     const off = document.createElement("canvas");
@@ -734,7 +819,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       img.data[o + 3] = Math.round(255 * Math.min(1, Math.cbrt(amps[r * P + k]) * 1.15) * (k >= params.limit ? 0.18 : 1));
     }
     g.putImageData(img, 0, 0);
-    mapImage = off;
+    return off;
   }
   function drawSpectrogram(z) {
     const { cols, rows, maxHz, seconds, data } = z.spec;
@@ -792,10 +877,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const m = mapCanvas.getContext("2d"), MW = mapCanvas.width, MH = mapCanvas.height;
     m.clearRect(0, 0, MW, MH);
     const zone = shownZone();
-    if (zone !== mapFor) drawMap();
+    if (zone !== mapFor || shownZoneB() !== mapForB) drawMap();
     if (!mapImage || !zone) return;
     m.imageSmoothingEnabled = true;
+    // morph: the two sounds cross-faded by the morph amount, like the audio
+    const mb = mapImageB ? morphValue : 0;
+    m.globalAlpha = 1 - mb;
     m.drawImage(mapImage, 0, 0, MW, MH);
+    if (mapImageB) { m.globalAlpha = mb; m.drawImage(mapImageB, 0, 0, MW, MH); }
+    m.globalAlpha = 1;
     const len = view === "spectrogram" && zone.spec ? zone.spec.seconds : (zone.rows * zone.rowMs) / 1000;
     if (zone.loop) {
       m.fillStyle = FG;
