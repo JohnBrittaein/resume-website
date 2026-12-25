@@ -124,7 +124,9 @@ const rvknob = (name, label, value, out) => html`<label class="rv__knob" data-rv
 const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/roomverb/")}" data-rv-audio="${url("/audiofiles/additive-resynthesis/")}" aria-labelledby="rv-title">
   <div class="rv__top">
     <h2 class="rv__name" id="rv-title">Roomverb</h2>
-    <div class="rv__rooms" role="group" aria-label="Room">${["Studio", "Living room", "Bathroom", "L-shape", "Metal tank", "Hall", "Cathedral", "Corridor"].map((r) => html`<button class="rv__btn" type="button" data-rv-room="${r}" aria-pressed="false">${r}</button>`)}</div>
+    <select class="rv__select rv__preset" data-rv-preset aria-label="Preset" title="Rooms: built-in and your own"></select>
+    <input type="file" accept=".json,application/json" data-rv-import hidden>
+    <span class="rv__grow"></span>
     <div class="rv__source">
       <select class="rv__select" data-rv-source aria-label="Source"></select>
       <button class="rv__btn rv__play" type="button" data-rv-play aria-pressed="false">Play</button>
@@ -135,13 +137,17 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
     <canvas class="rv__plan" data-rv-plan aria-label="Floor plan: drag the corners, the speaker and the listener; double-click a wall to add a corner, right-click a corner to remove it"></canvas>
     <div class="rv__side">
       <div class="rv__knobs">${rvknob("height", "Height", 30, "height")}${rvknob("furn", "Furnishing", 40, "furn")}${rvknob("mix", "Mix", 45, "mix")}</div>
-      <label class="rv__mat"><span>Walls</span><select class="rv__select" data-rv-mat="walls"></select></label>
-      <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>
-      <label class="rv__mat"><span>Ceiling</span><select class="rv__select" data-rv-mat="ceiling"></select></label>
-      <label class="rv__mat"><span>Mics</span><select class="rv__select" data-rv-mic><option value="ortf">ORTF pair (cardioids)</option><option value="ab">Spaced pair (omnis, 60 cm)</option></select></label>
+      <div class="rv__mats">
+        <label class="rv__mat"><span>Walls</span><select class="rv__select" data-rv-mat="walls"></select></label>
+        <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>
+        <label class="rv__mat"><span>Ceiling</span><select class="rv__select" data-rv-mat="ceiling"></select></label>
+        <label class="rv__mat"><span>Mics</span><select class="rv__select" data-rv-mic><option value="ortf">ORTF pair</option><option value="ab">Spaced pair</option></select></label>
+      </div>
       <dl class="rv__stats"><div><dt>Decay</dt><dd data-rv-rt></dd></div><div><dt>Volume</dt><dd data-rv-vol></dd></div><div><dt>Direct</dt><dd data-rv-echo></dd></div></dl>
-      <canvas class="rv__ir" data-rv-ir aria-label="Impulse response"></canvas>
-      <button class="rv__btn" type="button" data-rv-hear-ir title="Play the room's impulse response">Hear the room</button>
+      <div class="rv__irwrap">
+        <canvas class="rv__ir" data-rv-ir aria-label="Impulse response: left channel above, right below"></canvas>
+        <button class="rv__btn rv__hear" type="button" data-rv-hear-ir title="Play the room's impulse response">Hear the room</button>
+      </div>
     </div>
   </div>
   <p class="rv__status mono" data-rv-status aria-live="polite">Drag the corners, the speaker and the mics. Double-click a wall to add a corner, right-click a corner to remove it.</p>

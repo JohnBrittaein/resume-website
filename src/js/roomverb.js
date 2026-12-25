@@ -187,23 +187,78 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     sel.replaceChildren(...MATERIALS.map((m) => new Option(m, m)));
     sel.addEventListener("change", () => { room[k] = sel.value; drawPlan(); request(); });
   });
-  const micSel = $("[data-rv-mic]");
+  var micSel = $("[data-rv-mic]");
   micSel.addEventListener("change", () => { mic = micSel.value; drawPlan(); request(); });
+  // ---------- presets: the built-in rooms and your own (saved in this browser, or as a file) ----------
   function loadRoom(name) {
     const r = ROOMS[name];
-    room = { pts: r.pts.map((p) => p.slice()), h: r.h, walls: r.walls, floor: r.floor, ceiling: r.ceiling, furn: r.furn };
-    const [cx, cy] = centroid(room.pts), xs = room.pts.map((p) => p[0]), w = Math.max(...xs) - Math.min(...xs);
-    src = [+(cx - w * 0.22).toFixed(1), +(cy - 0.3).toFixed(1)]; lis = [+(cx + w * 0.22).toFixed(1), +(cy + 0.2).toFixed(1)];
-    if (!inside(room.pts, ...src)) src = [cx, cy - 0.5];
-    if (!inside(room.pts, ...lis)) lis = [cx, cy + 0.5];
+    const [cx, cy] = centroid(r.pts), xs = r.pts.map((p) => p[0]), w = Math.max(...xs) - Math.min(...xs);
+    let s = [+(cx - w * 0.22).toFixed(1), +(cy - 0.3).toFixed(1)], l = [+(cx + w * 0.22).toFixed(1), +(cy + 0.2).toFixed(1)];
+    if (!inside(r.pts, ...s)) s = [cx, cy - 0.5];
+    if (!inside(r.pts, ...l)) l = [cx, cy + 0.5];
+    applyPreset({ room: { pts: r.pts, h: r.h, walls: r.walls, floor: r.floor, ceiling: r.ceiling, furn: r.furn }, src: s, lis: l });
+  }
+  function applyPreset(p) {
+    const r = p.room;
+    room = { pts: r.pts.map((q) => q.slice()), h: r.h, walls: r.walls, floor: r.floor, ceiling: r.ceiling, furn: r.furn ?? 30 };
+    src = p.src.slice(); lis = p.lis.slice();
+    if (p.mic) { mic = p.mic; micSel.value = mic; }
+    if (p.mix !== undefined) mixK.set(p.mix);
     Object.entries(matSel).forEach(([k, sel]) => { sel.value = room[k]; });
     heightK.set(hToKnob(room.h)); furnK.set(room.furn);
     clearTimeout(soonT);
-    $$("[data-rv-room]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rvRoom === name)));
     fit = null; paths = quickPaths(); showDirect(); drawPlan();
     request();
   }
-  $$("[data-rv-room]").forEach((b) => b.addEventListener("click", () => loadRoom(b.dataset.rvRoom)));
+  const presetSel = $("[data-rv-preset]"), importIn = $("[data-rv-import]");
+  let mine = [];
+  try { mine = JSON.parse(localStorage.getItem("roomverb-presets") || "[]"); } catch {}
+  const snapshot = (name) => ({ name, room: { ...room, pts: room.pts.map((q) => q.slice()) }, src: src.slice(), lis: lis.slice(), mic, mix: mixK.get() });
+  function fillPresets(value) {
+    const og = (label, opts) => { const g = document.createElement("optgroup"); g.label = label; g.append(...opts); return g; };
+    presetSel.replaceChildren(
+      og("Rooms", Object.keys(ROOMS).map((n) => new Option(n, "b:" + n))),
+      ...(mine.length ? [og("Yours", mine.map((p) => new Option(p.name, "u:" + p.name)))] : []),
+      og("\u2014", [new Option("Save preset\u2026", "save"), new Option("Export\u2026", "export"), new Option("Import\u2026", "import"), ...(value && value.startsWith("u:") ? [new Option(`Delete ${value.slice(2)}`, "delete")] : [])]),
+    );
+    presetSel.value = value;
+    presetSel.dataset.current = value;
+  }
+  const storeMine = () => localStorage.setItem("roomverb-presets", JSON.stringify(mine));
+  presetSel.addEventListener("change", () => {
+    const v = presetSel.value, cur = presetSel.dataset.current || "b:Living room";
+    if (v.startsWith("b:")) { loadRoom(v.slice(2)); fillPresets(v); return; }
+    if (v.startsWith("u:")) { const p = mine.find((x) => x.name === v.slice(2)); if (p) applyPreset(p); fillPresets(v); return; }
+    presetSel.value = cur;
+    if (v === "save") {
+      const name = (prompt("Preset name", cur.startsWith("u:") ? cur.slice(2) : "") || "").trim();
+      if (!name) return;
+      const at = mine.findIndex((x) => x.name === name), p = snapshot(name);
+      if (at >= 0) mine[at] = p; else mine.push(p);
+      storeMine(); fillPresets("u:" + name); say(`Saved ${name}`);
+    } else if (v === "export") {
+      const name = cur.slice(2), p = snapshot(name);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ roomverb: 1, ...p }, null, 1)], { type: "application/json" }));
+      a.download = `${name}.room.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } else if (v === "import") importIn.click();
+    else if (v === "delete" && cur.startsWith("u:")) {
+      if (!confirm(`Delete the preset "${cur.slice(2)}"?`)) return;
+      mine = mine.filter((x) => x.name !== cur.slice(2)); storeMine(); fillPresets("b:Living room"); loadRoom("Living room");
+    }
+  });
+  importIn.addEventListener("change", async () => {
+    const f = importIn.files[0]; importIn.value = "";
+    if (!f) return;
+    try {
+      const p = JSON.parse(await f.text());
+      if (!p.room || !Array.isArray(p.room.pts) || p.room.pts.length < 3 || !p.src || !p.lis) throw new Error();
+      p.name = (p.name || f.name.replace(/\.room\.json$|\.json$/i, "")).slice(0, 40);
+      const at = mine.findIndex((x) => x.name === p.name);
+      if (at >= 0) mine[at] = p; else mine.push(p);
+      storeMine(); applyPreset(p); fillPresets("u:" + p.name); say(`Imported ${p.name}`);
+    } catch { say("That file isn't a Roomverb preset."); }
+  });
 
   // ---------- floor plan ----------
   const plan = $("[data-rv-plan]"), pg = plan.getContext("2d");
@@ -332,9 +387,10 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     });
     ig.fillStyle = "rgba(233,223,196,0.7)"; ig.font = "10px ui-monospace, monospace"; ig.textAlign = "left";
     ig.fillText(`Low ${latest.T[1].toFixed(1)} s  Mid ${latest.T[3].toFixed(1)} s  High ${latest.T[6].toFixed(1)} s`, 6, 11);
-    ig.textAlign = "right"; ig.fillText(`${(n / sr).toFixed(1)} s`, W - 4, H - 4);
+    ig.textAlign = "right"; ig.fillText(`${(n / sr).toFixed(1)} s`, W - 4, 11);
   }
 
   fillSources();
+  fillPresets("b:Living room");
   loadRoom("Living room");
 });
