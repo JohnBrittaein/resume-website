@@ -165,6 +165,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       ${iconBtn("data-synth-export", "export", "Export")}
       <button class="synth__small synth__iconbtn" type="button" data-synth-undo disabled aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${icon("undo")}</button>
       <button class="synth__small" type="button" data-synth-new hidden title="Start a new instrument">New</button>
+      <button class="synth__small" type="button" data-synth-clear title="Remove all samples and start over">Clear</button>
     </div>
     <ul class="synth__zones" data-synth-zones></ul>
     <div class="synth__trim" data-synth-trim hidden>

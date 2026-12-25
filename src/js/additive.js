@@ -280,8 +280,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     drawMap();
   }
 
+  function editable() { return mode === "yours" || mode.startsWith("saved:"); }
   async function select(id) {
     mode = id;
+    if (!editable()) { if (editing) closeTrim(); buildEl.hidden = true; }
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
     morphPanel.hidden = id !== "morph";
     try {
@@ -358,6 +360,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     renderZones();
     select(scratch.zones.length ? "yours" : "cello");
   });
+  var clearBtn = $("[data-synth-clear]");
+  clearBtn.addEventListener("click", () => {
+    if (!scratch.zones.length || !confirm(`Remove all ${scratch.zones.length} samples from Custom?`)) return;
+    if (editing) closeTrim();
+    scratch.zones.length = 0;
+    scratch.name = ""; nameIn.value = "";
+    undoStack.length = 0; undoBtn.disabled = true;
+    save();
+    renderZones();
+    select("piano");
+  });
   newBtn.addEventListener("click", () => { editTarget(scratch); renderZones(); select(scratch.zones.length ? "yours" : "cello"); });
   nameIn.addEventListener("input", () => { if (custom === scratch) scratch.name = nameIn.value; });
   function fillMorphOptions() {
@@ -428,8 +441,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   foldBtn.addEventListener("click", () => setFold(foldBtn.getAttribute("aria-expanded") !== "true"));
   setFold((() => { try { return localStorage.getItem("resynth-samples-open") !== "0"; } catch { return true; } })());
   function renderZones() {
-    buildEl.hidden = !custom.zones.length;
+    buildEl.hidden = !custom.zones.length || !editable();
     newBtn.hidden = custom === scratch;
+    clearBtn.hidden = custom !== scratch;
     $("[data-synth-count]").textContent = custom.zones.length === 1 ? "1 sample" : `${custom.zones.length} samples`;
     yoursBtn.hidden = !scratch.zones.length;
     zonesEl.replaceChildren(...custom.zones.map((z, i) => {
@@ -528,8 +542,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     snapshot();
     custom.zones.push(...zones);
     custom.zones.sort((a, b) => a.f0 - b.f0);
-    changed();
     mode = custom === scratch ? "yours" : "saved:" + custom.name;
+    changed();
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
     morphPanel.hidden = true;
     mapZone = custom.zones.indexOf(zones[zones.length - 1]);
@@ -746,7 +760,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- trim editor ----------
   const trimEl = $("[data-synth-trim]"), wave = $("[data-synth-wave]"), trimInfo = $("[data-synth-trim-info]");
-  let editing = null;
+  var editing = null;
   function openTrim(z) {
     setFold(true);
     const mono = monoOf(z.raw);
