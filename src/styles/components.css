@@ -1318,3 +1318,12 @@
 .synth select.synth__zone-note { width: auto; padding: 0.1rem 0.2rem; border: 1px solid transparent; background: transparent; color: var(--signal); font-family: var(--font-mono); font-size: 0.9rem; cursor: pointer; }
 .synth select.synth__zone-note:hover, .synth select.synth__zone-note:focus { border-color: var(--line); background: #08080a; }
 .synth__zone { grid-template-columns: 3.2rem minmax(0, 1fr) auto auto; }
+.synth__settings { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; padding: 0.6rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.3); }
+.synth__set { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; flex: 1 1 16rem; margin: 0; padding: 0.35rem 0.6rem 0.5rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.synth__set legend { padding: 0 0.3rem; }
+.synth__set label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--muted); }
+.synth__set select { width: auto; max-width: 13rem; }
+.synth__chk input { accent-color: var(--signal); }
+.synth.no-keys .synth__keys, .synth.no-keys .synth__meter { display: none; }
+.synth.no-screens .synth__display { display: none; }
+.synth.no-labels .synth__key-label { visibility: hidden; }

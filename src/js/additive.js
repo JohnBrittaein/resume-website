@@ -27,6 +27,65 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const noteName = (n) => NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
   const say = (t) => { status.textContent = t; };
 
+  // ---------- settings (remembered in this browser) ----------
+  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", keys: true, screens: true, labels: true, qwerty: true };
+  try { Object.assign(settings, JSON.parse(localStorage.getItem("resynth-settings") || "{}")); } catch {}
+  const saveSettings = () => { try { localStorage.setItem("resynth-settings", JSON.stringify(settings)); } catch {} };
+  const setPanel = $("[data-synth-settings-panel]"), setBtn = $("[data-synth-settings]");
+  const sel = (k) => $(`[data-set="${k}"]`);
+  function applyDisplay() {
+    root.classList.toggle("no-keys", !settings.keys);
+    root.classList.toggle("no-screens", !settings.screens);
+    root.classList.toggle("no-labels", !settings.labels);
+  }
+  const opt = (v, t) => new Option(t, v);
+  async function fillAudioSelects() {
+    const devs = navigator.mediaDevices && navigator.mediaDevices.enumerateDevices ? await navigator.mediaDevices.enumerateDevices() : [];
+    const outs = devs.filter((d) => d.kind === "audiooutput"), ins = devs.filter((d) => d.kind === "audioinput");
+    const canOut = typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
+    sel("out").replaceChildren(opt("", canOut ? "Default" : "Default (this browser can't switch)"), ...(canOut ? outs.filter((d) => d.deviceId !== "default").map((d, i) => opt(d.deviceId, d.label || `Output ${i + 1}`)) : []));
+    sel("out").disabled = !canOut;
+    sel("in").replaceChildren(opt("", "Default"), ...ins.filter((d) => d.deviceId !== "default").map((d, i) => opt(d.deviceId, d.label || `Input ${i + 1}`)));
+    sel("out").value = settings.out; if (sel("out").value !== settings.out) sel("out").value = "";
+    sel("in").value = settings.in; if (sel("in").value !== settings.in) sel("in").value = "";
+  }
+  function fillMidiSelects() {
+    const ins = midi ? [...midi.inputs.values()] : [], outs = midi ? [...midi.outputs.values()] : [];
+    sel("midiIn").replaceChildren(opt("all", midi ? "All inputs" : "Press MIDI first"), ...ins.map((d) => opt(d.id, d.name)));
+    sel("midiOut").replaceChildren(opt("", "None"), ...outs.map((d) => opt(d.id, d.name)));
+    sel("midiIn").value = settings.midiIn; if (sel("midiIn").value !== settings.midiIn) sel("midiIn").value = "all";
+    sel("midiOut").value = settings.midiOut; if (sel("midiOut").value !== settings.midiOut) sel("midiOut").value = "";
+  }
+  sel("midiCh").replaceChildren(opt("0", "All"), ...Array.from({ length: 16 }, (_, i) => opt(String(i + 1), String(i + 1))));
+  sel("midiCh").value = String(settings.midiCh);
+  ["keys", "screens", "labels", "qwerty"].forEach((k) => { sel(k).checked = settings[k]; });
+  setBtn.addEventListener("click", async () => {
+    const open = setPanel.hidden;
+    setPanel.hidden = !open;
+    setBtn.setAttribute("aria-expanded", String(open));
+    if (open) { await fillAudioSelects(); fillMidiSelects(); }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !setPanel.hidden) setBtn.click(); });
+  $("[data-set-names]").addEventListener("click", async () => {
+    // browsers only reveal device names after microphone permission
+    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch {}
+    fillAudioSelects();
+  });
+  setPanel.addEventListener("change", async (e) => {
+    const k = e.target.dataset.set;
+    if (!k) return;
+    settings[k] = e.target.type === "checkbox" ? e.target.checked : k === "midiCh" ? +e.target.value : e.target.value;
+    saveSettings();
+    if (k === "out") await applyOutput();
+    if (k === "midiIn") hookMidi();
+    if (["keys", "screens", "labels"].includes(k)) applyDisplay();
+  });
+  async function applyOutput() {
+    if (!ctx || !ctx.setSinkId) return;
+    try { await ctx.setSinkId(settings.out || ""); } catch { say("Couldn't switch the output."); }
+  }
+  applyDisplay();
+
   // ---------- background worker (analysis, instrument files) ----------
   const worker = new Worker(base + "analyze-worker.js");
   const pending = new Map();
@@ -65,6 +124,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       for (const [name, value] of Object.entries(params)) post({ type: "param", name, value });
       post({ type: "morph", value: morphValue });
       if (inst) send();
+      if (settings.out) applyOutput();
     });
     return ready;
   }
@@ -110,6 +170,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   };
   function noteOn(src, note, velocity = 100) {
     if (!inst || !inst.zones.length) return;
+    if (src[0] !== "m") midiSend([0x90 | Math.max(0, (settings.midiCh || 1) - 1), note, velocity]);
     wake().then(() => {
       if (!node || held.get(src) !== note) return;
       post({ type: "on", note, velocity });
@@ -124,6 +185,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   function noteOff(src) {
     const note = held.get(src);
     if (note === undefined) return;
+    if (src[0] !== "m") midiSend([0x80 | Math.max(0, (settings.midiCh || 1) - 1), note, 0]);
     held.delete(src);
     const top = stack[stack.length - 1];
     const at = stack.lastIndexOf(note);
@@ -583,7 +645,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     wake();
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(settings.in ? { deviceId: { exact: settings.in } } : {}) } });
     } catch {
       say("No microphone access.");
       return;
@@ -655,25 +717,43 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
 
   // ---------- MIDI ----------
-  midiBtn.addEventListener("click", async () => {
-    if (!navigator.requestMIDIAccess) { say("This browser doesn't support MIDI. Chrome and Edge do."); return; }
+  let midi = null;
+  async function connectMidi() {
+    if (midi) return midi;
+    if (!navigator.requestMIDIAccess) { say("This browser doesn't support MIDI. Chrome and Edge do."); return null; }
     try {
-      const access = await navigator.requestMIDIAccess();
-      const hook = () => {
-        const names = [];
-        access.inputs.forEach((input) => { input.onmidimessage = onMidi; names.push(input.name); });
-        midiBtn.textContent = names.length ? "MIDI \u2713" : "MIDI \u2013";
-        midiBtn.title = names.length ? names.join(", ") : "No MIDI device";
-      };
-      access.onstatechange = hook;
-      hook();
+      midi = await navigator.requestMIDIAccess();
+      midi.onstatechange = hookMidi;
+      hookMidi();
       wake();
+      return midi;
     } catch {
       say("MIDI access was blocked.");
+      return null;
     }
-  });
+  }
+  function hookMidi() {
+    if (!midi) return;
+    const names = [];
+    midi.inputs.forEach((input) => {
+      const on = settings.midiIn === "all" || settings.midiIn === input.id;
+      input.onmidimessage = on ? onMidi : null;
+      if (on) names.push(input.name);
+    });
+    midiBtn.textContent = names.length ? "MIDI \u2713" : "MIDI \u2013";
+    midiBtn.title = names.length ? names.join(", ") : "No MIDI device";
+    fillMidiSelects();
+  }
+  midiBtn.addEventListener("click", connectMidi);
+  // notes played here (keys, mouse, computer keyboard) also go to the MIDI output, if one is chosen
+  function midiSend(bytes) {
+    if (!midi || !settings.midiOut) return;
+    const out = midi.outputs.get(settings.midiOut);
+    if (out) try { out.send(bytes); } catch {}
+  }
   function onMidi(e) {
     const [st, d1, d2] = e.data, cmd = st & 0xf0;
+    if (settings.midiCh && (st & 0x0f) !== settings.midiCh - 1 && cmd >= 0x80 && cmd < 0xf0) return;
     if (cmd === 0x90 && d2 > 0) noteOn("m" + d1, d1, d2);
     else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff("m" + d1);
     else if (cmd === 0xb0 && d1 === 64) setPedal(d2 >= 64);
@@ -825,7 +905,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // ---------- computer keyboard ----------
   const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== "range" && el.type !== "checkbox";
   document.addEventListener("keydown", (e) => {
-    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+    if (!settings.qwerty || e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
     if (e.code === "KeyZ" || e.code === "KeyX") { shiftOctave(e.code === "KeyZ" ? -1 : 1); return; }
     const i = KEYCODES.indexOf(e.code);
     if (i < 0) return;

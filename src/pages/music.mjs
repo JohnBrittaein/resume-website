@@ -111,7 +111,29 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="synth__small" type="button" data-synth-midi title="Connect a MIDI keyboard">MIDI</button>
       <button class="synth__small synth__rec" type="button" data-synth-take title="Record what you play">Bounce</button>
       <a class="synth__small synth__download" data-synth-download download="resynth.wav" hidden>WAV</a>
+      <button class="synth__small" type="button" data-synth-settings aria-expanded="false" aria-label="Settings" title="Settings">⚙</button>
     </div>
+  </div>
+  <div class="synth__settings" data-synth-settings-panel hidden>
+    <fieldset class="synth__set">
+      <legend class="synth__glabel">Audio</legend>
+      <label><span>Output</span><select data-set="out"></select></label>
+      <label><span>Input</span><select data-set="in"></select></label>
+      <button class="synth__small" type="button" data-set-names>Device names</button>
+    </fieldset>
+    <fieldset class="synth__set">
+      <legend class="synth__glabel">MIDI</legend>
+      <label><span>Input</span><select data-set="midiIn"></select></label>
+      <label><span>Channel</span><select data-set="midiCh"></select></label>
+      <label><span>Output</span><select data-set="midiOut"></select></label>
+    </fieldset>
+    <fieldset class="synth__set">
+      <legend class="synth__glabel">Display</legend>
+      <label class="synth__chk"><input type="checkbox" data-set="keys"> Keyboard</label>
+      <label class="synth__chk"><input type="checkbox" data-set="screens"> Screens</label>
+      <label class="synth__chk"><input type="checkbox" data-set="labels"> Key letters</label>
+      <label class="synth__chk"><input type="checkbox" data-set="qwerty"> Computer keys</label>
+    </fieldset>
   </div>
   <div class="synth__morph" data-synth-morph-panel hidden>
     <select data-synth-morph-a aria-label="Morph from"></select>
