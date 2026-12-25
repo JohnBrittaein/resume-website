@@ -7,6 +7,7 @@ export default {
   cover: "/images/music/wind-generator-fan.gif",
   coverAlt: "Animated electric fan from the Wind Generator's instrument panel",
   date: "2026-11",
+  labOrder: 3,
   order: 9,
   wind: true,
   summary: "A Reaktor instrument that shapes pink noise into wind, with controls named for how wind sounds.",

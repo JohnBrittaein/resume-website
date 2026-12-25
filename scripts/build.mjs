@@ -19,6 +19,7 @@ import { layout } from "../src/layout.mjs";
 import { homePage } from "../src/pages/home.mjs";
 import { photographyIndex, photographyProject } from "../src/pages/photography.mjs";
 import { musicIndex, musicItem } from "../src/pages/music.mjs";
+import { labIndex } from "../src/pages/lab.mjs";
 import { videoIndex, videoItem } from "../src/pages/video.mjs";
 import { workIndex, workItem } from "../src/pages/work.mjs";
 import { aboutPage } from "../src/pages/about.mjs";
@@ -73,6 +74,7 @@ export async function build({ drafts = process.argv.includes("--drafts"), quiet 
     homePage(ctx),
     photographyIndex(ctx),
     musicIndex(ctx),
+    labIndex(ctx),
     artIndex(ctx),
     videoIndex(ctx),
     workIndex(ctx),

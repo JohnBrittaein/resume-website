@@ -1492,3 +1492,16 @@
 .rv .rv__status { margin: 0.5rem 0 0; min-height: 1.3em; color: var(--rv-muted); text-transform: none; }
 @media (max-width: 760px) { .rv__main { grid-template-columns: 1fr; } }
 .rv__mat .rv__select { width: 100%; min-width: 0; }
+
+/* ---------- Lab ---------- */
+.lab-grid { list-style: none; margin: 0 0 clamp(3rem, 6vw, 5rem); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: clamp(1rem, 2.5vw, 1.75rem); }
+.lab-tile { display: grid; grid-template-rows: auto 1fr; border: 1px solid var(--line, rgba(255, 255, 255, 0.12)); border-radius: var(--radius); overflow: hidden; background: rgba(255, 255, 255, 0.02); }
+.lab-tile__media { display: block; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
+.lab-tile__media img { width: 100%; height: 100%; object-fit: cover; object-position: top; transition: transform 0.3s; }
+.lab-tile:hover .lab-tile__media img { transform: scale(1.02); }
+.lab-tile__body { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.9rem 1rem 1rem; }
+.lab-tile__kind { font-size: var(--fs-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.lab-tile__title { font-size: 1.35rem; color: var(--fg); text-decoration: none; }
+.lab-tile__title:hover { text-decoration: underline; }
+.lab-tile__sum { margin: 0; color: var(--muted); }
+.lab-tile .more { margin-top: auto; }

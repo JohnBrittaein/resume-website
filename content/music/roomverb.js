@@ -6,9 +6,10 @@ export default {
   alsoIn: ["work"],
   workCategory: "audio-tech",
   date: "2026-12",
+  labOrder: 2,
   order: 10,
   roomverb: true,
-  summary: "A reverb you design by drawing a floor plan, setting the ceiling height and materials, and placing a speaker and a listener.",
+  summary: "A stereo reverb you design by drawing a floor plan, setting the ceiling height and materials, and placing a speaker and a pair of microphones.",
   cover: "/images/music/roomverb.png",
   coverAlt: "Roomverb floor plan with echo paths between the speaker and the listener",
   description:

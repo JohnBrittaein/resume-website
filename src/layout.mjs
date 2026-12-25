@@ -6,6 +6,7 @@ export const NAV = [
   { label: "Work", href: "/work/", section: "work" },
   { label: "Photography", href: "/photography/", section: "photography" },
   { label: "Music", href: "/music/", section: "music" },
+  { label: "Lab", href: "/lab/", section: "lab" },
   { label: "Art", href: "/art/", section: "art" },
   { label: "Video", href: "/video/", section: "video" },
   { label: "About", href: "/about/", section: "about" },
