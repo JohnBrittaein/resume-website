@@ -284,7 +284,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     mode = id;
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
     morphPanel.hidden = id !== "morph";
-    if (id !== "morph") stopSweep();
     try {
       if (id === "morph") return await buildMorph();
       if (id === "yours") { editTarget(scratch); renderZones(); }
@@ -1188,7 +1187,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // partial k (0-based) of P on a log scale, so each octave of partials gets its own colour
   const hueK = (k, P) => Math.log2(k + 1) / Math.log2(P);
   // ---------- morph pad ----------
-  var morphPad = $("[data-synth-morph-pad]"), morphIn = $("[data-synth-param='morph']"), sweepBtn = $("[data-synth-sweep]");
+  var morphPad = $("[data-synth-morph-pad]"), morphIn = $("[data-synth-param='morph']");
   function drawMorph() {
     if (!morphPad || morphPanel.hidden || !morphProfiles) return;
     fit(morphPad);
@@ -1226,21 +1225,12 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   if (morphPad) {
     const at = (e) => { const r = morphPad.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
-    morphPad.addEventListener("pointerdown", (e) => { stopSweep(); morphPad.setPointerCapture(e.pointerId); setMorph(at(e)); wake(); });
+    morphPad.addEventListener("pointerdown", (e) => { morphPad.setPointerCapture(e.pointerId); setMorph(at(e)); wake(); });
     morphPad.addEventListener("pointermove", (e) => { if (morphPad.hasPointerCapture(e.pointerId)) setMorph(at(e)); });
-    morphPad.addEventListener("wheel", (e) => { e.preventDefault(); stopSweep(); setMorph(morphValue + (e.deltaY + e.deltaX) / 1000); }, { passive: false });
+    morphPad.addEventListener("wheel", (e) => { e.preventDefault(); setMorph(morphValue + (e.deltaY + e.deltaX) / 1000); }, { passive: false });
     morphPad.addEventListener("dblclick", () => setMorph(0.5));
     new ResizeObserver(() => drawMorph()).observe(morphPad);
   }
-  var sweep = 0;
-  function stopSweep() { if (sweep) { cancelAnimationFrame(sweep); sweep = 0; sweepBtn.setAttribute("aria-pressed", "false"); } }
-  sweepBtn && sweepBtn.addEventListener("click", () => {
-    if (sweep) return stopSweep();
-    sweepBtn.setAttribute("aria-pressed", "true");
-    const phase0 = Math.acos(1 - 2 * morphValue), t0 = performance.now();
-    const step = (t) => { setMorph((1 - Math.cos(phase0 + ((t - t0) / 8000) * 2 * Math.PI)) / 2); sweep = requestAnimationFrame(step); };
-    sweep = requestAnimationFrame(step);
-  });
   function fit(c) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);

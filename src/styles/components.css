@@ -1169,8 +1169,8 @@
 .synth__download { color: var(--signal); border-color: var(--signal); }
 
 /* morph: A, crossfader, B */
-.synth__morph { display: grid; grid-template-columns: 8rem minmax(0, 1fr) 8rem auto; gap: 0.5rem; align-items: center; max-width: 46rem; margin: 0.75rem auto 0; }
-.synth__morphpad { display: block; width: 100%; height: 3rem; border: 1px solid var(--line); border-radius: var(--radius); background: #050506; cursor: ew-resize; touch-action: none; }
+.synth__morph { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 9rem; gap: 0.6rem; align-items: center; margin-top: 0.75rem; }
+.synth__morphpad { display: block; width: 100%; height: 3.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: #050506; cursor: ew-resize; touch-action: none; }
 .synth .synth__morph select { padding: 0.2rem 0.4rem; font-size: 0.72rem; }
 .synth__morph:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .synth select, .synth__namein {
@@ -1293,7 +1293,7 @@
 
 @media (max-width: 860px) {
   .synth__display { grid-template-columns: 1fr; }
-  .synth__morph { grid-template-columns: 1fr 1fr auto; }
+  .synth__morph { grid-template-columns: 1fr 1fr; }
   .synth__morphpad { grid-column: 1 / -1; grid-row: 2; }
   .synth__io { margin-left: 0; }
 }
