@@ -120,6 +120,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="synth__small synth__iconbtn synth__edit" type="button" data-synth-edit aria-pressed="false" aria-label="Edit samples" title="Edit samples" hidden>${icon("wrench")}</button>
     </div>
     <div class="synth__io">
+      <select class="synth__patch" data-synth-patch aria-label="Patch" title="Knob settings: built-in starting points and your own"></select>
       <button class="synth__small synth__rec synth__recbtn" type="button" data-synth-record aria-label="Record a sample" title="Record a sample"></button>
       <button class="synth__small synth__rec" type="button" data-synth-take title="Record what you play">Bounce</button>
       <a class="synth__small synth__download" data-synth-download download="resynth.wav" hidden>WAV</a>

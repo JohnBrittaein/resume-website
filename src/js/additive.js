@@ -1006,6 +1006,72 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const out = midi.outputs.get(settings.midiOut);
     if (out) try { out.send(bytes); } catch {}
   }
+  // ---------- patches: saved knob settings, separate from instruments ----------
+  // Values are in knob units; anything left out is at its default. Vol and the morph amount are
+  // never part of a patch, so recalling one doesn't jump the level.
+  const FACTORY = [
+    ["Init", {}],
+    ["Pluck", { damp: 55, release: 15 }],
+    ["Bell", { damp: -55, stretch: 35, room: 35, release: 70 }],
+    ["Hollow", { oddeven: -100 }],
+    ["Octave up", { oddeven: 100 }],
+    ["Choir", { ens: 70, attack: 55, release: 65, room: 40, width: 160 }],
+    ["Wah", { cutoff: 55, res: 75 }],
+    ["Metal", { shift: 30, damp: 25, room: 25 }],
+    ["Giant", { vowel: -55 }],
+    ["Chipmunk", { vowel: 55 }],
+    ["Drone", { scan: 35, attack: 45, release: 70, ens: 35, room: 30 }],
+  ];
+  const patchSel = $("[data-synth-patch]");
+  let userPatches = [];
+  try { userPatches = JSON.parse(localStorage.getItem("resynth-patches") || "[]"); } catch {}
+  const patchable = () => $$("[data-synth-param]").filter((i) => !["morph", "volume"].includes(i.dataset.synthParam));
+  function fillPatches(value) {
+    const og = (label, items) => { const g = document.createElement("optgroup"); g.label = label; g.append(...items); return g; };
+    patchSel.replaceChildren(
+      og("Built-in", FACTORY.map(([n]) => new Option(n, "f:" + n))),
+      ...(userPatches.length ? [og("Yours", userPatches.map((p) => new Option(p.name, "u:" + p.name)))] : []),
+      og("\u2014", [new Option("Save patch\u2026", "save"), ...(value && value.startsWith("u:") ? [new Option(`Delete ${value.slice(2)}`, "delete")] : [])]),
+    );
+    patchSel.value = value || "f:Init";
+    patchSel.dataset.current = patchSel.value;
+  }
+  function applyPatch(p) {
+    for (const i of patchable()) { const v = p.knobs[i.dataset.synthParam]; i.value = String(v !== undefined ? v : i.dataset.default); i.dispatchEvent(new Event("input")); }
+    if (!!p.oneshot !== params.oneshot) $("[data-synth-oneshot]").click();
+    const want = p.loopMode || "auto", lb = $("[data-synth-loop]");
+    while (loopMode !== want) lb.click();
+    setDraw(p.draw || null);
+  }
+  patchSel.addEventListener("change", () => {
+    const v = patchSel.value, cur = patchSel.dataset.current;
+    if (v === "save") {
+      const name = (prompt("Patch name", cur && cur.startsWith("u:") ? cur.slice(2) : "") || "").trim();
+      if (!name) { patchSel.value = cur; return; }
+      const knobs = {};
+      for (const i of patchable()) if (+i.value !== +i.dataset.default) knobs[i.dataset.synthParam] = +i.value;
+      const p = { name, knobs, oneshot: params.oneshot, loopMode, draw: drawGain ? Array.from(drawGain) : null };
+      const at = userPatches.findIndex((x) => x.name === name);
+      if (at >= 0) userPatches[at] = p; else userPatches.push(p);
+      localStorage.setItem("resynth-patches", JSON.stringify(userPatches));
+      fillPatches("u:" + name);
+      say(`Saved patch ${name}`);
+      return;
+    }
+    if (v === "delete") {
+      const name = cur.slice(2);
+      if (!confirm(`Delete the patch "${name}"?`)) { patchSel.value = cur; return; }
+      userPatches = userPatches.filter((x) => x.name !== name);
+      localStorage.setItem("resynth-patches", JSON.stringify(userPatches));
+      fillPatches("f:Init");
+      return;
+    }
+    const p = v.startsWith("f:") ? { knobs: FACTORY.find(([n]) => n === v.slice(2))[1] } : userPatches.find((x) => x.name === v.slice(2));
+    if (p) applyPatch(p);
+    fillPatches(v);
+  });
+  fillPatches("f:Init");
+
   // ---------- MIDI learn: any CC can move any knob ----------
   var learn = null;
   const knobOf = (name) => { const i = $(`[data-synth-param='${name}']`); return i ? i.closest("[data-knob]") || morphPanel : null; };

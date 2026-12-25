@@ -500,7 +500,10 @@ class Voice {
       e0 += (a1[k] * this.tilt[k]) ** 2;
       e1 += (a1[k] * t) ** 2;
     }
-    const level = e1 > 0 ? Math.sqrt(e0 / e1) : 1;
+    // make up the level these take away, but by no more than 6 dB: removing most of a sound (say the
+    // odd harmonics of a voice, fundamental included) should leave it quieter, not blow up whatever
+    // faint partials are left
+    const level = e1 > 0 ? Math.min(2, Math.sqrt(e0 / e1)) : 1;
     const ens = params.ens * 12;
 
     const nyq = 0.45 * sampleRate;
@@ -750,8 +753,17 @@ class AdditiveSynth extends AudioWorkletProcessor {
     }
     this.voices = this.voices.filter((v) => !v.done);
     if (this.params.room > 0) this.room.run(mix, mixR, mix, mixR, n, this.params.room * 3);
-    const vol = this.params.volume;
-    for (let i = 0; i < n; i++) { mix[i] = Math.tanh(mix[i] * vol); mixR[i] = Math.tanh(mixR[i] * vol); }
+    // peak limiter (instant attack, 200 ms recovery) ahead of the soft clipper, so a sudden jump in
+    // level gets turned down instead of distorted
+    const vol = this.params.volume, rel = 1 - Math.exp(-1 / (0.2 * sampleRate));
+    let lg = this.limGain === undefined ? 1 : this.limGain;
+    for (let i = 0; i < n; i++) {
+      const a = mix[i] * vol, b = mixR[i] * vol, pk = Math.max(Math.abs(a), Math.abs(b));
+      const want = pk > 0.8 ? 0.8 / pk : 1;
+      lg = want < lg ? want : lg + (want - lg) * rel;
+      mix[i] = Math.tanh(a * lg); mixR[i] = Math.tanh(b * lg);
+    }
+    this.limGain = lg;
     if (out.length > 1) { out[0].set(mix); out[1].set(mixR); for (let c = 2; c < out.length; c++) out[c].set(mix); }
     else for (let i = 0; i < n; i++) out[0][i] = 0.5 * (mix[i] + mixR[i]);
     if (this.rec) {

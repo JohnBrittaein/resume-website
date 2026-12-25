@@ -1143,7 +1143,8 @@
 .synth__recbtn:not(.is-rec):hover { border-color: #ff4d4d; }
 .synth__add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .synth__add:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.synth__io { display: flex; gap: 0.35rem; margin-left: auto; }
+.synth__io { display: flex; gap: 0.35rem; margin-left: auto; align-items: center; }
+.synth .synth__patch { width: 8.5rem; padding: 0.28rem 0.4rem; font-size: 0.72rem; }
 
 .synth__small {
   padding: 0.28rem 0.45rem;
