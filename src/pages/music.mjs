@@ -155,7 +155,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   <div class="synth__controls">
     ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100)])}
     ${group("Env", [knob("attack", "Attack", 0, 100, 0), knob("release", "Release", 0, 100, 35)])}
-    ${group("Motion", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), html`<button class="synth__toggle" type="button" data-synth-freeze aria-pressed="false">Freeze</button>`])}
+    ${group("Motion", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-freeze aria-pressed="false">Freeze</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
     ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0), knob("volume", "Vol", 0, 100, 80)])}
     ${group("Octave", html`<div class="synth__oct"><button class="synth__small" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="synth__small" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>`)}
   </div>

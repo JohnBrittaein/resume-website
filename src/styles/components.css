@@ -1306,3 +1306,5 @@
   .synth__toggle { padding: 0.35rem 0.45rem; }
 }
 .synth__meter { display: block; width: 100%; height: 6px; background: #050506; border-radius: 2px; }
+.synth__toggles { display: flex; flex-direction: column; gap: 0.3rem; align-self: center; }
+.synth__toggle[aria-pressed="mixed"] { color: var(--fg); }

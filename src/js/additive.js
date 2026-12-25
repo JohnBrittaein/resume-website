@@ -70,7 +70,27 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   const wake = () => audio().then(() => ctx.state === "suspended" && ctx.resume()).catch(() => {});
   const post = (m) => node && node.port.postMessage(m);
-  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, stereo: z.stereo, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
+  // Looping: the Loop button (auto / on / off), then each sample's own toggle, else the loop the
+  // analyzer found. Samples without one get a loop over the steadiest part of the sound.
+  let loopMode = "auto";
+  function fallbackLoop(z) {
+    if (z._fb !== undefined) return z._fb;
+    const P = z.partials, lv = new Float64Array(z.rows);
+    let mx = -Infinity;
+    for (let r = 0; r < z.rows; r++) { let e = 0; for (let k = 0; k < P; k++) e += z.amps[r * P + k] ** 2; lv[r] = 10 * Math.log10(e + 1e-12); mx = Math.max(mx, lv[r]); }
+    let a = -1, b = -1;
+    for (let r = 0; r < z.rows; r++) if (lv[r] >= mx - 12) { if (a < 0) a = r; b = r; }
+    let loop = null;
+    if (b - a >= 20) loop = [a + Math.floor((b - a) / 4), b - Math.floor((b - a) / 4)];
+    else if (z.rows >= 40) loop = [Math.floor(z.rows * 0.3), Math.floor(z.rows * 0.7)];
+    return (z._fb = loop);
+  }
+  function loopOf(z) {
+    if (loopMode === "off") return null;
+    const on = loopMode === "on" || (z.loopOn === undefined ? !!z.loop : z.loopOn);
+    return on ? z.loop || fallbackLoop(z) : null;
+  }
+  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: loopOf(z), root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, stereo: z.stereo, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
   const send = () => inst && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
 
   // ---------- notes ----------
@@ -284,12 +304,23 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       name.textContent = z.name;
       const meta = document.createElement("span");
       meta.className = "synth__zone-meta mono";
-      meta.textContent = zoneText(z);
+      meta.textContent = `${((z.rows * z.rowMs) / 1000).toFixed(1)} s`;
       const btns = document.createElement("span");
       btns.className = "synth__zone-btns";
       if (z.audio) btns.append(small("Orig", `Play the original ${z.name}`, () => playOriginal(z)));
       btns.append(
         small("Synth", `Play ${z.name} resynthesized`, () => playResynth(z)),
+        (() => {
+          const b = small("Loop", `Loop ${z.name} while held`, () => {
+            z.loopOn = !loopOf(z);
+            changed();
+            send();
+            drawMap();
+          });
+          b.setAttribute("aria-pressed", String(!!loopOf(z)));
+          b.disabled = loopMode !== "auto";
+          return b;
+        })(),
         ...(z.raw ? [small("Trim", `Trim ${z.name}`, () => openTrim(z))] : []),
         small("\u00d7", `Remove ${z.name}`, () => {
           if (editing && editing.zone === z) closeTrim();
@@ -350,7 +381,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // ---------- export ----------
   $("[data-synth-export]").addEventListener("click", async () => {
     try {
-      const zones = custom.zones.map(({ audio, sr, raw, trim, ...z }) => z);
+      const zones = custom.zones.map(({ audio, sr, raw, trim, _fb, ...z }) => ({ ...z, loop: loopOf(z) }));
       const buf = await call("encode", { inst: { name: "Instrument", zones } });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([buf], { type: "application/octet-stream" }));
@@ -550,7 +581,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const tick = () => {
       const s = (Date.now() - t0) / 1000;
       recBtn.textContent = `Stop ${s.toFixed(1)}`;
-      if (s >= 6 && rec) rec.stop();
+      if (s >= 15 && rec) rec.stop();
     };
     tick();
     recTimer = setInterval(tick, 100);
@@ -654,6 +685,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     };
     input.addEventListener("input", apply);
     apply();
+  });
+  $("[data-synth-loop]").addEventListener("click", (e) => {
+    loopMode = { auto: "on", on: "off", off: "auto" }[loopMode];
+    const b = e.currentTarget;
+    b.textContent = "Loop " + loopMode;
+    b.setAttribute("aria-pressed", loopMode === "on" ? "true" : loopMode === "off" ? "false" : "mixed");
+    send();
+    renderZones();
+    drawMap();
   });
   $("[data-synth-freeze]").addEventListener("click", (e) => {
     params.freeze = !params.freeze;
@@ -940,10 +980,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (mapImageB) { m.globalAlpha = mb; m.drawImage(mapImageB, 0, 0, MW, MH); }
     m.globalAlpha = 1;
     const len = view === "spectrogram" && zone.spec ? zone.spec.seconds : (zone.rows * zone.rowMs) / 1000;
-    if (zone.loop) {
+    const zl = loopOf(zone);
+    if (zl) {
       m.fillStyle = FG;
       m.globalAlpha = 0.08;
-      const x0 = ((zone.loop[0] * zone.rowMs) / 1000 / len) * MW, x1 = ((zone.loop[1] * zone.rowMs) / 1000 / len) * MW;
+      const x0 = ((zl[0] * zone.rowMs) / 1000 / len) * MW, x1 = ((zl[1] * zone.rowMs) / 1000 / len) * MW;
       m.fillRect(x0, 0, x1 - x0, MH);
       m.globalAlpha = 1;
     }
