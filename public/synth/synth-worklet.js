@@ -22,7 +22,7 @@ function makeFFT(n) {
     }
   };
 }
-const ngFFT = makeFFT(NG_N);
+var ngFFT = makeFFT(NG_N);
 
 // For a zone transposed by t: which residual band (and how far between band centres, in log
 // frequency) each FFT bin of the noise generator reads from.
@@ -159,28 +159,35 @@ class Voice {
     this.a1 = new Float32Array(P);
     this.rat = new Float32Array(P);
     this.end = new Float32Array(P);
-    this.ng = this.readers.some((r) => r.res) ? { ola: new Float32Array(NG_N), cursor: NG_HOP, re: new Float64Array(NG_N), im: new Float64Array(NG_N), pw: new Float64Array(NG_N / 2 + 1), wt: new Float64Array(NG_N / 2 + 1) } : null;
+    const gen = () => ({ ola: new Float32Array(NG_N), cursor: NG_HOP, re: new Float64Array(NG_N), im: new Float64Array(NG_N), pw: new Float64Array(NG_N / 2 + 1), wt: new Float64Array(NG_N / 2 + 1) });
+    this.ng = this.readers.some((r) => r.res) ? gen() : null;
+    // side channel (stereo recordings): its own independent noise, and each partial's side part
+    this.ngS = this.readers.some((r) => r.res && r.zone.stereo) ? gen() : null;
+    this.sa = new Float32Array(P);
+    this.sb = new Float32Array(P);
   }
   // One FFT frame of residual noise: the readers' noise floors (moved with the note's pitch,
   // power density divided by the transposition) plus the noise riding on each partial,
   // with random phases, inverse FFT, window, overlap-add.
-  noiseFrame(params, s) {
-    const g = this.ng, half = NG_N / 2 + 1, df = sampleRate / NG_N, pw = g.pw;
+  noiseFrame(params, s, g, side) {
+    const half = NG_N / 2 + 1, df = sampleRate / NG_N, pw = g.pw;
     pw.fill(0);
     this.readers.forEach((r, ri) => {
       const z = r.zone, w = this.weights[ri];
       let m = r.res;
       if (!m || w <= 0) return;
+      const floorT = side ? z.stereo && z.stereo.side : z.resid, pnT = side ? z.stereo && z.stereo.sidePnoise : z.pnoise;
+      if (!floorT) return;
       if (Math.abs(this.freq / z.f0 / m.t - 1) > 0.005) m = r.res = makeResMap(z, this.freq / z.f0);
       const gg = w * z.gain * z.gain;
-      r.ampsAt(r.pos, m.row, z.resid, z.residBands);
+      r.ampsAt(r.pos, m.row, floorT, z.residBands);
       for (let i = 0; i < z.residBands; i++) m.row[i] = (m.row[i] * m.row[i]) / m.width[i];
       for (let b = 1; b < half; b++) {
         const i = m.idx[b];
         if (i < 0) continue;
         pw[b] += (gg * ((1 - m.frac[b]) * m.row[i] + m.frac[b] * m.row[i + 1]) * df) / m.t;
       }
-      r.ampsAt(r.pos, m.pn, z.pnoise, z.partials);
+      r.ampsAt(r.pos, m.pn, pnT, z.partials);
       const lim = Math.min(z.partials, params.limit);
       for (let k = 0; k < lim; k++) {
         const nk = m.pn[k];
@@ -210,8 +217,8 @@ class Voice {
     ola.fill(0, NG_N - NG_HOP);
     for (let i = 0; i < NG_N; i++) ola[i] += (re[i] / NG_N) * NG_WIN[i];
   }
-  render(out, n, params, s) {
-    const P = this.P;
+  render(outL, outR, n, params, s) {
+    const P = this.P, W = params.width;
     // envelope
     let envEnd;
     if (this.held) envEnd = this.attack <= 0 ? 1 : Math.min(1, this.env + n / (this.attack * sampleRate));
@@ -227,8 +234,8 @@ class Voice {
     }
 
     // read every zone, blend by weight
-    const a0 = this.a0, a1 = this.a1, rat = this.rat;
-    a0.fill(0); a1.fill(0); rat.fill(0);
+    const a0 = this.a0, a1 = this.a1, rat = this.rat, sa = this.sa, sb = this.sb;
+    a0.fill(0); a1.fill(0); rat.fill(0); sa.fill(0); sb.fill(0);
     let wsum = 0;
     const step = (n * 1000 * params.speed) / (this.readers[0].zone.rowMs * sampleRate);
     const frozen = params.freeze && this.held;
@@ -271,6 +278,7 @@ class Voice {
           a0[k] += w * s0 * z.gain;
           a1[k] += w * s1 * z.gain;
           rat[k] += w * (r.lock && r.lock[k] ? base * r.lock[k] : z.ratios[row * z.partials + k]);
+          if (z.stereo) { sa[k] += w * z.stereo.c[k]; sb[k] += w * z.stereo.c[z.partials + k]; }
         }
       }
       if (!r.last) r.last = new Float32Array(z.partials);
@@ -295,7 +303,8 @@ class Voice {
             const x = s.white[i];
             const y = f.b0 * x + f.b2 * x2 - f.a1 * y1 - f.a2 * y2;
             x2 = x1; x1 = x; y2 = y1; y1 = y;
-            out[i] += y * gg * e;
+            const v = y * gg * e;
+            outL[i] += v; outR[i] += v;
             gg += dg; e += dEnv;
           }
           f.x1 = x1; f.x2 = x2; f.y1 = y1; f.y2 = y2;
@@ -306,42 +315,47 @@ class Voice {
         r.lastNoise.set(nEnd);
       }
     });
-    if (wsum > 0) for (let k = 0; k < P; k++) rat[k] /= wsum;
+    if (wsum > 0) for (let k = 0; k < P; k++) { rat[k] /= wsum; sa[k] = (sa[k] / wsum) * W; sb[k] = (sb[k] / wsum) * W; }
 
     // residual: noise floor + noise on the partials, then the attack clip
     if (params.noise > 0) {
       if (this.ng) {
-        const g = this.ng, pl = this.pulse;
+        const g = this.ng, gS = W > 0 ? this.ngS : null, pl = this.pulse;
+        // phase of the lowest partial (cos convention) through this block, for the pulse
+        const two = 2 * Math.PI, w1 = (two * rat[0] * s.stretch[0] * this.freq) / sampleRate;
+        let th = this.phase[0] - Math.PI / 2;
+        th = ((th % two) + two) % two;
         let e = env0;
-        if (pl) {
-          // phase of the lowest partial (cos convention) through this block
-          const two = 2 * Math.PI, w1 = (two * rat[0] * s.stretch[0] * this.freq) / sampleRate;
-          let th = this.phase[0] - Math.PI / 2;
-          th = ((th % two) + two) % two;
-          for (let i = 0; i < n; i++) {
-            if (g.cursor >= NG_HOP) { this.noiseFrame(params, s); g.cursor = 0; }
+        for (let i = 0; i < n; i++) {
+          if (g.cursor >= NG_HOP) { this.noiseFrame(params, s, g, false); g.cursor = 0; }
+          let p = 1;
+          if (pl) {
             const x = (th / two) * 16, j = Math.floor(x) & 15, fr = x - Math.floor(x);
-            out[i] += g.ola[g.cursor++] * e * (pl[j] + (pl[(j + 1) & 15] - pl[j]) * fr);
+            p = pl[j] + (pl[(j + 1) & 15] - pl[j]) * fr;
             th += w1; if (th >= two) th -= two;
-            e += dEnv;
           }
-        } else {
-          for (let i = 0; i < n; i++) {
-            if (g.cursor >= NG_HOP) { this.noiseFrame(params, s); g.cursor = 0; }
-            out[i] += g.ola[g.cursor++] * e;
-            e += dEnv;
+          const m = g.ola[g.cursor++] * e * p;
+          let sd = 0;
+          if (gS) {
+            if (gS.cursor >= NG_HOP) { this.noiseFrame(params, s, gS, true); gS.cursor = 0; }
+            sd = gS.ola[gS.cursor++] * e * p * W;
           }
+          outL[i] += m + sd; outR[i] += m - sd;
+          e += dEnv;
         }
       }
       this.readers.forEach((r, ri) => {
         const z = r.zone, tr = z.transient;
         if (!tr || r.tpos >= tr.data.length - 1) return;
         const d = tr.data, gT = this.weights[ri] * z.gain * this.vel * params.noise;
+        const st = z.stereo && z.stereo.sideTransient && W > 0 ? z.stereo.sideTransient.data : null;
         let e = env0;
         for (let i = 0; i < n; i++) {
-          const j = Math.floor(r.tpos);
+          const j = Math.floor(r.tpos), fr = r.tpos - j;
           if (j >= d.length - 1) break;
-          out[i] += (d[j] + (d[j + 1] - d[j]) * (r.tpos - j)) * gT * e;
+          const m = (d[j] + (d[j + 1] - d[j]) * fr) * gT * e;
+          const sd = st && j < st.length - 1 ? (st[j] + (st[j + 1] - st[j]) * fr) * gT * e * W : 0;
+          outL[i] += m + sd; outR[i] += m - sd;
           r.tpos += r.trate;
           e += dEnv;
         }
@@ -369,18 +383,57 @@ class Voice {
         let c = Math.cos(this.phase[k]), sn = Math.sin(this.phase[k]);
         const dc = Math.cos(w), ds = Math.sin(w), da = (x1 - x0) / n;
         let amp = x0, e = env0;
-        for (let i = 0; i < n; i++) {
-          out[i] += amp * e * sn;
-          const nc = c * dc - sn * ds;
-          sn = sn * dc + c * ds;
-          c = nc;
-          amp += da;
-          e += dEnv;
+        const a = sa[k], b = sb[k];
+        if (a === 0 && b === 0) {
+          for (let i = 0; i < n; i++) {
+            const v = amp * e * sn;
+            outL[i] += v; outR[i] += v;
+            const nc = c * dc - sn * ds;
+            sn = sn * dc + c * ds;
+            c = nc;
+            amp += da;
+            e += dEnv;
+          }
+        } else {
+          for (let i = 0; i < n; i++) {
+            const g = amp * e, m = g * sn, sd = g * (a * sn + b * c);
+            outL[i] += m + sd; outR[i] += m - sd;
+            const nc = c * dc - sn * ds;
+            sn = sn * dc + c * ds;
+            c = nc;
+            amp += da;
+            e += dEnv;
+          }
         }
       }
       this.phase[k] = (this.phase[k] + w * n) % (2 * Math.PI);
     }
     if (allDone || (!this.held && this.env < 1e-4)) this.done = true;
+  }
+}
+
+// Room: a Freeverb-style stereo reverb (8 damped combs and 4 allpasses per side,
+// right side offset by 23 samples), fed with the mono sum.
+var Room = class Room {
+  constructor() {
+    const sc = sampleRate / 44100, mk = (n) => ({ b: new Float32Array(Math.max(1, Math.round(n * sc))), i: 0, f: 0 });
+    const combs = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], aps = [556, 441, 341, 225];
+    this.cl = combs.map(mk); this.cr = combs.map((n) => mk(n + 23));
+    this.al = aps.map(mk); this.ar = aps.map((n) => mk(n + 23));
+  }
+  run(inL, inR, outL, outR, n, wet) {
+    const fb = 0.84, damp = 0.2;
+    const step = (cs, as, x) => {
+      let y = 0;
+      for (const c of cs) { const o = c.b[c.i]; c.f = o * (1 - damp) + c.f * damp; c.b[c.i] = x + c.f * fb; if (++c.i >= c.b.length) c.i = 0; y += o; }
+      for (const a of as) { const o = a.b[a.i]; const v = o - y; a.b[a.i] = y + o * 0.5; if (++a.i >= a.b.length) a.i = 0; y = v; }
+      return y;
+    };
+    for (let i = 0; i < n; i++) {
+      const x = (inL[i] + inR[i]) * 0.5 * 0.015;
+      outL[i] += step(this.cl, this.al, x) * wet;
+      outR[i] += step(this.cr, this.ar, x) * wet;
+    }
   }
 }
 
@@ -391,7 +444,9 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.b = null;
     this.morph = 0;
     this.voices = [];
-    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8, glide: 0 };
+    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0 };
+    this.room = new Room();
+    this.mixR = new Float32Array(128);
     this.brightAmt = 0;
     this.stretchAmt = 0;
     this.s = { tmp: new Float32Array(64), ntmp: new Float32Array(64), white: new Float32Array(128), bright: new Float32Array(64).fill(1), stretch: new Float32Array(64).fill(1) };
@@ -498,23 +553,29 @@ class AdditiveSynth extends AudioWorkletProcessor {
     if (!ch0) return true;
     const n = ch0.length;
     if (this.mix.length !== n) { this.mix = new Float32Array(n); this.s.white = new Float32Array(n); }
-    const mix = this.mix;
+    if (this.mixR.length !== n) this.mixR = new Float32Array(n);
+    const mix = this.mix, mixR = this.mixR;
+    mixR.fill(0);
     mix.fill(0);
     let newest = null;
     const meter = new Float32Array(64);
     for (const v of this.voices) {
-      v.render(mix, n, this.params, this.s);
+      v.render(mix, mixR, n, this.params, this.s);
       for (let k = 0; k < Math.min(64, v.P); k++) meter[k] = Math.max(meter[k], v.end[k]);
       newest = v;
     }
     this.voices = this.voices.filter((v) => !v.done);
-    for (let i = 0; i < n; i++) mix[i] = Math.tanh(mix[i] * this.params.volume);
-    for (const ch of out) ch.set(mix);
+    if (this.params.room > 0) this.room.run(mix, mixR, mix, mixR, n, this.params.room * 3);
+    const vol = this.params.volume;
+    for (let i = 0; i < n; i++) { mix[i] = Math.tanh(mix[i] * vol); mixR[i] = Math.tanh(mixR[i] * vol); }
+    if (out.length > 1) { out[0].set(mix); out[1].set(mixR); for (let c = 2; c < out.length; c++) out[c].set(mix); }
+    else for (let i = 0; i < n; i++) out[0][i] = 0.5 * (mix[i] + mixR[i]);
     if (this.rec) {
       const r = this.rec;
       for (let i = 0; i < n; i++) {
         r.chunk[r.n++] = mix[i];
-        if (r.n === r.chunk.length) {
+        r.chunk[r.n++] = mixR[i]; // interleaved stereo
+        if (r.n >= r.chunk.length) {
           this.port.postMessage({ type: "rec", data: r.chunk }, [r.chunk.buffer]);
           r.chunk = new Float32Array(sampleRate / 2);
           r.n = 0;

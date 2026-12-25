@@ -27,19 +27,11 @@ function readWav(file) {
     if (id === "data") data = b.subarray(o + 8, o + 8 + len);
     o += 8 + len + (len % 2);
   }
-  const bytes = bits / 8, n = Math.floor(data.length / bytes / ch), y = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    let s = 0;
-    for (let c = 0; c < ch; c++) {
-      const at = (i * ch + c) * bytes;
-      if (fmt === 3) s += bits === 64 ? data.readDoubleLE(at) : data.readFloatLE(at);
-      else if (bits === 24) s += data.readIntLE(at, 3) / 8388608;
-      else if (bits === 32) s += data.readInt32LE(at) / 2147483648;
-      else s += data.readInt16LE(at) / 32768;
-    }
-    y[i] = s / ch;
-  }
-  return { y, sr };
+  const bytes = bits / 8, n = Math.floor(data.length / bytes / ch);
+  const read = (at) => (fmt === 3 ? (bits === 64 ? data.readDoubleLE(at) : data.readFloatLE(at)) : bits === 24 ? data.readIntLE(at, 3) / 8388608 : bits === 32 ? data.readInt32LE(at) / 2147483648 : data.readInt16LE(at) / 32768);
+  const L = new Float32Array(n), R = ch > 1 ? new Float32Array(n) : null;
+  for (let i = 0; i < n; i++) { L[i] = read(i * ch * bytes); if (R) R[i] = read((i * ch + 1) * bytes); }
+  return { y: L, right: R, sr };
 }
 
 const labelOf = (file) => {
@@ -66,15 +58,16 @@ function cap(z, maxRows) {
   const P = z.partials, B = z.residBands, fade = 40;
   const amps = z.amps.slice(0, maxRows * P), ratios = z.ratios.slice(0, maxRows * P);
   const resid = z.resid.slice(0, maxRows * B), pnoise = z.pnoise.slice(0, maxRows * P);
+  const st = z.stereo ? { ...z.stereo, side: z.stereo.side.slice(0, maxRows * B), sidePnoise: z.stereo.sidePnoise.slice(0, maxRows * P) } : null;
   for (let r = maxRows - fade; r < maxRows; r++) {
     const g = (maxRows - r) / fade;
-    for (let k = 0; k < P; k++) { amps[r * P + k] *= g; pnoise[r * P + k] *= g; }
-    for (let k = 0; k < B; k++) resid[r * B + k] *= g;
+    for (let k = 0; k < P; k++) { amps[r * P + k] *= g; pnoise[r * P + k] *= g; if (st) st.sidePnoise[r * P + k] *= g; }
+    for (let k = 0; k < B; k++) { resid[r * B + k] *= g; if (st) st.side[r * B + k] *= g; }
   }
   let loop = z.loop;
   if (loop && loop[1] >= maxRows - fade) loop = loop[0] < maxRows - fade - 30 ? [loop[0], maxRows - fade - 1] : null;
   const spec = { ...z.spec, seconds: z.spec.seconds };
-  return { ...z, rows: maxRows, amps, ratios, resid, pnoise, loop, spec };
+  return { ...z, rows: maxRows, amps, ratios, resid, pnoise, stereo: st, loop, spec };
 }
 
 const [out, name, ...files] = process.argv.slice(2);
@@ -82,9 +75,9 @@ const maxRows = Math.round(Number(process.env.MAX_SECONDS || 4) * 100);
 const byNote = new Map();
 for (const file of files) {
   const label = labelOf(file);
-  const { y, sr } = readWav(file);
+  const { y, right, sr } = readWav(file);
   let z;
-  try { z = analyze(y, sr); } catch (err) { console.log(`skip (${err.message}): ${path.basename(file)}`); continue; }
+  try { z = analyze(y, sr, undefined, right); } catch (err) { console.log(`skip (${err.message}): ${path.basename(file)}`); continue; }
   const cents = label === null ? 0 : 1200 * Math.log2(z.f0 / (440 * Math.pow(2, (label - 69) / 12)));
   if (Math.abs(cents) > 100) { console.log(`skip (measured ${z.f0.toFixed(1)} Hz, ${cents.toFixed(0)} cents from its label): ${path.basename(file)}`); continue; }
   delete z.diag;

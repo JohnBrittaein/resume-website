@@ -680,10 +680,23 @@
   }
 
   // ---------- pipeline ----------
-  function analyze(input, sr, progress = () => {}) {
-    let y = input.length > MAX_SECONDS * sr ? input.subarray(0, MAX_SECONDS * sr) : input;
+  // input: mono, or the left channel when right is given. Stereo is analyzed as mid (L+R)/2,
+  // which everything below works on, plus side (L-R)/2 for the stereo image.
+  function analyze(input, sr, progress = () => {}, right = null) {
+    const cut = (a) => (a.length > MAX_SECONDS * sr ? a.subarray(0, MAX_SECONDS * sr) : a);
+    let y = cut(input), side = null;
+    if (right) {
+      const r = cut(right), n = Math.min(y.length, r.length), mid = new Float32Array(n);
+      side = new Float32Array(n);
+      let em = 0, es = 0;
+      for (let i = 0; i < n; i++) { mid[i] = (y[i] + r[i]) / 2; side[i] = (y[i] - r[i]) / 2; em += mid[i] * mid[i]; es += side[i] * side[i]; }
+      y = mid;
+      if (!(es > 1e-5 * em)) side = null; // effectively mono
+    }
+    const untrimmed = y;
     progress("Trimming silence");
     y = trimLeading(y);
+    if (side) side = side.subarray(untrimmed.length - y.length);
     if (y.length < sr * 0.1) throw new Error("That sound is too short. Try at least half a second.");
     progress("Running the FFT");
     const { mag, phase, frames } = stft(y);
@@ -819,6 +832,53 @@
       transient = { data, sr };
     }
 
+    // ---------- stereo image ----------
+    // Each partial's side component as a complex ratio to its mid component (side/mid at the
+    // partial's bin, averaged over the note): left = mid + side, right = mid - side. What the
+    // partials don't explain in the side channel becomes side noise, modelled like the residual.
+    let stereo = null;
+    if (side) {
+      progress("Measuring the stereo image");
+      const ss = stft(side);
+      const cre = new Float64Array(P), cim = new Float64Array(P), cden = new Float64Array(P);
+      for (let t = 0; t < frames; t++) for (let k = 0; k < P; k++) {
+        if (!h.amps[t * P + k]) continue;
+        const b = Math.round(h.freqs[t * P + k] / binHz);
+        if (b < 1 || b >= BINS) continue;
+        const o = t * BINS + b, Mm = mag[o], Sm = ss.mag[o], d = ss.phase[o] - phase[o];
+        cre[k] += Sm * Mm * Math.cos(d); cim[k] += Sm * Mm * Math.sin(d); cden[k] += Mm * Mm;
+      }
+      const c = new Array(2 * P).fill(0);
+      const sAmps = new Float64Array(frames * P), sPhase = new Float64Array(frames * P);
+      for (let k = 0; k < P; k++) {
+        if (!(cden[k] > 0)) continue;
+        let a = cre[k] / cden[k], b = cim[k] / cden[k];
+        const m = Math.hypot(a, b);
+        if (m > 1) { a /= m; b /= m; }
+        c[k] = +a.toFixed(4); c[P + k] = +b.toFixed(4);
+        const mag2 = Math.hypot(a, b), arg = Math.atan2(b, a);
+        for (let t = 0; t < frames; t++) { sAmps[t * P + k] = h.amps[t * P + k] * mag2; sPhase[t * P + k] = h.phase[t * P + k] + arg; }
+      }
+      const sSines = synthSines(side.length, frames, sAmps, h.freqs, sPhase, sr);
+      const sres = new Float32Array(side.length);
+      for (let i = 0; i < side.length; i++) sres[i] = side[i] - sSines[i];
+      const srm = residualModel(sres, sr, rows, amps, ratios, f0, harmonic);
+      for (let r = 0; r < rows && r < clipRows; r++) {
+        const g = Math.max(0, Math.min(1, (r - (clipRows - fadeRows)) / fadeRows));
+        for (let i = 0; i < RES_BANDS; i++) srm.floor[r * RES_BANDS + i] *= g;
+        for (let k = 0; k < P; k++) srm.pnoise[r * P + k] *= g;
+      }
+      for (let i = 0; i < srm.floor.length; i++) srm.floor[i] /= tmax;
+      for (let i = 0; i < srm.pnoise.length; i++) srm.pnoise[i] /= tmax;
+      let sideTransient = null;
+      if (tLen) {
+        const data = new Float32Array(tLen), fade = Math.min(tLen >> 1, Math.round(0.008 * sr));
+        for (let i = 0; i < tLen; i++) data[i] = ((sres[i] || 0) / tmax) * (i >= tLen - fade ? 0.5 + 0.5 * Math.cos((Math.PI * (i - (tLen - fade))) / fade) : 1);
+        sideTransient = { data, sr };
+      }
+      stereo = { c, side: srm.floor, sidePnoise: srm.pnoise, sideTransient };
+    }
+
     let peakRms = 0;
     for (let r = 0; r < rows; r++) {
       let s = 0;
@@ -835,7 +895,7 @@
       amps, ratios,
       resid: rm.floor, residBands: RES_BANDS, residEdges: rm.edges, pnoise: rm.pnoise, pspread: rm.spread,
       transient,
-      align, pulse, lockRatios,
+      align, pulse, lockRatios, stereo,
       spec: spectrogram(mag, frames, binHz, f0),
       sineShare: ey > 0 ? 1 - er / ey : 0,
       extraPartials: h.extra || 0,

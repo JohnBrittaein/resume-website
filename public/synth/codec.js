@@ -44,6 +44,21 @@
       if (m.pulse) z.pulse = m.pulse;
       if (m.extraSlots) z.extraSlots = m.extraSlots;
       if (m.lockRatios) z.lockRatios = m.lockRatios;
+      if (m.stereo) {
+        const st = m.stereo;
+        z.stereo = {
+          c: st.c,
+          side: cubed(new Uint8Array(buf, body + st.side.off, m.rows * m.resid.bands), st.side.max),
+          sidePnoise: cubed(new Uint8Array(buf, body + st.sidePnoise.off, m.rows * m.partials), st.sidePnoise.max),
+          sideTransient: null,
+        };
+        if (st.sideTransient) {
+          const q = new Int16Array(buf.slice(body + st.sideTransient.off, body + st.sideTransient.off + st.sideTransient.length * 2));
+          const data = new Float32Array(q.length);
+          for (let i = 0; i < q.length; i++) data[i] = (q[i] / 32767) * st.sideTransient.max;
+          z.stereo.sideTransient = { data, sr: st.sideTransient.sr };
+        }
+      }
       if (m.transient) {
         const q = new Int16Array(buf.slice(body + m.transient.off, body + m.transient.off + m.transient.length * 2));
         const data = new Float32Array(q.length);
@@ -121,6 +136,18 @@
       if (z.pulse) m.pulse = z.pulse;
       if (z.extraSlots && z.extraSlots.length) m.extraSlots = Array.from(z.extraSlots);
       if (z.lockRatios) m.lockRatios = Array.from(z.lockRatios);
+      if (z.stereo) {
+        const st = z.stereo, a = qcubed(st.side), b = qcubed(st.sidePnoise);
+        m.stereo = { c: Array.from(st.c), side: { max: a.max, off: push(a.q) }, sidePnoise: { max: b.max, off: push(b.q) } };
+        if (st.sideTransient) {
+          const d = st.sideTransient.data;
+          let max = 0;
+          for (const x of d) max = Math.max(max, Math.abs(x));
+          const q = new Int16Array(d.length);
+          for (let i = 0; i < d.length; i++) q[i] = max > 0 ? Math.round((d[i] / max) * 32767) : 0;
+          m.stereo.sideTransient = { sr: st.sideTransient.sr, length: d.length, max, off: push(q) };
+        }
+      }
       if (z.transient) {
         const d = z.transient.data;
         let max = 0;

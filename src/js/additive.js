@@ -46,7 +46,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- audio ----------
   let ctx = null, node = null, ready = null;
-  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, bright: 0, stretch: 0, glide: 0 };
+  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, bright: 0, stretch: 0, glide: 0, width: 1, room: 0 };
   let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
@@ -67,7 +67,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   const wake = () => audio().then(() => ctx.state === "suspended" && ctx.resume()).catch(() => {});
   const post = (m) => node && node.port.postMessage(m);
-  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
+  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, stereo: z.stereo, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
   const send = () => inst && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
 
   // ---------- notes ----------
@@ -154,7 +154,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (inst.zonesB) info.textContent = `Morph \u00b7 ${inst.labelA} to ${inst.labelB}`;
     else if (inst.zones.length === 1) {
       const z = inst.zones[0];
-      info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.harmonic === false ? " \u00b7 inharmonic" : ""}`;
+      info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.harmonic === false ? " \u00b7 inharmonic" : ""}${z.stereo ? " \u00b7 stereo" : ""}`;
     } else {
       const notes = inst.zones.map((z) => noteName(z.root));
       info.textContent = `${inst.label} \u00b7 ${inst.zones.length} samples \u00b7 ${notes.length > 5 ? `${notes[0]} to ${notes[notes.length - 1]}` : notes.join(", ")}`;
@@ -324,17 +324,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       say(`Couldn't read ${name}. Use a WAV, MP3, M4A or OGG of a single note.`);
       return;
     }
-    // mono like librosa: the average of the channels
-    const n = decoded.length, mono = new Float32Array(n);
-    for (let c = 0; c < decoded.numberOfChannels; c++) {
-      const d = decoded.getChannelData(c);
-      for (let i = 0; i < n; i++) mono[i] += d[i] / decoded.numberOfChannels;
-    }
+    // left and right go to the analyzer separately (it works on mid and side)
+    const n = decoded.length, stereoIn = decoded.numberOfChannels > 1;
+    const left = decoded.getChannelData(0).slice();
+    const right = stereoIn ? decoded.getChannelData(1).slice() : null;
+    const mono = new Float32Array(n);
+    for (let i = 0; i < n; i++) mono[i] = right ? 0.5 * (left[i] + right[i]) : left[i];
     const audioCopy = mono.slice(0, Math.min(n, decoded.sampleRate * 15));
     root.classList.add("is-busy");
     say(`Analyzing ${name}\u2026`);
     try {
-      const z = await call("analyze", { samples: mono, sr: decoded.sampleRate }, [mono.buffer], (msg) => say(`Analyzing ${name}: ${msg.toLowerCase()}\u2026`));
+      const z = await call("analyze", { samples: left, right, sr: decoded.sampleRate }, right ? [left.buffer, right.buffer] : [left.buffer], (msg) => say(`Analyzing ${name}: ${msg.toLowerCase()}\u2026`));
       addZones([{ ...z, name, audio: audioCopy, sr: decoded.sampleRate }]);
       say("");
     } catch (err) {
@@ -420,19 +420,19 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     takeBtn.classList.add("is-rec");
   });
   function finishTake() {
-    const len = take.reduce((s, c) => s + c.length, 0);
+    const len = take.reduce((s, c) => s + c.length, 0); // interleaved left/right samples
     const wav = new DataView(new ArrayBuffer(44 + len * 2));
     const str = (o, s) => [...s].forEach((c, i) => wav.setUint8(o + i, c.charCodeAt(0)));
     const sr = ctx.sampleRate;
     str(0, "RIFF"); wav.setUint32(4, 36 + len * 2, true); str(8, "WAVE"); str(12, "fmt ");
-    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
-    wav.setUint32(24, sr, true); wav.setUint32(28, sr * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 2, true);
+    wav.setUint32(24, sr, true); wav.setUint32(28, sr * 4, true); wav.setUint16(32, 4, true); wav.setUint16(34, 16, true);
     str(36, "data"); wav.setUint32(40, len * 2, true);
     let o = 44;
     for (const c of take) for (let i = 0; i < c.length; i++, o += 2) wav.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
     if (takeLink.href) URL.revokeObjectURL(takeLink.href);
     takeLink.href = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-    takeLink.textContent = `Download WAV (${(len / sr).toFixed(1)} s)`;
+    takeLink.textContent = `Download WAV (${(len / 2 / sr).toFixed(1)} s)`;
     takeLink.hidden = false;
     take = null;
     takeBtn.disabled = false;
@@ -475,6 +475,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     stretch: { value: (v) => (v / 100) ** 2 * 0.004, show: (x, v) => String(v) },
     speed: { value: (v) => Math.pow(4, v / 100), show: (x) => `${x.toFixed(2)}\u00d7` },
     noise: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    width: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    room: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
     glide: { value: (v) => (v > 0 ? 0.01 * Math.pow(100, (v - 1) / 99) : 0), show: (x) => (x === 0 ? "Off" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
     morph: { value: (v) => v / 100, show: (x, v) => `${v}%` },
   };
