@@ -96,7 +96,7 @@ const knob = (name, label, min, max, value) => html`<label class="knob" data-kno
       <output class="knob__val"></output>
       <span class="knob__name">${label}</span>
     </label>`;
-const group = (label, body) => html`<div class="synth__group"><span class="synth__glabel">${label}</span><div class="synth__knobs">${body}</div></div>`;
+const group = (label, body) => html`<div class="synth__group" style="--n: ${body.length}"><span class="synth__glabel">${label}</span><div class="synth__knobs">${body}</div></div>`;
 const ICONS = {
   undo: html`<path d="M4 7h6.5a3.5 3.5 0 0 1 0 7H8"/><path d="M6.5 4.5 4 7l2.5 2.5"/>`,
   export: html`<path d="M8 2.5v8M5 7.5l3 3 3-3M3.5 13.5h9"/>`,
@@ -118,9 +118,17 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       ${PRESETS.map(([id, name]) => html`<button class="filter" type="button" data-synth-preset="${id}" aria-pressed="false">${name}</button>`)}
       <span class="synth__saved" data-synth-saved></span>
       <button class="filter" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Custom</button>
+    </div>
+    <span class="synth__tools">
       <label class="synth__add" title="Add samples">${icon("plus")}<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
       <button class="synth__small synth__iconbtn synth__edit" type="button" data-synth-edit aria-pressed="false" aria-label="Edit samples" title="Edit samples" hidden>${icon("wrench")}</button>
       <button class="synth__small synth__iconbtn" type="button" data-synth-paint aria-label="Paint a sound" title="Paint a sound">${icon("brush")}</button>
+    </span>
+    <div class="synth__vol" title="Volume (the track shows the output level)">
+      <span class="synth__vol-label">Vol</span>
+      <span class="synth__vol-track"><canvas data-synth-volmeter aria-hidden="true"></canvas><input type="range" min="0" max="100" value="80" data-default="80" data-synth-param="volume" aria-label="Volume"></span>
+      <output class="synth__vol-val"></output>
+      <button class="synth__clip" type="button" data-synth-clip aria-label="Clip light: lights when the output is being limited, click to reset" title="Lights amber when the limiter is working, red when it is turning the sound down hard. Click to reset."></button>
     </div>
     <div class="synth__io">
       <select class="synth__patch" data-synth-patch aria-label="Patch" title="Knob settings: built-in starting points and your own"></select>
@@ -168,7 +176,9 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       ${iconBtn("data-synth-export", "export", "Export")}
       <button class="synth__small synth__iconbtn" type="button" data-synth-undo disabled aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${icon("undo")}</button>
       <button class="synth__small" type="button" data-synth-new hidden title="Start a new instrument">New</button>
+      <span class="synth__grow"></span>
       <button class="synth__small" type="button" data-synth-clear title="Remove all samples and start over">Clear</button>
+      ${iconBtn("data-synth-build-close", "close", "Close the sample list")}
     </div>
     <ul class="synth__zones" data-synth-zones></ul>
     <div class="synth__trim" data-synth-trim hidden>
@@ -235,7 +245,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     ${group("Env", [knob("attack", "Attack", 0, 100, 0), knob("release", "Release", 0, 100, 35)])}
     ${group("Playback", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), knob("scan", "Scan", 0, 100, 0), knob("vibrato", "Vibrato", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-oneshot aria-pressed="false" title="Each note plays its whole sample, even after the key is let go">One-shot</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
     ${group("Mod", [knob("lforate", "LFO rate", 0, 100, 40), knob("lfoamt", "LFO amt", 0, 100, 50), knob("envtime", "Env time", 0, 100, 40), knob("envamt", "Env amt", -100, 100, 50), html`<select class="synth__chord" data-synth-lfoshape aria-label="LFO shape"><option value="sine">Sine</option><option value="tri">Triangle</option><option value="saw">Saw</option><option value="square">Square</option><option value="random">Random</option></select>`])}
-    ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0), knob("volume", "Vol", 0, 100, 80)])}
+    ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0)])}
     <div class="synth__group synth__group--oct"><span class="synth__glabel">Oct</span><div class="synth__oct"><button class="synth__small" type="button" data-synth-oct="1" aria-label="Octave up">+</button><output class="synth__num" data-synth-oct-out>C4</output><button class="synth__small" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button></div></div>
     </div>
   </div>

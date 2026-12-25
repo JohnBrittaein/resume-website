@@ -25,6 +25,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const PRESETS = $$("[data-synth-preset]").filter((b) => !["yours", "morph"].includes(b.dataset.synthPreset)).map((b) => [b.dataset.synthPreset, b.textContent.trim()]);
   const noteName = (n) => NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
   const say = (t) => { status.textContent = t; };
+  // a message with small actions after it, in the status line (fixed height, so nothing moves)
+  function sayWith(text, actions) {
+    status.replaceChildren(text, ...actions.flatMap(([label, fn]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "synth__act"; b.textContent = label;
+      b.addEventListener("click", () => { fn(); });
+      return [" \u00b7 ", b];
+    }));
+  }
 
   // ---------- settings (remembered in this browser) ----------
   const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", cc: { 1: "vibrato" }, mpe: false, keys: true, screens: true, labels: true, qwerty: true, zones: false, meter: true };
@@ -288,6 +297,16 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
 
   function editable() { return mode === "yours" || mode.startsWith("saved:"); }
+  // place a panel over the screens, morph strip and knobs, leaving the keyboard free to play
+  function overlayOver(el) {
+    const stage = $(".synth__stage"), ctl = $(".synth__controls");
+    el.style.top = `${stage.offsetTop}px`;
+    el.style.left = `${stage.offsetLeft}px`;
+    el.style.width = `${stage.offsetWidth}px`;
+    el.style.height = `${ctl.offsetTop + ctl.offsetHeight - stage.offsetTop}px`;
+  }
+  window.addEventListener("resize", () => { if (!buildEl.hidden) overlayOver(buildEl); });
+  $("[data-synth-build-close]").addEventListener("click", () => { editOpen = false; if (editing) closeTrim(); renderZones(); });
   // saved instruments open for playing; the wrench shows their samples
   var editOpen = false;
   var editBtn = $("[data-synth-edit]");
@@ -295,7 +314,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   async function select(id) {
     if (id !== mode) editOpen = false;
     mode = id;
-    if (editBtn && !id.startsWith("saved:")) editBtn.hidden = true;
+    if (editBtn && !(id === "yours" || id.startsWith("saved:"))) editBtn.hidden = true;
     if (!editable()) { if (editing) closeTrim(); buildEl.hidden = true; }
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
     try {
@@ -326,6 +345,16 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   $$("[data-synth-preset]").forEach((b) => b.addEventListener("click", () => { wake(); select(b.dataset.synthPreset); }));
 
   // ---------- morph ----------
+  // the instrument strip scrolls sideways when it overflows: fade the edge that has more, and let the wheel scroll it
+  const presetsEl = $(".synth__presets");
+  function stripFade() {
+    const over = presetsEl.scrollWidth > presetsEl.clientWidth + 2;
+    presetsEl.classList.toggle("is-more-right", over && presetsEl.scrollLeft + presetsEl.clientWidth < presetsEl.scrollWidth - 2);
+    presetsEl.classList.toggle("is-more-left", over && presetsEl.scrollLeft > 2);
+  }
+  presetsEl.addEventListener("scroll", stripFade);
+  presetsEl.addEventListener("wheel", (e) => { if (presetsEl.scrollWidth > presetsEl.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); presetsEl.scrollLeft += e.deltaY; } }, { passive: false });
+  new ResizeObserver(stripFade).observe(presetsEl);
   function renderSaved() {
     savedEl.replaceChildren(...saved.map((it) => {
       const b = document.createElement("button");
@@ -335,6 +364,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       b.setAttribute("aria-pressed", String(mode === "saved:" + it.name));
       b.textContent = it.name;
       b.addEventListener("click", () => { wake(); select(b.dataset.synthPreset); });
+      requestAnimationFrame(stripFade);
       return b;
     }));
     delBtn.hidden = !saved.some((x) => x.name === savedName);
@@ -456,9 +486,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   foldBtn.addEventListener("click", () => setFold(foldBtn.getAttribute("aria-expanded") !== "true"));
   setFold((() => { try { return localStorage.getItem("resynth-samples-open") !== "0"; } catch { return true; } })());
   function renderZones() {
-    const isSaved = mode.startsWith("saved:");
-    if (editBtn) { editBtn.hidden = !isSaved; editBtn.setAttribute("aria-pressed", String(isSaved && editOpen)); }
-    buildEl.hidden = !custom.zones.length || !editable() || (isSaved && !editOpen);
+    // the sample list opens as a panel over the screens and knobs (wrench, or after adding samples)
+    if (editBtn) { editBtn.hidden = !editable() || !custom.zones.length; editBtn.setAttribute("aria-pressed", String(editOpen)); }
+    buildEl.hidden = !custom.zones.length || !editable() || !editOpen;
+    if (!buildEl.hidden) { overlayOver(buildEl); const pp = $("[data-synth-paint-panel]"); if (pp) pp.hidden = true; }
     newBtn.hidden = custom === scratch;
     clearBtn.hidden = custom !== scratch;
     $("[data-synth-count]").textContent = custom.zones.length === 1 ? "1 sample" : `${custom.zones.length} samples`;
@@ -561,7 +592,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     custom.zones.push(...zones);
     custom.zones.sort((a, b) => a.f0 - b.f0);
     mode = custom === scratch ? "yours" : "saved:" + custom.name;
-    editOpen = true;
     changed();
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
     mapZone = custom.zones.indexOf(zones[zones.length - 1]);
@@ -741,12 +771,25 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         if (mode === "yours" || mode.startsWith("saved:")) use(custom);
       } else addZones([zone]);
       say("");
+      return zone;
     } catch (err) {
       say(`${name}: ${err.message}`);
     } finally {
       root.classList.remove("is-busy");
       progress(-1);
     }
+  }
+  function openSamples() { editOpen = true; renderZones(); }
+  // after a new sample: say where it went, with Play, Trim/Split, Undo and the full list one click away
+  function announce(zone, notes) {
+    if (!custom.zones.includes(zone)) return;
+    const trim = (split) => () => { openSamples(); openTrim(zone); if (split) { const b = $("[data-synth-trim-split]"); if (b && !b.hidden) b.click(); } };
+    sayWith(notes > 1 ? `${zone.name}: ${notes} notes found` : `Added ${zone.name} on ${noteName(zone.root)}`, [
+      ...(notes > 1 ? [["Split", trim(true)]] : [["Play", () => playResynth(zone)]]),
+      ["Trim", trim(false)],
+      ["Undo", () => { undo(); say(""); }],
+      ["Samples", openSamples],
+    ]);
   }
   // analysis progress: the analyzer's steps mapped to how far along they are
   const STEP = [["Trimming", 0.05], ["FFT", 0.1], ["pitch", 0.2], ["stretch", 0.3], ["second pass", 0.55], ["Tracking", 0.4], ["Subtracting", 0.65], ["extra", 0.72], ["Building", 0.8], ["residual", 0.88], ["stereo", 0.95]];
@@ -771,9 +814,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const sr = decoded.sampleRate, max = 600 * sr; // up to 10 minutes; long takes can be split into notes
     const raw = { sr, left: decoded.getChannelData(0).slice(0, max), right: decoded.numberOfChannels > 1 ? decoded.getChannelData(1).slice(0, max) : null };
     const mono = monoOf(raw), [s, e] = autoTrim(mono, sr);
-    await analyzeTake(raw, s, e, name, null);
-    const notes = findNotes(mono, sr);
-    if (notes.length > 1) say(`${name}: ${notes.length} notes found (Trim \u2192 Split)`);
+    const zone = await analyzeTake(raw, s, e, name, null);
+    if (zone) announce(zone, findNotes(mono, sr).length);
   }
 
   // ---------- trim editor ----------
@@ -1143,7 +1185,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- MIDI learn: any CC can move any knob ----------
   var learn = null;
-  const knobOf = (name) => { const i = $(`[data-synth-param='${name}']`); return i ? i.closest("[data-knob]") || morphPanel : null; };
+  const knobOf = (name) => { const i = $(`[data-synth-param='${name}']`); return i ? i.closest("[data-knob]") || i.closest(".synth__vol") || morphPanel : null; };
   const labelOf = (name) => { const i = $(`[data-synth-param='${name}']`); return (i && i.getAttribute("aria-label")) || name; };
   function markCC() {
     $$("[data-synth-param]").forEach((i) => {
@@ -1210,6 +1252,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     ccMenu.style.top = `${Math.max(8, r.top - rr.top - ccMenu.offsetHeight - 6)}px`;
   }
   $$("[data-knob]").forEach((k) => k.addEventListener("contextmenu", (e) => openCCMenu(k.querySelector("input").dataset.synthParam, k, e)));
+  $(".synth__vol").addEventListener("contextmenu", (e) => openCCMenu("volume", $(".synth__vol"), e));
   morphPanel.addEventListener("contextmenu", (e) => openCCMenu(talkOn ? "talk" : "morph", morphPanel, e));
   document.addEventListener("pointerdown", (e) => { if (!ccMenu.hidden && !ccMenu.contains(e.target)) ccMenu.hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { ccMenu.hidden = true; if (learn) { endLearn(); say(""); } } });
@@ -1276,7 +1319,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     scan: { value: (v) => (v > 0 ? (v - 1) / 99 : -1), show: (x, v) => (v ? `${v}%` : "Off") },
   };
   $$("[data-synth-param]").forEach((input) => {
-    const name = input.dataset.synthParam, c = CONTROLS[name], out = input.parentElement.querySelector("output");
+    const name = input.dataset.synthParam, c = CONTROLS[name], out = input.parentElement.querySelector("output") || (input.closest(".synth__vol") && input.closest(".synth__vol").querySelector("output"));
     const apply = () => {
       const v = +input.value, x = c.value(v);
       if (out) out.textContent = c.show(x, v);
@@ -1635,7 +1678,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // level meter (the strip above the keys) and the scope read the output through two analysers
   const meterCanvas = $("[data-synth-meter]"), td = [new Float32Array(2048), new Float32Array(2048)];
   const lvl = [0, 0], hold = [0, 0], holdT = [0, 0];
-  const volArc = $("[data-synth-param='volume']").parentElement.querySelector(".knob__arc");
+  // the volume fader's track shows the output level; the clip light holds for a moment
+  const volMeter = $("[data-synth-volmeter]"), clipEl = $("[data-synth-clip]");
+  let clipState = 0, clipUntil = 0;
+  clipEl.addEventListener("click", () => { clipState = 0; clipUntil = 0; clipEl.className = "synth__clip"; });
+  function clipLight(lim, peak) {
+    const gr = -20 * Math.log10(Math.max(1e-6, lim)), now = performance.now();
+    const s = gr > 3 || peak > 0.97 ? 2 : gr > 0.5 ? 1 : 0;
+    if (s >= clipState) { if (s) { clipState = s; clipUntil = now + (s === 2 ? 1500 : 800); } }
+    else if (now > clipUntil) clipState = s;
+    clipEl.className = "synth__clip" + (clipState === 2 ? " is-red" : clipState === 1 ? " is-amber" : "");
+  }
   function drawMeter() {
     fit(meterCanvas);
     const g = meterCanvas.getContext("2d"), W = meterCanvas.width, H = meterCanvas.height;
@@ -1650,8 +1703,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     }
     // the Vol knob's ring shows the output level: green, yellow as it gets hot, red near the limiter
     const lv = Math.max(lvl[0], lvl[1]), pk = Math.max(hold[0], hold[1]);
-    volArc.style.stroke = lv < 0.04 ? "" : pk > 0.94 ? "#ff4d4d" : lv < 0.75 ? "#2ecc71" : "#f1c40f";
-    volArc.style.filter = lv < 0.04 ? "" : `drop-shadow(0 0 ${(2 + 4 * lv).toFixed(1)}px ${volArc.style.stroke})`;
+    {
+      fit(volMeter);
+      const vg = volMeter.getContext("2d"), VW = volMeter.width, VH = volMeter.height, grad = vg.createLinearGradient(0, 0, VW, 0);
+      vg.clearRect(0, 0, VW, VH);
+      grad.addColorStop(0, "#2ecc71"); grad.addColorStop(0.75, "#f1c40f"); grad.addColorStop(0.94, "#ff4d4d");
+      vg.fillStyle = grad; vg.globalAlpha = 0.85; vg.fillRect(0, 0, lv * VW, VH); vg.globalAlpha = 1;
+      if (pk > 0.01) { vg.fillStyle = pk > 0.94 ? "#ff4d4d" : "rgba(255,255,255,0.7)"; vg.fillRect(Math.min(VW - 2, pk * VW), 0, 2, VH); }
+      let peak = 0;
+      if (scopes) for (let c = 0; c < 2; c++) for (const v of td[c]) peak = Math.max(peak, Math.abs(v));
+      clipLight(meter && meter.lim !== undefined ? meter.lim : 1, peak);
+    }
     const rowH = H / 2 - 1;
     for (let c = 0; c < 2; c++) {
       const y = c * (rowH + 2), grad = g.createLinearGradient(0, 0, W, 0);
@@ -1745,7 +1807,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     cv.addEventListener("pointerup", () => { last = null; });
     $$("[data-paint-fill]").forEach((b) => b.addEventListener("click", () => fill(b.dataset.paintFill)));
     lenSel.addEventListener("change", () => { resize(+lenSel.value * 100); drawPaint(); });
-    const open = () => { place(); panel.hidden = false; drawPaint(); };
+    const open = () => { if (editOpen) { editOpen = false; if (editing) closeTrim(); renderZones(); } place(); panel.hidden = false; drawPaint(); };
     $("[data-synth-paint]").addEventListener("click", () => (panel.hidden ? open() : (panel.hidden = true)));
     $("[data-paint-close]").addEventListener("click", () => { panel.hidden = true; });
     window.addEventListener("resize", () => { if (!panel.hidden) { place(); drawPaint(); } });

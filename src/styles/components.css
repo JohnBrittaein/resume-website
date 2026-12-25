@@ -1146,8 +1146,35 @@
 .synth .synth__recbtn.is-rec::before { background: #fff; }
 .synth__add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 .synth__add:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-.synth__io { display: flex; gap: 0.35rem; margin-left: auto; align-items: center; }
-.synth .synth__patch { width: 8.5rem; padding: 0.28rem 0.4rem; font-size: 0.72rem; }
+.synth__io { display: flex; gap: 0.35rem; align-items: center; }
+.synth__tools { display: flex; gap: 0.35rem; align-items: center; }
+/* volume fader with the output level in its track, and the clip light */
+@media (min-width: 861px) {
+  /* one row always: instrument buttons scroll sideways if there are more than fit */
+  .synth__top { flex-wrap: nowrap; }
+  .synth__presets { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px 0; }
+  .synth__presets::-webkit-scrollbar { display: none; }
+  .synth__presets.is-more-right { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 2.5rem), transparent); }
+  .synth__presets.is-more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 2.5rem); mask-image: linear-gradient(90deg, transparent, #000 2.5rem); }
+  .synth__presets.is-more-left.is-more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); mask-image: linear-gradient(90deg, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent); }
+  .synth__presets > *, .synth__saved > * { flex: 0 0 auto; white-space: nowrap; }
+  .synth__vol, .synth__io, .synth__tools { flex: 0 0 auto; }
+}
+.synth__vol { display: flex; align-items: center; gap: 0.45rem; margin-left: auto; padding: 0 0.5rem; height: 1.95rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.25); }
+.synth__vol-label { font-family: var(--font-mono); font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+.synth__vol-track { position: relative; width: clamp(5rem, 9vw, 9rem); height: 0.95rem; border-radius: 3px; background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.8); overflow: hidden; }
+.synth__vol-track canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.synth__vol-track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: ew-resize; }
+.synth__vol-track input::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.synth__vol-track input::-moz-range-track { height: 100%; background: transparent; }
+.synth__vol-track input::-webkit-slider-thumb { -webkit-appearance: none; width: 6px; height: 0.95rem; border-radius: 2px; background: #efe6cd; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); }
+.synth__vol-track input::-moz-range-thumb { width: 6px; height: 0.95rem; border: 0; border-radius: 2px; background: #efe6cd; }
+.synth__vol-track input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.synth__vol-val { min-width: 2.4rem; font-family: var(--font-mono); font-size: 0.68rem; color: var(--fg); text-align: right; font-variant-numeric: tabular-nums; }
+.synth__clip { width: 0.7rem; height: 0.7rem; padding: 0; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 50%; background: #1e1e22; cursor: pointer; }
+.synth__clip.is-amber { background: #f1a31c; border-color: #f1a31c; box-shadow: 0 0 6px rgba(241, 163, 28, 0.7); }
+.synth__clip.is-red { background: #ff3b3b; border-color: #ff3b3b; box-shadow: 0 0 8px rgba(255, 59, 59, 0.85); }
+.synth .synth__patch { width: 7rem; padding: 0.28rem 0.4rem; font-size: 0.72rem; }
 
 .synth__small {
   padding: 0.28rem 0.45rem;
@@ -1201,7 +1228,11 @@
 .synth__fader output { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--muted); text-align: right; }
 
 /* samples */
-.synth__build { margin-top: 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.2); }
+.synth__build { position: absolute; z-index: 4; display: flex; flex-direction: column; padding: 0.6rem 0.75rem; border: 1px solid var(--sel-line); border-radius: var(--radius); background: #0b0b0e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); }
+.synth__build .synth__zones { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
+.synth__grow { flex: 1 1 auto; }
+.synth .synth__act { padding: 0; border: 0; background: none; color: var(--sel-fg); font: inherit; letter-spacing: inherit; text-transform: none; text-decoration: underline; text-decoration-color: rgba(233, 223, 196, 0.35); text-underline-offset: 2px; cursor: pointer; }
+.synth .synth__act:hover { color: #fff; text-decoration-color: currentColor; }
 .synth__build-head { display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.3rem; }
 .synth__namein { max-width: 10rem; }
 .synth__zones { list-style: none; margin: 0; padding: 0; }
@@ -1219,27 +1250,10 @@
 /* screens */
 .synth__display { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
 /* morph bar, sample list and screens share a fixed height, so switching instruments doesn't resize the panel */
-.synth__stage { display: flex; flex-direction: column; min-height: calc(clamp(96px, 10vw, 128px) + 0.6rem); }
+.synth__stage { display: flex; flex-direction: column; height: calc(clamp(120px, 12.5vw, 165px) + 0.6rem); }
 .synth__stage > .synth__display { flex: 1 1 auto; grid-auto-rows: 1fr; min-height: 64px; }
-.synth.no-screens .synth__stage { min-height: 0; }
-.synth__zones { max-height: 9rem; overflow-y: auto; }
-@media (min-width: 861px) {
-  /* the sample list takes the left screen's place, and trimming takes both */
-  .synth__stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr); column-gap: 0.75rem; height: calc(clamp(96px, 10vw, 128px) + 0.6rem); min-height: 0; }
-  .synth.no-screens .synth__stage { height: auto; }
-  .synth__stage > .synth__morph { grid-column: 1 / -1; }
-  .synth__stage > .synth__display { grid-column: 1 / -1; grid-row: 2; }
-  .synth__stage > .synth__build { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-height: 0; padding: 0.45rem 0.6rem; }
-  .synth__stage > .synth__build[hidden] { display: none; }
-  .synth__stage:has(> .synth__build:not([hidden])) > .synth__display { grid-column: 2; grid-template-columns: 1fr; }
-  .synth__stage:has(> .synth__build:not([hidden])) .synth__panel:first-child { display: none; }
-  .synth__stage .synth__zones { flex: 1 1 auto; min-height: 0; max-height: none; }
-  .synth__stage:has(.synth__trim:not([hidden])) > .synth__build { grid-column: 1 / -1; }
-  .synth__stage:has(.synth__trim:not([hidden])) > .synth__display { display: none; }
-  .synth__build:has(.synth__trim:not([hidden])) .synth__zones { display: none; }
-  .synth__stage .synth__trim:not([hidden]) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 0.2rem; }
-  .synth__stage .synth__wave { flex: 1 1 0; height: 0; min-height: 40px; }
-}
+.synth.no-screens .synth__stage { height: auto; }
+.synth__zones { overflow-y: auto; }
 .synth__panel { position: relative; min-height: 64px; }
 .synth__panel canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 1px solid #000; border-radius: 4px; background: radial-gradient(ellipse at 50% 0%, #121216 0%, #050506 75%); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.06); }
 .synth__view { position: absolute; top: 0.25rem; right: 0.35rem; z-index: 1; display: flex; gap: 0.1rem; }
@@ -1264,12 +1278,12 @@
 .synth__paint { position: absolute; z-index: 4; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem; border: 1px solid var(--sel-line); border-radius: var(--radius); background: #0b0b0e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); }
 .synth__paintcv { flex: 1 1 0; min-height: 0; width: 100%; border-radius: 4px; cursor: crosshair; touch-action: none; }
 .synth__hint { margin: 0.2rem 0; font-size: 0.72rem; color: var(--muted); text-transform: none; }
-.synth__group { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.5rem 0.35rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.18); flex: 1 1 auto; }
+.synth__group { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.5rem 0.35rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.18); flex: var(--n, 1) 1 0; min-width: min-content; }
 .synth__glabel { font-family: var(--font-mono); font-size: 0.58rem; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .synth__knobs { display: flex; align-items: center; justify-content: space-around; gap: 0.35rem; }
-.knob { position: relative; display: grid; justify-items: center; gap: 0.1rem; width: 3.45rem; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
+.knob { position: relative; display: grid; justify-items: center; gap: 0.1rem; flex: 1 1 0; min-width: 3.3rem; max-width: 4.8rem; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
 .knob__input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.knob__dial { width: 2.8rem; height: 2.8rem; touch-action: none; }
+.knob__dial { width: 3rem; height: 3rem; touch-action: none; }
 .knob__dial::before { content: none; }
 .knob__track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 4; stroke-linecap: round; }
 .knob__arc { fill: none; stroke: var(--signal); stroke-width: 4; stroke-linecap: round; }
@@ -1352,6 +1366,7 @@
   .synth__morph { grid-template-columns: auto 1fr; grid-template-rows: 2.25rem auto; }
   .synth__morphpad { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid rgba(255, 255, 255, 0.1); }
   .synth__io { margin-left: 0; }
+  .synth__vol { margin-left: 0; }
 }
 @media (max-width: 640px) {
   .synth { --cheek: 9px; }
@@ -1362,7 +1377,7 @@
   .synth__zone { grid-template-columns: 2.2rem minmax(0, 1fr); }
   .synth__zone-note { grid-row: 1 / span 3; align-self: start; }
   .synth__zone-btns { flex-wrap: wrap; }
-  .knob { width: 3.2rem; }
+  .knob { min-width: 3rem; }
   .synth__controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   .synth__group { grid-column: 1 / -1; }
   .synth__group:has([data-synth-param="cutoff"]), .synth__group:has([data-synth-param="attack"]), .synth__group:has([data-synth-param="harm"]), .synth .synth__group--oct { grid-column: auto; }
@@ -1372,8 +1387,8 @@
   .synth .synth__group--oct .synth__oct { flex-direction: row; gap: 0.5rem; }
   .synth__group { padding: 0.35rem 0.4rem; min-width: 0; }
   .synth__knobs { gap: 0.15rem; flex-wrap: wrap; justify-content: space-evenly; }
-  .knob { width: 2.9rem; }
-  .knob__dial { width: 2.2rem; height: 2.2rem; }
+  .knob { min-width: 2.6rem; }
+  .knob__dial { width: 2.2rem; }
   .knob__val { font-size: 0.6rem; }
   .knob__name { font-size: 0.55rem; letter-spacing: 0.04em; }
   .synth__toggle { padding: 0.35rem 0.45rem; }

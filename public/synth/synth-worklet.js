@@ -836,6 +836,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
       mix[i] = Math.tanh(a * lg); mixR[i] = Math.tanh(b * lg);
     }
     this.limGain = lg;
+    this.limMin = Math.min(this.limMin === undefined ? 1 : this.limMin, lg);
     if (out.length > 1) { out[0].set(mix); out[1].set(mixR); for (let c = 2; c < out.length; c++) out[c].set(mix); }
     else for (let i = 0; i < n; i++) out[0][i] = 0.5 * (mix[i] + mixR[i]);
     if (this.rec) {
@@ -852,6 +853,8 @@ class AdditiveSynth extends AudioWorkletProcessor {
     }
     if (currentTime - this.lastPost > 0.033) {
       this.lastPost = currentTime;
+      const limNow = this.limMin;
+      this.limMin = 1;
       const li = newest ? newest.weights.reduce((a, w, i) => (w > newest.weights[a] ? i : a), 0) : 0;
       const r = newest && newest.readers[li];
       this.port.postMessage({
@@ -861,6 +864,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
         zone: newest ? newest.zoneIndex : -1,
         side: newest && newest.side ? newest.side[li] : "a",
         voices: this.voices.length,
+        lim: limNow === undefined ? 1 : limNow,
       });
     }
     return true;

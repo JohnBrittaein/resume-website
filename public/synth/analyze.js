@@ -195,6 +195,18 @@
     const okIdx = [];
     for (let f = 0; f < frames; f++) if (voiced[f] && Math.abs(Math.log2(raw[f] / f0)) < 0.5) okIdx.push(f);
     if (!okIdx.length) return null;
+    // drop short runs read a few semitones off (a strong overtone can pull YIN to 4/5 or 5/6 of the
+    // pitch): compare each frame with the median of the voiced frames around it. Glides and note
+    // changes pass, since a running median follows both.
+    {
+      const keep = [];
+      for (let i = 0; i < okIdx.length; i++) {
+        const w = [];
+        for (let j = Math.max(0, i - 12); j <= Math.min(okIdx.length - 1, i + 12); j++) if (Math.abs(okIdx[j] - okIdx[i]) <= 16) w.push(raw[okIdx[j]]);
+        if (Math.abs(12 * Math.log2(raw[okIdx[i]] / median(w))) < 1.5) keep.push(okIdx[i]);
+      }
+      if (keep.length) okIdx.splice(0, okIdx.length, ...keep);
+    }
     // np.interp over the good frames (ends held)
     const track = new Float64Array(frames);
     let j = 0;
@@ -303,6 +315,45 @@
       }
     }
     return { amps, freqs: pf, peak, phase: ph };
+  }
+
+  // A weak partial that only clears the peak test for a few frames is noise poking through, and as
+  // a sine it whistles. Such runs are dropped (they stay in the residual) when all of these hold:
+  // shorter than ~50 ms after joining gaps of up to 2 frames, more than 30 dB below the strongest
+  // partial, and not starting at an onset (the start of the note, or a jump in level like a new
+  // syllable or a re-struck note), where short-lived partials are real.
+  function dropBlips(amps, P, frames, audible) {
+    const lvl = new Float64Array(frames), top = new Float64Array(frames);
+    for (let t = 0; t < frames; t++) {
+      let e = 0, m = 0;
+      for (let k = 0; k < P; k++) { const v = amps[t * P + k]; e += v * v; if (v > m) m = v; }
+      lvl[t] = 10 * Math.log10(e + 1e-20); top[t] = m;
+    }
+    const onset = new Uint8Array(frames);
+    let first = 0;
+    while (first < frames && !audible[first]) first++;
+    for (let t = first; t < Math.min(frames, first + 9); t++) onset[t] = 1;
+    for (let t = 3; t < frames; t++) if (lvl[t] - Math.min(lvl[t - 1], lvl[t - 2], lvl[t - 3]) > 6) for (let u = Math.max(0, t - 3); u <= Math.min(frames - 1, t + 3); u++) onset[u] = 1;
+    for (let k = 1; k < P; k++) {
+      let t = 0;
+      while (t < frames) {
+        if (amps[t * P + k] <= 0) { t++; continue; }
+        // the run, joining gaps of up to 2 frames
+        let e = t, last = t;
+        while (e < frames) {
+          if (amps[e * P + k] > 0) { last = e; e++; continue; }
+          if (e - last <= 2) { e++; continue; }
+          break;
+        }
+        const end = last + 1;
+        if (end - t < 5 && !onset[t]) {
+          let weak = true;
+          for (let u = t; u < end && weak; u++) if (amps[u * P + k] > top[u] * 0.0316) weak = false;
+          if (weak) for (let u = t; u < end; u++) amps[u * P + k] = 0;
+        }
+        t = end;
+      }
+    }
   }
 
   // Sine amplitude from the energy within +/-3 bins of a peak (the Hann main lobe).
@@ -736,6 +787,7 @@
       progress(`Tracking ${P} partials (second pass)`);
       h = trackHarmonics(mag, frames, binHz, f0, track, model, phase);
       h = { amps: h.peak, freqs: h.freqs, phase: h.phase };
+      dropBlips(h.amps, P, frames, audible);
     } else {
       progress("Tracking partials");
       h = trackPeaks(mag, phase, frames, binHz, audible);
