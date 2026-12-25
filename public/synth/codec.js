@@ -48,6 +48,7 @@
         const st = m.stereo;
         z.stereo = {
           c: st.c,
+          spread: !!st.spread,
           side: cubed(new Uint8Array(buf, body + st.side.off, m.rows * m.resid.bands), st.side.max),
           sidePnoise: cubed(new Uint8Array(buf, body + st.sidePnoise.off, m.rows * m.partials), st.sidePnoise.max),
           sideTransient: null,
@@ -138,7 +139,7 @@
       if (z.lockRatios) m.lockRatios = Array.from(z.lockRatios);
       if (z.stereo) {
         const st = z.stereo, a = qcubed(st.side), b = qcubed(st.sidePnoise);
-        m.stereo = { c: Array.from(st.c), side: { max: a.max, off: push(a.q) }, sidePnoise: { max: b.max, off: push(b.q) } };
+        m.stereo = { c: Array.from(st.c), spread: !!st.spread, side: { max: a.max, off: push(a.q) }, sidePnoise: { max: b.max, off: push(b.q) } };
         if (st.sideTransient) {
           const d = st.sideTransient.data;
           let max = 0;

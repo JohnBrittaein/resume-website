@@ -69,6 +69,9 @@ class Reader {
     }
     this.tpos = 0;
     this.trate = zone.transient ? (zone.transient.sr / sampleRate) * Math.min(2, Math.max(0.5, voiceFreq / zone.f0)) : 0;
+    // full level within 3 semitones of the sample, gone by 12
+    const dist = Math.abs(12 * Math.log2(voiceFreq / zone.f0));
+    this.tgain = Math.max(0, Math.min(1, (12 - dist) / 9));
     if (zone.noise) {
       // which noise band each partial sits in (at the sample's own pitch), and f0 / band width
       const E = zone.noiseEdges;
@@ -98,10 +101,11 @@ class Reader {
       const a = amps[k];
       if (!n || (lock && !lock[k])) { out[k] = a; continue; }
       const x = (lock ? lock[k] : R[row * P + k]) * tr;
+      // outside the range the sample's partials cover there's no envelope to read: keep the
+      // partial's own loudness rather than guess
+      if (x < xs[0] || x > xs[n - 1]) { out[k] = a; continue; }
       let e;
-      if (x <= xs[0]) e = ys[0];
-      else if (x >= xs[n - 1]) e = x > xs[n - 1] * 1.05 ? -Infinity : ys[n - 1];
-      else {
+      {
         let lo = 0, hi = n - 1;
         while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
         e = ys[lo] + ((ys[hi] - ys[lo]) * (x - xs[lo])) / (xs[hi] - xs[lo]);
@@ -235,6 +239,10 @@ class Voice {
     this.ngS = this.readers.some((r) => r.res && r.zone.stereo) ? gen() : null;
     this.sa = new Float32Array(P);
     this.sb = new Float32Array(P);
+    // spread partials: a side copy whose phase drifts slowly (0.05-0.3 Hz, different per partial)
+    this.sph = new Float32Array(P).map(() => Math.random() * 2 * Math.PI);
+    this.srate = new Float32Array(P).map(() => (2 * Math.PI * (0.05 + 0.25 * Math.random())) / sampleRate);
+    this.spread = this.readers.some((r) => r.zone.stereo && r.zone.stereo.spread);
   }
   // One FFT frame of residual noise: the readers' noise floors (moved with the note's pitch,
   // power density divided by the transposition) plus the noise riding on each partial,
@@ -432,7 +440,7 @@ class Voice {
       this.readers.forEach((r, ri) => {
         const z = r.zone, tr = z.transient;
         if (!tr || r.tpos >= tr.data.length - 1) return;
-        const d = tr.data, gT = this.weights[ri] * z.gain * this.vel * params.noise;
+        const d = tr.data, gT = this.weights[ri] * z.gain * this.vel * params.noise * r.tgain;
         const st = z.stereo && z.stereo.sideTransient && W > 0 ? z.stereo.sideTransient.data : null;
         let e = env0;
         for (let i = 0; i < n; i++) {
@@ -473,6 +481,18 @@ class Voice {
           for (let i = 0; i < n; i++) {
             const v = amp * e * sn;
             outL[i] += v; outR[i] += v;
+            const nc = c * dc - sn * ds;
+            sn = sn * dc + c * ds;
+            c = nc;
+            amp += da;
+            e += dEnv;
+          }
+        } else if (this.spread) {
+          // side = A (a sin + d sin(psi + phi)), phi drifting slowly
+          const ph = (this.sph[k] = (this.sph[k] + this.srate[k] * n) % (2 * Math.PI)), cp = b * Math.cos(ph), sp = b * Math.sin(ph);
+          for (let i = 0; i < n; i++) {
+            const g = amp * e, m = g * sn, sd = g * (a * sn + cp * sn + sp * c);
+            outL[i] += m + sd; outR[i] += m - sd;
             const nc = c * dc - sn * ds;
             sn = sn * dc + c * ds;
             c = nc;

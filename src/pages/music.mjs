@@ -152,7 +152,6 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     ${slider("speed", "Speed", -100, 100, 0)}
     ${slider("noise", "Noise", 0, 200, 100)}
     ${slider("formant", "Formant", 0, 100, 100)}
-    ${slider("vibrato", "Vibrato", 0, 100, 0)}
     ${slider("glide", "Glide", 0, 100, 0)}
     ${slider("width", "Width", 0, 200, 100)}
     ${slider("room", "Room", 0, 100, 0)}

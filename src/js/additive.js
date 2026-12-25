@@ -570,11 +570,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff("m" + d1);
     else if (cmd === 0xb0 && d1 === 64) setPedal(d2 >= 64);
     else if (cmd === 0xe0) { params.bend = (((d2 << 7) | d1) - 8192) / 8192 * 2; post({ type: "param", name: "bend", value: params.bend }); }
-    else if (cmd === 0xb0 && d1 === 1) {
-      const v = Math.round((d2 / 127) * 100), input = $("[data-synth-param='vibrato']");
-      input.value = v;
-      input.dispatchEvent(new Event("input"));
-    }
+    else if (cmd === 0xb0 && d1 === 1) { params.vibrato = d2 / 127; post({ type: "param", name: "vibrato", value: params.vibrato }); } // mod wheel: vibrato
     else if (cmd === 0xb0 && (d1 === 120 || d1 === 123)) { post({ type: "panic" }); held.clear(); sustained.clear(); keyEls.forEach((k) => k.classList.remove("is-down")); }
   }
 
@@ -590,7 +586,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     noise: { value: (v) => v / 100, show: (x, v) => `${v}%` },
     width: { value: (v) => v / 100, show: (x, v) => `${v}%` },
     formant: { value: (v) => v / 100, show: (x, v) => `${v}%` },
-    vibrato: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
     room: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
     glide: { value: (v) => (v > 0 ? 0.01 * Math.pow(100, (v - 1) / 99) : 0), show: (x) => (x === 0 ? "Off" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
     morph: { value: (v) => v / 100, show: (x, v) => `${v}%` },
@@ -701,6 +696,16 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const n = c.match(/\d+/g);
     return n ? n.slice(0, 3).map(Number) : [255, 217, 0];
   };
+  // Light-spectrum colours: x from 0 (red) through orange, yellow, green and blue to 1 (violet).
+  const SPEC = Array.from({ length: 256 }, (_, i) => {
+    const h = (270 * i) / 255 / 60, c = 1, x = c * (1 - Math.abs((h % 2) - 1));
+    const [r, g, b] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : [x, 0, c];
+    return [Math.round(255 * r), Math.round(255 * g), Math.round(255 * b)];
+  });
+  const specAt = (x) => SPEC[Math.max(0, Math.min(255, Math.round(x * 255)))];
+  const specCss = (x) => { const [r, g, b] = specAt(x); return `rgb(${r},${g},${b})`; };
+  // partial k (0-based) of P on a log scale, so each octave of partials gets its own colour
+  const hueK = (k, P) => Math.log2(k + 1) / Math.log2(P);
   function fit(c) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
@@ -721,9 +726,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const { rows, partials: P, amps } = zone;
     const off = document.createElement("canvas");
     off.width = rows; off.height = P;
-    const g = off.getContext("2d"), img = g.createImageData(rows, P), sig = rgb(SIGNAL);
+    const g = off.getContext("2d"), img = g.createImageData(rows, P);
     for (let r = 0; r < rows; r++) for (let k = 0; k < P; k++) {
       const o = ((P - 1 - k) * rows + r) * 4;
+      const sig = specAt(hueK(k, P));
       img.data[o] = sig[0]; img.data[o + 1] = sig[1]; img.data[o + 2] = sig[2];
       img.data[o + 3] = Math.round(255 * Math.min(1, Math.cbrt(amps[r * P + k]) * 1.15) * (k >= params.limit ? 0.18 : 1));
     }
@@ -738,20 +744,21 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const g = off.getContext("2d");
     const raw = document.createElement("canvas");
     raw.width = cols; raw.height = rows;
-    const rg = raw.getContext("2d"), img = rg.createImageData(cols, rows), fg = rgb(FG);
+    const rg = raw.getContext("2d"), img = rg.createImageData(cols, rows);
     for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
       const o = ((rows - 1 - r) * cols + c) * 4, v = data[c * rows + r];
-      img.data[o] = fg[0]; img.data[o + 1] = fg[1]; img.data[o + 2] = fg[2]; img.data[o + 3] = Math.round(v * 0.85);
+      const fg = specAt(Math.log2(1 + (15 * r) / (rows - 1)) / 4); // colour by frequency (log), low = red
+      img.data[o] = fg[0]; img.data[o + 1] = fg[1]; img.data[o + 2] = fg[2]; img.data[o + 3] = Math.round(v * 0.75);
     }
     rg.putImageData(img, 0, 0);
     g.drawImage(raw, 0, 0, W, H);
     // tracked partials on top
-    g.strokeStyle = SIGNAL;
     g.lineWidth = 1.5;
     g.globalAlpha = 0.85;
     const P = z.partials, step = Math.max(1, Math.floor(z.rows / 400));
     for (let k = 0; k < Math.min(P, params.limit); k++) {
       let drawing = false;
+      g.strokeStyle = specCss(hueK(k, P));
       g.beginPath();
       for (let r = 0; r < z.rows; r += step) {
         const a = z.amps[r * P + k];
@@ -775,7 +782,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       const target = a > 0 ? Math.max(0, 1 + (20 * Math.log10(a * 4)) / 60) : 0; // 60 dB scale
       shown[k] = target > shown[k] ? target : shown[k] * 0.9;
       const h = shown[k] * (H - 2), on = k < params.limit;
-      b.fillStyle = on ? SIGNAL : MUTED;
+      b.fillStyle = on ? specCss(hueK(k, P)) : MUTED;
       b.globalAlpha = on ? 1 : 0.25;
       b.fillRect(k * (bw + gap) + gap / 2, H - h, bw, h);
       if (!on) b.fillRect(k * (bw + gap) + gap / 2, H - 2, bw, 2);

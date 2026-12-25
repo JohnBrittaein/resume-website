@@ -545,7 +545,12 @@
     const mean = sm.reduce((x, y) => x + y, 0) / B;
     if (!(mean > 0)) return null;
     const g = Array.from(sm, (v) => Math.sqrt(v / mean));
-    return Math.max(...g) / Math.max(1e-6, Math.min(...g)) < 1.2 ? null : g.map((v) => +v.toFixed(4));
+    // only a clear pulse once per vibration: depth 1.5x or more, and its once-per-cycle component
+    // stronger than twice-per-cycle (a double hump is leftover beating between partials, not breath)
+    let c1 = 0, s1 = 0, c2 = 0, s2 = 0;
+    g.forEach((v, i) => { const a = (2 * Math.PI * i) / B; c1 += v * Math.cos(a); s1 += v * Math.sin(a); c2 += v * Math.cos(2 * a); s2 += v * Math.sin(2 * a); });
+    const depth = Math.max(...g) / Math.max(1e-6, Math.min(...g));
+    return depth < 1.5 || Math.hypot(c1, s1) < Math.hypot(c2, s2) ? null : g.map((v) => +v.toFixed(4));
   }
 
   // ---------- residual model ----------
@@ -622,7 +627,7 @@
 
   // ---------- attack ----------
   // The first part of the residual when it is much louder than the steady residual: kept as a
-  // short clip (15-120 ms) and played at the start of each note.
+  // short clip (15-60 ms) and played at the start of each note.
   function detectTransient(res, sr) {
     const w = Math.round(0.005 * sr), n = Math.floor(res.length / w);
     if (n < 8) return 0;
@@ -632,10 +637,10 @@
     const steady = median(env.subarray(after < n - 4 ? after : 0)) || 1e-9;
     let pk = 0;
     for (let j = 1; j < Math.min(n, 30); j++) if (env[j] > env[pk]) pk = j;
-    if (env[pk] < 4 * steady) return 0;
+    if (env[pk] < 6 * steady) return 0;
     let end = pk;
-    while (end < n && end < 24 && env[end] > 2 * steady) end++;
-    return Math.max(3, end) * w;
+    while (end < n && end < 12 && env[end] > 2 * steady) end++;
+    return Math.max(3, Math.min(12, end)) * w;
   }
 
   // Spectrogram for display: up to 400 columns x 160 rows, 0..maxHz, 70 dB range -> 0..255.
@@ -835,15 +840,16 @@
     }
 
     // ---------- stereo image ----------
-    // Each partial gets an in-phase left/right balance from its average level in each channel
-    // (left = (1 + a) mid, right = (1 - a) mid). Everything else in the side channel, including
-    // phase differences that shift as strings beat and the room responds, becomes side noise
-    // (regenerated with random phase), so width never turns into a frozen out-of-phase partial.
+    // Each partial gets an in-phase left/right balance a from its average level in each channel
+    // (left = (1 + a) mid, right = (1 - a) mid), plus a spread d: how much of it is in the side
+    // channel beyond that balance (phase differences that shift as strings beat and the room
+    // responds). Playback keeps that part tonal, as a copy of the partial whose phase drifts slowly.
+    // The side noise is only what's left between the partials.
     let stereo = null;
     if (side) {
       progress("Measuring the stereo image");
       const ss = stft(side);
-      const eL = new Float64Array(P), eR = new Float64Array(P);
+      const eL = new Float64Array(P), eR = new Float64Array(P), eM = new Float64Array(P), eS = new Float64Array(P);
       for (let t = 0; t < frames; t++) for (let k = 0; k < P; k++) {
         if (!h.amps[t * P + k]) continue;
         const b = Math.round(h.freqs[t * P + k] / binHz);
@@ -851,6 +857,7 @@
         const o = t * BINS + b, mr = mag[o] * Math.cos(phase[o]), mi = mag[o] * Math.sin(phase[o]);
         const sr2 = ss.mag[o] * Math.cos(ss.phase[o]), si = ss.mag[o] * Math.sin(ss.phase[o]);
         eL[k] += (mr + sr2) ** 2 + (mi + si) ** 2; eR[k] += (mr - sr2) ** 2 + (mi - si) ** 2;
+        eM[k] += mr * mr + mi * mi; eS[k] += sr2 * sr2 + si * si;
       }
       const c = new Array(2 * P).fill(0);
       const sAmps = new Float64Array(frames * P), sPhase = new Float64Array(frames * P);
@@ -859,6 +866,7 @@
         const l = Math.sqrt(eL[k]), r = Math.sqrt(eR[k]);
         const a = Math.max(-0.9, Math.min(0.9, (l - r) / (l + r)));
         c[k] = +a.toFixed(4);
+        c[P + k] = eM[k] > 0 ? +Math.min(1.5, Math.sqrt(Math.max(0, eS[k] / eM[k] - a * a))).toFixed(4) : 0;
         for (let t = 0; t < frames; t++) { sAmps[t * P + k] = h.amps[t * P + k] * Math.abs(a); sPhase[t * P + k] = h.phase[t * P + k] + (a < 0 ? Math.PI : 0); }
       }
       const sSines = synthSines(side.length, frames, sAmps, h.freqs, sPhase, sr);
@@ -878,7 +886,9 @@
         for (let i = 0; i < tLen; i++) data[i] = ((sres[i] || 0) / tmax) * (i >= tLen - fade ? 0.5 + 0.5 * Math.cos((Math.PI * (i - (tLen - fade))) / fade) : 1);
         sideTransient = { data, sr };
       }
-      stereo = { c, side: srm.floor, sidePnoise: srm.pnoise, sideTransient };
+      // the side noise near the partials is the spread, now played as tones: not noise too
+      srm.pnoise.fill(0);
+      stereo = { c, spread: true, side: srm.floor, sidePnoise: srm.pnoise, sideTransient };
     }
 
     let peakRms = 0;
