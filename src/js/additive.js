@@ -532,10 +532,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   $("[data-synth-export]").addEventListener("click", async () => {
     try {
       const zones = custom.zones.map(({ audio, sr, raw, trim, _fb, ...z }) => ({ ...z, loop: loopOf(z) }));
-      const buf = await call("encode", { inst: { name: "Instrument", zones } });
+      const name = nameIn.value.trim() || savedName || "Instrument";
+      const buf = await call("encode", { inst: { name, zones } });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([buf], { type: "application/octet-stream" }));
-      a.download = "instrument.additive";
+      a.download = `${name.replace(/[\\/:*?"<>|]+/g, "-")}.additive`;
       document.body.append(a);
       a.click();
       a.remove();
@@ -553,22 +554,96 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   };
 
   // ---------- trimming ----------
-  // Where the sound starts and ends: a 5 ms loudness envelope against the background noise (the
-  // quietest tenth of the recording). Starts 10 ms before the first moment 12 dB above it, so an
-  // attack isn't clipped, and ends 100 ms after the sound sinks back to the background.
+  // Loudness envelope for trimming and note detection: the take high-passed at 60 Hz (so rumble
+  // and DC don't count), RMS over 10 ms windows every 5 ms, in dB; plus the background level
+  // (the quietest 5%, but never closer than 25 dB to the loudest moment).
+  function envelope(mono, sr) {
+    const hop = Math.max(1, Math.round(0.005 * sr)), win = 2 * hop, a = 1 / (1 + (2 * Math.PI * 60) / sr);
+    const hp = new Float32Array(mono.length);
+    for (let i = 1; i < mono.length; i++) hp[i] = a * (hp[i - 1] + mono[i] - mono[i - 1]);
+    const n = Math.max(0, Math.floor((mono.length - win) / hop) + 1), db = new Float32Array(n);
+    for (let j = 0; j < n; j++) { let s = 0; for (let i = j * hop; i < j * hop + win; i++) s += hp[i] * hp[i]; db[j] = 10 * Math.log10(s / win + 1e-12); }
+    const sorted = Float32Array.from(db).sort(), peak = sorted[n - 1] ?? -120;
+    return { db, hp, hop, n, peak, floor: Math.min(sorted[Math.floor(n * 0.05)] ?? -120, peak - 25) };
+  }
+  // Where the sound starts and ends. Start: the first moment 15 dB over the background that lasts
+  // at least 30 ms (so a click from pressing Rec doesn't count), stepped back to where it first
+  // rose 6 dB over the background (soft attacks), minus 5 ms. End: after the last moment 10 dB
+  // over the background, the decay is followed until it is within 4 dB of it, plus 50 ms.
   function autoTrim(mono, sr) {
-    const w = Math.max(1, Math.round(0.005 * sr)), n = Math.floor(mono.length / w);
-    if (n < 8) return [0, mono.length];
-    const env = new Float32Array(n);
-    for (let j = 0; j < n; j++) { let s = 0; for (let i = j * w; i < (j + 1) * w; i++) s += mono[i] * mono[i]; env[j] = Math.sqrt(s / w); }
-    const sorted = Float32Array.from(env).sort(), floor = sorted[Math.floor(n * 0.1)], peak = sorted[n - 1];
-    const on = Math.max(floor * 4, peak * 0.003), off = Math.max(floor * 2, peak * 0.001);
+    const E = envelope(mono, sr), { db, n, hop, floor, peak } = E;
+    if (n < 10) return [0, mono.length];
+    // sustained: at least 5 of the next 6 frames (30 ms) loud, so a loud click can't carry it
+    const on = Math.min(floor + 15, peak - 6), held = (j) => { let c = 0; for (let i = j; i < Math.min(n, j + 6); i++) if (db[i] >= on - 6) c++; return c >= 5; };
     let a = 0;
-    while (a < n && env[a] < on) a++;
+    while (a < n && !(db[a] >= on && held(a))) a++;
     if (a >= n) return [0, mono.length];
+    while (a > 0 && db[a - 1] > floor + 6 && db[a - 1] < db[a] + 1) a--;
     let b = n - 1;
-    while (b > a && env[b] < off) b--;
-    return [Math.max(0, (a - 2) * w), Math.min(mono.length, (b + 21) * w)];
+    while (b > a && db[b] < floor + 10) b--;
+    while (b < n - 1 && db[b + 1] > floor + 4) b++;
+    return [Math.max(0, a * hop - Math.round(0.005 * sr)), Math.min(mono.length, (b + 10) * hop + 2 * hop)];
+  }
+  // Notes in a take: onsets from a jump in loudness (8 dB within 50 ms, after a dip) or from new
+  // spectral content with no gap (spectral flux, for legato changes of pitch). Each note runs to
+  // the next onset or until it decays to 6 dB over the background. Notes under 150 ms are dropped.
+  function findNotes(mono, sr) {
+    const E = envelope(mono, sr), { db, hp, hop, floor } = E;
+    const N = 1024, step = 4 * hop, frames = Math.floor((hp.length - N) / step);
+    if (frames < 4) return [];
+    const win = new Float32Array(N).map((_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N));
+    const kmax = Math.min(N / 2, Math.round((8000 * N) / sr));
+    let prev = new Float32Array(kmax);
+    const flux = new Float32Array(frames), re = new Float64Array(N), im = new Float64Array(N);
+    for (let t = 0; t < frames; t++) {
+      for (let i = 0; i < N; i++) { re[i] = hp[t * step + i] * win[i]; im[i] = 0; }
+      fftInPlace(re, im);
+      const cur = new Float32Array(kmax);
+      let f = 0;
+      for (let k = 1; k < kmax; k++) { cur[k] = Math.log1p(1000 * Math.hypot(re[k], im[k])); f += Math.max(0, cur[k] - prev[k]); }
+      flux[t] = t ? f : 0;
+      prev = cur;
+    }
+    const dbAt = (t) => db[Math.min(db.length - 1, Math.round((t * step + N / 2) / hop))] ?? -120;
+    const onsets = [];
+    for (let t = 2; t < frames - 1; t++) {
+      if (dbAt(t) < floor + 15) continue;
+      // local flux peak clearly above its neighbourhood
+      let lo = Infinity, sum = 0, c = 0;
+      for (let j = Math.max(0, t - 12); j < Math.min(frames, t + 12); j++) { sum += flux[j]; c++; lo = Math.min(lo, flux[j]); }
+      const fluxHit = flux[t] > flux[t - 1] && flux[t] >= flux[t + 1] && flux[t] > 2.2 * (sum / c) && flux[t] > 1.5 * lo + 1;
+      // loudness jump after a dip
+      const now = dbAt(t), before = Math.min(dbAt(t - 1), dbAt(t - 2));
+      const jump = now - before > 8 / 3 && now - Math.min(...[3, 4, 5].map((d) => dbAt(Math.max(0, t - d)))) > 8;
+      if (fluxHit || jump) onsets.push(t);
+    }
+    const merged = [];
+    for (const t of onsets) if (!merged.length || (t - merged[merged.length - 1]) * step > 0.12 * sr) merged.push(t);
+    const notes = [];
+    merged.forEach((t, i) => {
+      let s = Math.max(0, t * step + N / 2 - Math.round(0.03 * sr));
+      const next = i + 1 < merged.length ? merged[i + 1] * step + N / 2 - Math.round(0.03 * sr) : hp.length;
+      let j = Math.round(s / hop) + 4, peakDb = -120;
+      while (j < db.length && j * hop < next) { peakDb = Math.max(peakDb, db[j]); if (db[j] < floor + 6 && j * hop > s + 0.1 * sr) break; j++; }
+      const e = Math.min(next, j * hop + Math.round(0.05 * sr));
+      if (e - s >= 0.15 * sr && peakDb > floor + 18) notes.push([s, e]);
+    });
+    return notes;
+  }
+  function fftInPlace(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let j = 0; j < len / 2; j++) {
+          const a = i + j, b = a + len / 2, tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+          const nc = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nc;
+        }
+      }
+    }
   }
   // a copy of [s, e) with a 2 ms fade in and a 20 ms fade out, so the cut never clicks
   function cut(x, s, e, sr) {
@@ -626,8 +701,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     // left and right go to the analyzer separately (it works on mid and side)
     const sr = decoded.sampleRate, max = 30 * sr;
     const raw = { sr, left: decoded.getChannelData(0).slice(0, max), right: decoded.numberOfChannels > 1 ? decoded.getChannelData(1).slice(0, max) : null };
-    const [s, e] = autoTrim(monoOf(raw), sr);
+    const mono = monoOf(raw), [s, e] = autoTrim(mono, sr);
     await analyzeTake(raw, s, e, name, null);
+    const notes = findNotes(mono, sr);
+    if (notes.length > 1) say(`${name}: ${notes.length} notes found (Trim \u2192 Split)`);
   }
 
   // ---------- trim editor ----------
@@ -635,12 +712,16 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   let editing = null;
   function openTrim(z) {
     setFold(true);
-    editing = { zone: z, raw: z.raw, mono: monoOf(z.raw), s: z.trim[0], e: z.trim[1], drag: null };
+    const mono = monoOf(z.raw);
+    editing = { zone: z, raw: z.raw, mono, s: z.trim[0], e: z.trim[1], drag: null, notes: findNotes(mono, z.raw.sr), play: null };
+    splitBtn.hidden = editing.notes.length < 2;
+    splitBtn.textContent = `Split ${editing.notes.length}`;
     trimEl.hidden = false;
     drawWave();
     trimEl.scrollIntoView({ block: "nearest" });
   }
-  function closeTrim() { editing = null; trimEl.hidden = true; }
+  function closeTrim() { editing = null; trimEl.hidden = true; if (playing) try { playing.stop(); } catch {} }
+  const splitBtn = $("[data-synth-trim-split]");
   function drawWave() {
     if (!editing) return;
     fit(wave);
@@ -656,9 +737,20 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     g.fillStyle = "rgba(0, 0, 0, 0.65)";
     g.fillRect(0, 0, xs, H);
     g.fillRect(xe, 0, W - xe, H);
+    // detected notes
+    g.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    g.setLineDash([4, 4]);
+    for (const [a] of editing.notes) { const x = (a / n) * W; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    g.setLineDash([]);
     g.fillStyle = SIGNAL;
     g.fillRect(xs - 1, 0, 3, H);
     g.fillRect(xe - 2, 0, 3, H);
+    // playhead while previewing
+    if (editing.play) {
+      const at = editing.play.s + (ctx.currentTime - editing.play.t0) * raw.sr;
+      if (at < editing.play.e) { g.fillStyle = FG; g.fillRect((at / n) * W, 0, 2, H); }
+      else editing.play = null;
+    }
     trimInfo.textContent = `Start ${(s / raw.sr).toFixed(2)} s \u00b7 End ${(e / raw.sr).toFixed(2)} s \u00b7 Length ${((e - s) / raw.sr).toFixed(2)} s`;
   }
   const waveAt = (ev) => {
@@ -690,7 +782,19 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     playing.buffer = buf;
     playing.connect(ctx.destination);
     playing.start();
+    editing.play = { t0: ctx.currentTime, s, e };
+    const tick = () => { if (!editing || !editing.play) { drawWave(); return; } drawWave(); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
   }));
+  // one sample per detected note, replacing the take (Undo brings it back)
+  splitBtn.addEventListener("click", () => {
+    const { raw, notes, zone } = editing, base = zone.name.replace(/\.[a-z0-9]+$/i, "");
+    closeTrim();
+    snapshot();
+    custom.zones.splice(custom.zones.indexOf(zone), 1);
+    changed();
+    notes.forEach(([s, e], i) => enqueue(() => analyzeTake(raw, s, e, `${base} ${i + 1}`, null)));
+  });
   $("[data-synth-trim-apply]").addEventListener("click", () => {
     const { raw, s, e, zone } = editing;
     closeTrim();
@@ -703,6 +807,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const magic = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(4, buf.byteLength)));
     if (magic === "ADD1" || magic === "ADD2") {
       const r = await call("decode", { buffer: buf }, [buf]);
+      if (!custom.zones.length && r.name && r.name !== "Instrument") nameIn.value = r.name;
       addZones(r.zones.map((z, i) => ({ ...z, name: z.name || `${f.name} ${i + 1}` })));
     } else await addAudio(buf, f.name);
   }

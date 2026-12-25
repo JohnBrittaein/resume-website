@@ -160,6 +160,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
         <span class="synth__trim-btns">
           <button class="synth__small" type="button" data-synth-trim-auto>Auto</button>
           <button class="synth__small" type="button" data-synth-trim-play>Play</button>
+          <button class="synth__small" type="button" data-synth-trim-split hidden>Split</button>
           <button class="synth__small" type="button" data-synth-trim-apply>Apply</button>
           <button class="synth__small" type="button" data-synth-trim-cancel>Cancel</button>
         </span>
