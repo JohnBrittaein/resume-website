@@ -1138,11 +1138,10 @@
 .synth__add .synth__icon { width: 0.95rem; height: 0.95rem; }
 .synth__icon { width: 0.85rem; height: 0.85rem; display: block; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .synth__iconbtn { display: inline-grid; place-items: center; padding: 0.28rem 0.4rem; }
-/* Rec: red, labelled, same height as the other buttons */
-.synth .synth__recbtn { display: inline-flex; align-items: center; gap: 0.4rem; border-color: rgba(255, 77, 77, 0.55); background: linear-gradient(180deg, #3a1414, #241010); color: #ffb3b3; font-weight: var(--fw-strong); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 8px rgba(255, 60, 60, 0.15); }
-.synth .synth__recbtn:not(.is-rec)::before { content: ""; width: 0.62rem; height: 0.62rem; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8080, #e02424 60%, #9e1212); box-shadow: 0 0 6px rgba(255, 60, 60, 0.7); }
+/* Rec: an ordinary button with a red dot and a label; it only turns red while recording */
+.synth .synth__recbtn { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--fg); }
+.synth .synth__recbtn:not(.is-rec)::before { content: ""; width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #e03131; }
 .synth .synth__recbtn:not(.is-rec)::after { content: "Rec"; }
-.synth .synth__recbtn:hover:not(:disabled) { border-color: #ff4d4d; color: #fff; background: linear-gradient(180deg, #4a1818, #2c1212); }
 .synth .synth__recbtn.is-rec, .synth .synth__recbtn.is-rec:hover:not(:disabled) { background: #c81e1e; border-color: #ff4d4d; color: #fff; box-shadow: 0 0 12px rgba(255, 50, 50, 0.55); }
 .synth .synth__recbtn.is-rec::before { background: #fff; }
 .synth__add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
