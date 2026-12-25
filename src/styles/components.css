@@ -1237,6 +1237,7 @@
 .synth .synth__view .synth__small:hover { color: var(--fg); }
 .synth .synth__view .synth__small[aria-pressed="true"] { background: none; color: var(--sel-fg); box-shadow: inset 0 -1px 0 var(--sel-line); }
 .synth.is-busy .synth__panel canvas { opacity: 0.5; }
+.synth__bars.is-drawing { cursor: crosshair; touch-action: none; }
 
 /* knobs in labelled groups */
 .synth__controls { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.75rem 0; }

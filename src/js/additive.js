@@ -28,7 +28,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const say = (t) => { status.textContent = t; };
 
   // ---------- settings (remembered in this browser) ----------
-  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", keys: true, screens: true, labels: true, qwerty: true, zones: false, meter: true };
+  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", wheel: "vibrato", keys: true, screens: true, labels: true, qwerty: true, zones: false, meter: true };
   try { Object.assign(settings, JSON.parse(localStorage.getItem("resynth-settings") || "{}")); } catch {}
   const saveSettings = () => { try { localStorage.setItem("resynth-settings", JSON.stringify(settings)); } catch {} };
   const setPanel = $("[data-synth-settings-panel]"), setBtn = $("[data-synth-settings]");
@@ -59,6 +59,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   sel("midiCh").replaceChildren(opt("0", "All"), ...Array.from({ length: 16 }, (_, i) => opt(String(i + 1), String(i + 1))));
   sel("midiCh").value = String(settings.midiCh);
+  sel("wheel").value = settings.wheel || "vibrato";
   ["keys", "screens", "labels", "qwerty", "zones", "meter"].forEach((k) => { sel(k).checked = settings[k]; });
   setBtn.addEventListener("click", async () => {
     const open = setPanel.hidden;
@@ -79,6 +80,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     saveSettings();
     if (k === "out") await applyOutput();
     if (k === "midiIn") hookMidi();
+    if (k === "wheel") { params.vibrato = 0; post({ type: "param", name: "vibrato", value: 0 }); }
     if (["keys", "screens", "labels", "meter"].includes(k)) applyDisplay();
     if (k === "zones") { root.classList.toggle("zone-colors", settings.zones); labelKeys(); renderZones(); }
   });
@@ -108,7 +110,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- audio ----------
   let ctx = null, node = null, ready = null, scopes = null;
-  const params = { volume: 0.8, attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0 };
+  const params = { volume: 0.8, attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0, oddeven: 0, damp: 0, ens: 0, shift: 0, vowel: 1, cutoff: 0, res: 0, scan: -1 };
   let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
@@ -305,6 +307,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         if (it.knobs) $$("[data-synth-param]").forEach((i) => { const v = it.knobs[i.dataset.synthParam]; if (v !== undefined) { i.value = v; i.dispatchEvent(new Event("input")); } });
         if (it.loopMode && it.loopMode !== loopMode) { const lb = $("[data-synth-loop]"); while (loopMode !== it.loopMode) lb.click(); }
         if (!!it.oneshot !== params.oneshot) $("[data-synth-oneshot]").click();
+        setDraw(it.draw || null);
         renderZones();
         $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
         mapZone = 0;
@@ -343,7 +346,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const wasScratch = custom === scratch;
     const knobs = {};
     $$("[data-synth-param]").forEach((i) => { if (i.dataset.synthParam !== "morph") knobs[i.dataset.synthParam] = +i.value; });
-    const it = { name, zones: custom.zones.slice(), knobs, loopMode, oneshot: params.oneshot }, at = saved.findIndex((x) => x.name === name);
+    const it = { name, zones: custom.zones.slice(), knobs, loopMode, oneshot: params.oneshot, draw: drawGain ? Array.from(drawGain) : null }, at = saved.findIndex((x) => x.name === name);
     if (at >= 0) saved[at] = it; else saved.push(it);
     persistSaved();
     // the saved instrument is now edited as its own draft; Custom starts over empty
@@ -1003,6 +1006,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const out = midi.outputs.get(settings.midiOut);
     if (out) try { out.send(bytes); } catch {}
   }
+  // mod wheel: vibrato, or it moves the Scan or Cutoff knob (wheel up closes the filter)
+  function wheel(x) {
+    const to = (name, v) => { const i = $(`[data-synth-param='${name}']`); i.value = String(Math.round(v)); i.dispatchEvent(new Event("input")); };
+    if (settings.wheel === "scan") to("scan", x * 100);
+    else if (settings.wheel === "filter") to("cutoff", 100 - x * 100);
+    else { params.vibrato = x; post({ type: "param", name: "vibrato", value: x }); }
+  }
   function onMidi(e) {
     const [st, d1, d2] = e.data, cmd = st & 0xf0;
     if (settings.midiCh && (st & 0x0f) !== settings.midiCh - 1 && cmd >= 0x80 && cmd < 0xf0) return;
@@ -1013,7 +1023,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff("m" + d1);
     else if (cmd === 0xb0 && d1 === 64) setPedal(d2 >= 64);
     else if (cmd === 0xe0) { params.bend = (((d2 << 7) | d1) - 8192) / 8192 * 2; post({ type: "param", name: "bend", value: params.bend }); }
-    else if (cmd === 0xb0 && d1 === 1) { params.vibrato = d2 / 127; post({ type: "param", name: "vibrato", value: params.vibrato }); } // mod wheel: vibrato
+    else if (cmd === 0xb0 && d1 === 1) wheel(d2 / 127); // mod wheel
     else if (cmd === 0xb0 && (d1 === 120 || d1 === 123)) { post({ type: "panic" }); held.clear(); sustained.clear(); keyEls.forEach((k) => k.classList.remove("is-down")); }
   }
 
@@ -1033,6 +1043,14 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     room: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
     glide: { value: (v) => (v > 0 ? 0.01 * Math.pow(100, (v - 1) / 99) : 0), show: (x) => (x === 0 ? "Off" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
     morph: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    vowel: { value: (v) => Math.pow(2, (v / 100) * 12 / 12), show: (x, v) => (v ? `${v > 0 ? "+" : ""}${((v / 100) * 12).toFixed(1)} st` : "Off") },
+    oddeven: { value: (v) => v / 100, show: (x, v) => (v ? (v < 0 ? `Odd ${-v}%` : `Even ${v}%`) : "Both") },
+    damp: { value: (v) => v / 100, show: (x, v) => (v ? (v > 0 ? `Highs ${v}` : `Lows ${-v}`) : "Off") },
+    ens: { value: (v) => v / 100, show: (x, v) => (v ? `${Math.round(v * 0.12)} ct` : "Off") },
+    shift: { value: (v) => Math.sign(v) * (v / 100) ** 2 * 600, show: (x) => (x ? `${x > 0 ? "+" : ""}${Math.round(x)} Hz` : "Off") },
+    cutoff: { value: (v) => (v >= 100 ? 0 : 60 * Math.pow(2, (v / 100) * 8.3)), show: (x) => (x ? (x < 1000 ? `${Math.round(x)} Hz` : `${(x / 1000).toFixed(1)} k`) : "Open") },
+    res: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    scan: { value: (v) => (v > 0 ? (v - 1) / 99 : -1), show: (x, v) => (v ? `${v}%` : "Off") },
   };
   $$("[data-synth-param]").forEach((input) => {
     const name = input.dataset.synthParam, c = CONTROLS[name], out = input.parentElement.querySelector("output");
@@ -1438,6 +1456,35 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     m.fillStyle = "rgba(255,255,255,0.08)";
     m.fillRect(0, MH / 2, MW, 1);
   }
+  // ---------- draw ----------
+  var drawGain = null, drawing = false;
+  var drawBtn = $("[data-synth-draw]"), flatBtn = $("[data-synth-flat]");
+  function sendDraw() { post({ type: "param", name: "draw", value: drawGain ? Array.from(drawGain) : null }); if (flatBtn) flatBtn.hidden = !drawGain; }
+  function setDraw(arr) { drawGain = arr ? Float32Array.from(arr) : null; sendDraw(); }
+  drawBtn.addEventListener("click", () => {
+    drawing = !drawing;
+    drawBtn.setAttribute("aria-pressed", String(drawing));
+    barsCanvas.classList.toggle("is-drawing", drawing);
+  });
+  flatBtn.addEventListener("click", () => setDraw(null));
+  {
+    let last = null;
+    const barsP = () => (inst && inst.zones.concat(inst.zonesB || []).some((z) => z.partials > 64) ? 128 : 64);
+    const paint = (e) => {
+      const r = barsCanvas.getBoundingClientRect(), P = barsP();
+      const k = Math.max(0, Math.min(P - 1, Math.floor(((e.clientX - r.left) / r.width) * P)));
+      const g = Math.max(0, Math.min(2, 2 * (1 - (e.clientY - r.top) / r.height)));
+      if (!drawGain) drawGain = new Float32Array(128).fill(1);
+      // fill the partials between this point and the last so fast strokes leave no gaps
+      if (last) { const [k0, g0] = last, n = Math.abs(k - k0); for (let i = 0; i <= n; i++) { const t = n ? i / n : 1; drawGain[Math.round(k0 + (k - k0) * t)] = g0 + (g - g0) * t; } }
+      else drawGain[k] = g;
+      last = [k, g];
+      sendDraw();
+    };
+    barsCanvas.addEventListener("pointerdown", (e) => { if (!drawing) return; barsCanvas.setPointerCapture(e.pointerId); last = null; paint(e); wake(); });
+    barsCanvas.addEventListener("pointermove", (e) => { if (drawing && barsCanvas.hasPointerCapture(e.pointerId)) paint(e); });
+    barsCanvas.addEventListener("pointerup", () => { last = null; });
+  }
   function frame() {
     requestAnimationFrame(frame);
     drawMeter();
@@ -1457,6 +1504,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       if (!on) b.fillRect(k * (bw + gap) + gap / 2, H - 2, bw, 2);
     }
     b.globalAlpha = 1;
+    if (drawGain || drawing) {
+      // the drawn levels: 1 (unchanged) is the middle line
+      b.strokeStyle = "rgba(233,223,196,0.25)"; b.setLineDash([4, 4]); b.beginPath(); b.moveTo(0, H / 2); b.lineTo(W, H / 2); b.stroke(); b.setLineDash([]);
+      if (drawGain) {
+        b.strokeStyle = "#efe6cd"; b.lineWidth = Math.max(1, W / 600); b.beginPath();
+        for (let k = 0; k < P; k++) { const x = k * (bw + gap) + gap / 2 + bw / 2, y = H * (1 - drawGain[k] / 2); k ? b.lineTo(x, y) : b.moveTo(x, y); }
+        b.stroke(); b.lineWidth = 1;
+      }
+    }
     fit(mapCanvas);
     const m = mapCanvas.getContext("2d"), MW = mapCanvas.width, MH = mapCanvas.height;
     m.clearRect(0, 0, MW, MH);

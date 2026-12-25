@@ -140,6 +140,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <label><span>Input</span><select data-set="midiIn"></select></label>
       <label><span>Channel</span><select data-set="midiCh"></select></label>
       <label><span>Output</span><select data-set="midiOut"></select></label>
+      <label><span>Mod wheel</span><select data-set="wheel"><option value="vibrato">Vibrato</option><option value="scan">Scan</option><option value="filter">Filter</option></select></label>
     </fieldset>
     <fieldset class="synth__set">
       <legend class="synth__glabel">Display</legend>
@@ -187,6 +188,10 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   </div>
   <div class="synth__display">
     <div class="synth__panel">
+      <div class="synth__view" role="group" aria-label="Partial levels">
+        <button class="synth__small" type="button" data-synth-draw aria-pressed="false" title="Draw partial levels with the mouse">Draw</button>
+        <button class="synth__small" type="button" data-synth-flat hidden title="Reset the drawn levels">Flat</button>
+      </div>
       <canvas class="synth__bars" data-synth-bars aria-hidden="true"></canvas>
     </div>
     <div class="synth__panel">
@@ -200,9 +205,11 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   </div>
   </div>
   <div class="synth__controls">
-    ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100)])}
+    ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100), knob("vowel", "Vowel", -100, 100, 0)])}
+    ${group("Shape", [knob("oddeven", "Odd/Even", -100, 100, 0), knob("damp", "Damping", -100, 100, 0), knob("ens", "Spread", 0, 100, 0), knob("shift", "Shift", -100, 100, 0)])}
+    ${group("Filter", [knob("cutoff", "Cutoff", 0, 100, 100), knob("res", "Res", 0, 100, 0)])}
     ${group("Env", [knob("attack", "Attack", 0, 100, 0), knob("release", "Release", 0, 100, 35)])}
-    ${group("Motion", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-oneshot aria-pressed="false" title="Each note plays its whole sample, even after the key is let go">One-shot</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
+    ${group("Motion", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), knob("scan", "Scan", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-oneshot aria-pressed="false" title="Each note plays its whole sample, even after the key is let go">One-shot</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
     ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0), knob("volume", "Vol", 0, 100, 80)])}
     <div class="synth__group synth__group--oct"><span class="synth__glabel">Oct</span><div class="synth__oct"><button class="synth__small" type="button" data-synth-oct="1" aria-label="Octave up">+</button><output class="synth__num" data-synth-oct-out>C4</output><button class="synth__small" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button></div></div>
   </div>

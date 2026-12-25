@@ -209,6 +209,9 @@ class Voice {
     const P = Math.max(...zones.map((z) => z.partials)), v = velocity / 127;
     this.P = P;
     this.tilt = new Float32Array(P);
+    // Spread: each partial drifts in pitch on its own slow cycle
+    this.ensPh = new Float32Array(P); this.ensRate = new Float32Array(P);
+    for (let k = 0; k < P; k++) { this.ensPh[k] = Math.random() * 2 * Math.PI; this.ensRate[k] = (2 * Math.PI * (0.15 + Math.random() * 0.45)) / sampleRate; }
     // With velocity layers the recordings carry the dynamics, so velocity only shades the level.
     const layered = zones.some((z) => (z.layers || 1) > 1);
     for (let k = 1; k <= P; k++) this.tilt[k - 1] = jit * (layered ? Math.pow(v, 0.5) : Math.pow(v, 1.5) * Math.pow(k, -(1 - v) * 0.7));
@@ -335,7 +338,10 @@ class Voice {
       let start = r.last || r.ampsAt(r.pos, new Float32Array(z.partials), z.amps, z.partials), endF;
       const row = Math.min(Math.floor(r.pos), z.rows - 1);
       const nStart = z.noise ? r.lastNoise || r.ampsAt(r.pos, new Float32Array(z.noiseBands), z.noise, z.noiseBands) : null;
-      r.advance(step, this.held, !this.straight);
+      if (params.scan >= 0 && !this.audition) {
+        const target = params.scan * (z.rows - 1);
+        r.pos += (target - r.pos) * Math.min(1, n / (0.06 * sampleRate));
+      } else r.advance(step, this.held, !this.straight);
       const end = r.ampsAt(r.pos, s.tmp.subarray(0, z.partials), z.amps, z.partials);
       const nEnd = z.noise ? r.ampsAt(r.pos, s.ntmp.subarray(0, z.noiseBands), z.noise, z.noiseBands) : null;
       if (!r.done) allDone = false;
@@ -358,7 +364,7 @@ class Voice {
         }
         // formant preservation: read each partial's loudness from the sample's spectral envelope
         // (log amplitude vs frequency, from this row's partials) at its new frequency
-        const tr = this.ef / z.f0, F = r.rich ? params.formant : 0;
+        const vs = params.vowel || 1, tr = this.ef / z.f0 / vs, F = r.rich ? (vs !== 1 ? Math.max(params.formant, 1) : params.formant) : 0;
         if (F > 0 && Math.abs(tr - 1) > 0.003) {
           r.formant(start, row, tr, F, s.fa);
           r.formant(end, row, tr, F, s.fb);
@@ -460,21 +466,51 @@ class Voice {
       });
     }
 
+    // shaping: Odd/Even and Draw change the balance (level kept, like brightness); Damping and the
+    // filter take level away
+    const shp = s.shape || (s.shape = new Float32Array(128)), lev = s.lev || (s.lev = new Float32Array(128));
+    const oe = params.oddeven, dr = params.draw, dm = params.damp, age = this.age / sampleRate;
+    const fc = params.cutoff, rs = params.res, logP = Math.log2(Math.max(2, P));
+    for (let k = 0; k < P; k++) {
+      const h = Math.max(1, rat[k]), hn = Math.round(h);
+      let g = 1;
+      if (oe < 0 && hn % 2 === 0) g *= 1 + oe;
+      else if (oe > 0 && hn % 2 === 1) g *= 1 - oe;
+      if (dr) g *= dr[Math.min(dr.length - 1, k)];
+      shp[k] = g;
+      let l = 1;
+      if (dm) {
+        const hk = Math.log2(h) / logP;
+        l *= dm > 0 ? Math.exp(-age * dm * dm * 6 * hk) : Math.exp(-age * dm * dm * 3 * (1 - hk));
+      }
+      if (fc > 0) {
+        const fr = (rat[k] * s.stretch[k] * this.ef + params.shift) / fc;
+        if (fr > 0) {
+          const oct = Math.log2(fr);
+          l *= (1 / Math.sqrt(1 + fr * fr * fr * fr)) * (1 + 3 * rs * Math.exp(-(oct * oct) / 0.03));
+        }
+      }
+      lev[k] = l;
+    }
     // brightness: tilt the partials, keeping the overall level
     let e0 = 0, e1 = 0;
     const lim = Math.min(P, params.limit);
     for (let k = 0; k < lim; k++) {
-      const t = this.tilt[k] * s.bright[k];
+      const t = this.tilt[k] * s.bright[k] * shp[k];
       e0 += (a1[k] * this.tilt[k]) ** 2;
       e1 += (a1[k] * t) ** 2;
     }
     const level = e1 > 0 ? Math.sqrt(e0 / e1) : 1;
+    const ens = params.ens * 12;
 
     const nyq = 0.45 * sampleRate;
     for (let k = 0; k < P; k++) {
-      const f = rat[k] * s.stretch[k] * this.ef;
+      let f = rat[k] * s.stretch[k] * this.ef;
+      if (ens > 0) { this.ensPh[k] = (this.ensPh[k] + this.ensRate[k] * n) % (2 * Math.PI); f *= Math.pow(2, (ens * Math.sin(this.ensPh[k])) / 1200); }
+      f += params.shift;
+      if (f < 1) f = 0;
       const w = (2 * Math.PI * f) / sampleRate;
-      const t = this.tilt[k] * s.bright[k] * level;
+      const t = f > 0 ? this.tilt[k] * s.bright[k] * shp[k] * lev[k] * level : 0;
       const x0 = a0[k] * t, x1 = a1[k] * t;
       this.end[k] = k < lim ? x1 * envEnd : 0;
       if (k < lim && f < nyq && Math.max(x0, x1) > 1e-5) {
@@ -554,7 +590,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.b = null;
     this.morph = 0;
     this.voices = [];
-    this.params = { attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0 };
+    this.params = { attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0, oddeven: 0, damp: 0, ens: 0, shift: 0, vowel: 1, cutoff: 0, res: 0, scan: -1, draw: null };
     this.room = new Room();
     this.mixR = new Float32Array(128);
     this.brightAmt = 0;
@@ -676,7 +712,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
         break;
       case "on": this.start(m); break;
       case "audition": this.start({ ...m, note: -1 - Math.random() }); break;
-      case "off": for (const v of this.voices) if (v.note === m.note && v.held && !v.oneshot) v.held = false; break;
+      case "off": for (const v of this.voices) if (v.note === m.note && v.held && (!v.oneshot || this.params.scan >= 0)) v.held = false; break;
       case "panic": this.voices = []; break;
       case "morph":
         this.morph = m.value;
