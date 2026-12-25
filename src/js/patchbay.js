@@ -71,9 +71,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   let z = 10;
   // default arrangement: rows of windows; a column entry stacks windows in one slot
   const ROWS = [
-    [["Sequencer", 520], ["AV Color", 440], [["Delay", "Filter"], "rest"]],
+    [["Sequencer", 490], ["AV Color", 410], [["Delay", "Filter"], 210], [["Recorder", "Output"], "rest"]],
     [["Resynth", "full"]],
-    [["Wind Generator", 380], ["Roomverb", "rest"], [["Recorder", "Output"], 200]],
+    [["Wind Generator", 600], ["Roomverb", "rest"]],
   ];
   function defaultLayout() {
     const W = space.clientWidth, pos = {};

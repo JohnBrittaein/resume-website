@@ -99,26 +99,27 @@ const wknob = (name, label, value, red = false) => html`<label class="wind__knob
     </label>`;
 const meterSegs = () => html`${Array.from({ length: 18 }, () => html`<i></i>`)}`;
 const windSection = () => html`<section class="wind" data-wind="${url("/wind/")}" aria-labelledby="wind-title">
-  <h2 class="wind__title" id="wind-title">&lt;Wind Generator&gt;</h2>
-  <p class="wind__stamp">Classified</p>
-  <div class="wind__row">${wknob("air", "Air", 50)}${wknob("open", "Openness", 50)}${wknob("pitch", "Pitch", 50, true)}${wknob("body", "Body", 50)}</div>
-  <div class="wind__turb">
-    <span class="wind__turb-title">Turbulence</span>
-    <div class="wind__turb-row">${wknob("speed", "Speed", 35)}<span class="wind__led" data-wind-led></span>${wknob("intensity", "Intensity", 45)}</div>
+  <div class="wind__grid">
+    <div class="wind__head"><h2 class="wind__title" id="wind-title">&lt;Wind Generator&gt;</h2><p class="wind__stamp">Classified</p></div>
+    <div class="wind__row wind__row--main">${wknob("air", "Air", 50)}${wknob("open", "Openness", 50)}${wknob("pitch", "Pitch", 50, true)}${wknob("body", "Body", 50)}</div>
+    <div class="wind__turb">
+      <span class="wind__turb-title">Turbulence</span>
+      <div class="wind__turb-row">${wknob("speed", "Speed", 35)}<span class="wind__led" data-wind-led></span>${wknob("intensity", "Intensity", 45)}</div>
+    </div>
+    <div class="wind__screen">
+      <div class="wind__meter" data-wind-meter>${meterSegs()}</div>
+      <canvas class="wind__fan" data-wind-fan aria-label="Fan, spinning with the wind"></canvas>
+      <div class="wind__meter" data-wind-meter>${meterSegs()}</div>
+    </div>
+    <div class="wind__row wind__row--io">${wknob("input", "Input", 80)}${wknob("width", "S Width", 70)}${wknob("output", "Output", 70)}</div>
+    <div class="wind__foot">
+      <span class="wind__on-wrap"><span class="wind__label">On</span><button class="wind__on" type="button" data-wind-on aria-pressed="false" aria-label="On"></button></span>
+      <span class="wind__gov">Property of US Government</span>
+      <select class="wind__snap" data-wind-snapshot aria-label="Snapshot"><option value="">Snapshot</option>${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<option>${s}</option>`)}</select>
+      <button class="wind__color" type="button" data-wind-color title="Noise colour">Pink</button>
+    </div>
   </div>
-  <div class="wind__screen">
-    <div class="wind__meter" data-wind-meter>${meterSegs()}</div>
-    <canvas class="wind__fan" data-wind-fan aria-label="Fan, spinning with the wind"></canvas>
-    <div class="wind__meter" data-wind-meter>${meterSegs()}</div>
-  </div>
-  <div class="wind__row wind__row--io">${wknob("input", "Input", 80)}${wknob("width", "S Width", 70)}${wknob("output", "Output", 70)}</div>
-  <div class="wind__foot">
-    <span class="wind__on-wrap"><span class="wind__label">On</span><button class="wind__on" type="button" data-wind-on aria-pressed="false" aria-label="On"></button></span>
-    <span class="wind__gov">Property of US Government</span>
-    <button class="wind__color" type="button" data-wind-color title="Noise colour">Pink</button>
-  </div>
-</section>
-<div class="wind__snaps" role="group" aria-label="Wind Generator snapshots">${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<button type="button" data-wind-snap="${s}" aria-pressed="false">${s}</button>`)}</div>`;
+</section>`;
 
 // Roomverb (src/js/roomverb.js): draw a room, hear it.
 const rvknob = (name, label, value, out) => html`<label class="rv__knob" data-rv-knob="${name}" data-ac-knob>

@@ -134,10 +134,10 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
     "Storms Coming": { air: 62, open: 50, pitch: 35, body: 32, speed: 45, intensity: 65, width: 70, input: 85 },
     Hurricane: { air: 100, open: 45, pitch: 55, body: 72, speed: 90, intensity: 95, width: 90, input: 90 },
   };
-  [...document.querySelectorAll("[data-wind-snap]")].forEach((b) => b.addEventListener("click", async () => {
-    const s = SNAP[b.dataset.windSnap];
+  const snapSel = $("[data-wind-snapshot]");
+  snapSel.addEventListener("change", () => {
+    const s = SNAP[snapSel.value]; if (!s) return;
     for (const [k, v] of Object.entries(s)) if (knobs[k]) knobs[k].set(v);
-    [...document.querySelectorAll("[data-wind-snap]")].forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     if (!nodes || !on) onBtn.click();
-  }));
+  });
 });
