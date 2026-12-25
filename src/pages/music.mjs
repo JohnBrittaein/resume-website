@@ -87,7 +87,7 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
 }
 
 // Playable additive synth (src/js/additive.js, public/synth/).
-const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["armonica", "Armonica"], ["otamatone", "Otamatone"], ["otamatone-squeeze", "Squeeze"], ["throat-singing", "Throat"]];
+const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["armonica", "Armonica"], ["otamatone", "Otamatone"], ["throat-singing", "Throat"]];
 // A rotary knob over a range input (the input stays for keyboard and screen readers).
 const knob = (name, label, min, max, value) => html`<label class="knob" data-knob>
       <input class="knob__input" type="range" min="${min}" max="${max}" value="${value}" data-default="${value}" data-synth-param="${name}" aria-label="${label}">
@@ -151,6 +151,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="synth__small" type="button" data-synth-delete hidden>Delete</button>
       <button class="synth__small" type="button" data-synth-export>Export</button>
       <button class="synth__small" type="button" data-synth-undo disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
+      <button class="synth__small" type="button" data-synth-new hidden title="Start a new instrument">New</button>
     </div>
     <ul class="synth__zones" data-synth-zones></ul>
     <div class="synth__trim" data-synth-trim hidden>

@@ -8,20 +8,12 @@
   "name": "Cello"
  },
  {
-  "id": "flute",
-  "name": "Flute"
- },
- {
   "id": "armonica",
   "name": "Armonica"
  },
  {
   "id": "otamatone",
   "name": "Otamatone"
- },
- {
-  "id": "otamatone-squeeze",
-  "name": "Otamatone squeeze"
  },
  {
   "id": "throat-singing",

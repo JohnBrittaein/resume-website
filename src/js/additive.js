@@ -236,13 +236,27 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- instruments ----------
   const cache = {};
-  const custom = { label: "Custom", zones: [] };
+  // Custom is the scratch instrument; each saved instrument is edited in its own copy (a draft),
+  // so opening one never touches another. custom = whichever is being edited.
+  const scratch = { label: "Custom", zones: [], name: "" };
+  let custom = scratch;
+  const drafts = new Map();
   let saved = [], savedName = ""; // named instruments kept in this browser
+  const newBtn = $("[data-synth-new]");
+  function editTarget(target) {
+    if (target === custom) return;
+    custom = target;
+    undoStack.length = 0;
+    undoBtn.disabled = true;
+    savedName = target === scratch ? "" : target.name;
+    nameIn.value = target.name || "";
+    if (editing) closeTrim();
+  }
   let mode = "cello";
   const zoneText = (z) => `${((z.rows * z.rowMs) / 1000).toFixed(1)} s${z.loop ? " \u00b7 loop" : ""}`;
 
   async function getPreset(id) {
-    if (id === "yours") return custom;
+    if (id === "yours") return scratch;
     if (id.startsWith("saved:")) { const it = saved.find((x) => x.name === id.slice(6)); return it ? { label: it.name, zones: it.zones } : { zones: [] }; }
     const label = PRESETS.find(([p]) => p === id)[1];
     if (!cache[id]) {
@@ -272,18 +286,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     morphPanel.hidden = id !== "morph";
     try {
       if (id === "morph") return await buildMorph();
+      if (id === "yours") { editTarget(scratch); renderZones(); }
       if (id.startsWith("saved:")) {
         // open a saved instrument for playing and editing
         const it = saved.find((x) => x.name === id.slice(6));
         if (!it) return;
-        custom.zones = it.zones.slice();
-        savedName = it.name;
-        undoStack.length = 0; undoBtn.disabled = true;
+        if (!drafts.has(it.name)) drafts.set(it.name, { label: it.name, name: it.name, zones: it.zones.slice() });
+        editTarget(drafts.get(it.name));
         // its knob settings, loop mode and freeze
         if (it.knobs) $$("[data-synth-param]").forEach((i) => { const v = it.knobs[i.dataset.synthParam]; if (v !== undefined) { i.value = v; i.dispatchEvent(new Event("input")); } });
         if (it.loopMode && it.loopMode !== loopMode) { const lb = $("[data-synth-loop]"); while (loopMode !== it.loopMode) lb.click(); }
         if (it.freeze !== undefined && it.freeze !== params.freeze) $("[data-synth-freeze]").click();
-        nameIn.value = it.name;
         renderZones();
         $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
         mapZone = 0;
@@ -319,34 +332,42 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   $("[data-synth-save]").addEventListener("click", () => {
     if (!custom.zones.length) return;
     const name = nameIn.value.trim() || `Instrument ${saved.length + 1}`;
-    nameIn.value = name;
+    const wasScratch = custom === scratch;
     const knobs = {};
     $$("[data-synth-param]").forEach((i) => { if (i.dataset.synthParam !== "morph") knobs[i.dataset.synthParam] = +i.value; });
     const it = { name, zones: custom.zones.slice(), knobs, loopMode, freeze: params.freeze }, at = saved.findIndex((x) => x.name === name);
     if (at >= 0) saved[at] = it; else saved.push(it);
-    savedName = name;
     persistSaved();
+    // the saved instrument is now edited as its own draft; Custom starts over empty
+    drafts.set(name, { label: name, name, zones: custom.zones.slice() });
+    if (wasScratch) { scratch.zones = []; scratch.name = ""; save(); }
+    editTarget(drafts.get(name));
     mode = "saved:" + name;
+    renderZones();
     renderSaved();
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
     say(`Saved ${name}`);
   });
   delBtn.addEventListener("click", () => {
     saved = saved.filter((x) => x.name !== savedName);
-    savedName = "";
-    nameIn.value = "";
+    drafts.delete(savedName);
     persistSaved();
     renderSaved();
     say("Deleted");
+    editTarget(scratch);
+    renderZones();
+    select(scratch.zones.length ? "yours" : "cello");
   });
+  newBtn.addEventListener("click", () => { editTarget(scratch); renderZones(); select(scratch.zones.length ? "yours" : "cello"); });
+  nameIn.addEventListener("input", () => { if (custom === scratch) scratch.name = nameIn.value; });
   function fillMorphOptions() {
-    const opts = [...PRESETS, ...saved.map((x) => ["saved:" + x.name, x.name]), ...(custom.zones.length ? [["yours", "Custom"]] : [])];
+    const opts = [...PRESETS, ...saved.map((x) => ["saved:" + x.name, x.name]), ...(scratch.zones.length ? [["yours", "Custom"]] : [])];
     for (const sel of [morphA, morphB]) {
       const keep = sel.value;
       sel.replaceChildren(...opts.map(([v, t]) => new Option(t, v)));
       if (opts.some(([v]) => v === keep)) sel.value = keep;
     }
-    if (!morphA.value || morphA.value === morphB.value) { morphA.value = "cello"; morphB.value = "flute"; }
+    if (!morphA.value || morphA.value === morphB.value) { morphA.value = "cello"; morphB.value = "otamatone"; }
   }
   async function buildMorph() {
     fillMorphOptions();
@@ -397,8 +418,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   setFold((() => { try { return localStorage.getItem("resynth-samples-open") !== "0"; } catch { return true; } })());
   function renderZones() {
     buildEl.hidden = !custom.zones.length;
+    newBtn.hidden = custom === scratch;
     $("[data-synth-count]").textContent = custom.zones.length === 1 ? "1 sample" : `${custom.zones.length} samples`;
-    yoursBtn.hidden = !custom.zones.length;
+    yoursBtn.hidden = !scratch.zones.length;
     zonesEl.replaceChildren(...custom.zones.map((z, i) => {
       const li = document.createElement("li");
       li.className = "synth__zone";
@@ -442,7 +464,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
           snapshot();
           custom.zones.splice(i, 1);
           changed();
-          if (mode === "yours") custom.zones.length ? use(custom) : select("cello");
+          if (mode === "yours" || mode.startsWith("saved:")) custom.zones.length ? use(custom) : select("cello");
         }),
       );
       const head = document.createElement("span");
@@ -488,12 +510,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     save();
   }
   function addZones(zones) {
+    if (!(mode === "yours" || mode.startsWith("saved:"))) editTarget(scratch);
     snapshot();
     custom.zones.push(...zones);
     custom.zones.sort((a, b) => a.f0 - b.f0);
     changed();
-    mode = "yours";
-    $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === "yours")));
+    mode = custom === scratch ? "yours" : "saved:" + custom.name;
+    $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
     morphPanel.hidden = true;
     mapZone = custom.zones.indexOf(zones[zones.length - 1]);
     use(custom);
@@ -514,7 +537,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     saveTimer = setTimeout(async () => {
       const db = await dbp;
       if (!db) return;
-      try { db.transaction("kv", "readwrite").objectStore("kv").put(custom.zones, "custom"); } catch {}
+      try { db.transaction("kv", "readwrite").objectStore("kv").put(scratch.zones, "custom"); } catch {}
     }, 300);
   }
   async function restore() {
@@ -522,7 +545,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (!db) return;
     const req = db.transaction("kv").objectStore("kv").get("custom");
     req.onsuccess = () => {
-      if (Array.isArray(req.result) && req.result.length) { custom.zones = req.result; renderZones(); }
+      if (Array.isArray(req.result) && req.result.length) { scratch.zones = req.result; renderZones(); }
     };
     const rs = db.transaction("kv").objectStore("kv").get("saved");
     rs.onsuccess = () => { if (Array.isArray(rs.result)) { saved = rs.result; renderSaved(); } };
@@ -669,7 +692,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         custom.zones.splice(custom.zones.indexOf(replace), 1, zone);
         custom.zones.sort((a, b) => a.f0 - b.f0);
         changed();
-        if (mode === "yours") use(custom);
+        if (mode === "yours" || mode.startsWith("saved:")) use(custom);
       } else addZones([zone]);
       say("");
     } catch (err) {
