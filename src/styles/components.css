@@ -1312,3 +1312,9 @@
 .synth__group--oct .synth__oct { flex-direction: column; gap: 0.15rem; height: auto; }
 .synth__group--oct .synth__small { width: 1.9rem; padding: 0.1rem 0; line-height: 1.2; text-align: center; }
 .synth__group--oct .synth__num { font-size: 0.8rem; }
+.synth__fold { min-width: 6.5rem; text-align: left; }
+.synth__build.is-folded .synth__zones, .synth__build.is-folded .synth__trim { display: none; }
+.synth__build.is-folded .synth__build-head { margin-bottom: 0; }
+.synth select.synth__zone-note { width: auto; padding: 0.1rem 0.2rem; border: 1px solid transparent; background: transparent; color: var(--signal); font-family: var(--font-mono); font-size: 0.9rem; cursor: pointer; }
+.synth select.synth__zone-note:hover, .synth select.synth__zone-note:focus { border-color: var(--line); background: #08080a; }
+.synth__zone { grid-template-columns: 3.2rem minmax(0, 1fr) auto auto; }

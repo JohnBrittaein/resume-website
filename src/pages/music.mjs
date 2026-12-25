@@ -120,6 +120,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   </div>
   <div class="synth__build" data-synth-build hidden>
     <div class="synth__build-head">
+      <button class="synth__small synth__fold" type="button" data-synth-fold aria-expanded="true" aria-label="Show or hide the samples"><span aria-hidden="true">\u25be</span> <span data-synth-count></span></button>
       <input class="synth__namein" type="text" maxlength="40" placeholder="Name" data-synth-name aria-label="Instrument name">
       <button class="synth__small" type="button" data-synth-save>Save</button>
       <button class="synth__small" type="button" data-synth-delete hidden>Delete</button>

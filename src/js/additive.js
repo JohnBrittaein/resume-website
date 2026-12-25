@@ -290,15 +290,30 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     b.addEventListener("click", fn);
     return b;
   };
+  // the sample list folds away; the choice is remembered
+  const foldBtn = $("[data-synth-fold]");
+  const setFold = (open) => {
+    buildEl.classList.toggle("is-folded", !open);
+    foldBtn.setAttribute("aria-expanded", String(open));
+    foldBtn.firstElementChild.textContent = open ? "\u25be" : "\u25b8";
+    try { localStorage.setItem("resynth-samples-open", open ? "1" : "0"); } catch {}
+  };
+  foldBtn.addEventListener("click", () => setFold(foldBtn.getAttribute("aria-expanded") !== "true"));
+  setFold((() => { try { return localStorage.getItem("resynth-samples-open") !== "0"; } catch { return true; } })());
   function renderZones() {
     buildEl.hidden = !custom.zones.length;
+    $("[data-synth-count]").textContent = custom.zones.length === 1 ? "1 sample" : `${custom.zones.length} samples`;
     yoursBtn.hidden = !custom.zones.length;
     zonesEl.replaceChildren(...custom.zones.map((z, i) => {
       const li = document.createElement("li");
       li.className = "synth__zone";
-      const note = document.createElement("span");
+      // the note this sample sits on; change it if the pitch was detected wrong
+      const note = document.createElement("select");
       note.className = "synth__zone-note";
-      note.textContent = noteName(z.root);
+      note.setAttribute("aria-label", `Note for ${z.name}`);
+      for (let n = 12; n <= 108; n++) note.append(new Option(noteName(n), n));
+      note.value = z.root;
+      note.addEventListener("change", () => remap(z, +note.value));
       const name = document.createElement("span");
       name.className = "synth__zone-name";
       name.textContent = z.name;
@@ -333,6 +348,16 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       return li;
     }));
     fillMorphOptions();
+  }
+  // Put a sample on another key: that key now plays it at its recorded pitch. Ratios and f0 are
+  // rescaled together, so the sound, noise placement and formant reading are unchanged.
+  function remap(z, root) {
+    const nf = (n) => 440 * Math.pow(2, (n - 69) / 12), s = nf(z.root) / nf(root);
+    const nz = { ...z, root, f0: z.f0 / s, ratios: z.ratios.map((r) => r * s), _fb: undefined };
+    custom.zones[custom.zones.indexOf(z)] = nz;
+    custom.zones.sort((a, b) => a.root - b.root || a.f0 - b.f0);
+    changed();
+    if (mode === "yours" || mode.startsWith("saved:")) use(custom);
   }
   function changed() {
     renderZones();
@@ -469,6 +494,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const trimEl = $("[data-synth-trim]"), wave = $("[data-synth-wave]"), trimInfo = $("[data-synth-trim-info]");
   let editing = null;
   function openTrim(z) {
+    setFold(true);
     editing = { zone: z, raw: z.raw, mono: monoOf(z.raw), s: z.trim[0], e: z.trim[1], drag: null };
     trimEl.hidden = false;
     drawWave();
