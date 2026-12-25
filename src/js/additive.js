@@ -1193,7 +1193,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (!morphPad || morphPanel.hidden || !morphProfiles) return;
     fit(morphPad);
     const g = morphPad.getContext("2d"), W = morphPad.width, H = morphPad.height, dpr = W / morphPad.clientWidth;
-    const [pa, pb] = morphProfiles, x = morphValue, N = 48, top = 40 * dpr, bot = H - 20 * dpr;
+    const [pa, pb] = morphProfiles, x = morphValue, N = 48, top = 6 * dpr, bot = H - 4 * dpr;
     g.clearRect(0, 0, W, H);
     const db = (v) => Math.max(0, 1 + (20 * Math.log10(v + 1e-9)) / 60);
     const slot = W / N, bw = Math.max(1, slot * 0.62);
@@ -1213,12 +1213,12 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     }
     // the handle
     const hx = x * W;
-    const glow = g.createLinearGradient(hx - 40 * dpr, 0, hx + 40 * dpr, 0);
+    const glow = g.createLinearGradient(hx - 24 * dpr, 0, hx + 24 * dpr, 0);
     glow.addColorStop(0, "rgba(233,223,196,0)"); glow.addColorStop(0.5, "rgba(233,223,196,0.16)"); glow.addColorStop(1, "rgba(233,223,196,0)");
-    g.fillStyle = glow; g.fillRect(hx - 40 * dpr, 0, 80 * dpr, H);
+    g.fillStyle = glow; g.fillRect(hx - 24 * dpr, 0, 48 * dpr, H);
     g.fillStyle = "#efe6cd"; g.fillRect(hx - dpr, 0, 2 * dpr, H);
     g.font = `${11 * dpr}px ui-monospace, monospace`; g.textAlign = "center"; g.fillStyle = "#efe6cd";
-    g.fillText(`${Math.round(x * 100)}%`, Math.min(W - 20 * dpr, Math.max(20 * dpr, hx)), H - 6 * dpr);
+    g.textAlign = x > 0.85 ? "right" : "left"; g.fillText(`${Math.round(x * 100)}%`, hx + (x > 0.85 ? -6 : 6) * dpr, 14 * dpr);
   }
   function setMorph(v) {
     morphIn.value = String(Math.round(Math.max(0, Math.min(1, v)) * 100));
