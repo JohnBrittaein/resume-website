@@ -95,12 +95,16 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   <div class="synth__bar">
     <div class="synth__presets" role="group" aria-label="Instrument">
       ${PRESETS.map(([id, name]) => html`<button class="filter" type="button" data-synth-preset="${id}" aria-pressed="false">${name}</button>`)}
-      <button class="filter synth__yours" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Your sound</button>
+      <button class="filter synth__yours" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Your instrument</button>
     </div>
     <div class="synth__actions">
-      <label class="btn btn--solid synth__upload">Upload a sample<input type="file" accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac" data-synth-file></label>
+      <label class="btn btn--solid synth__upload">Add samples<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac" data-synth-file></label>
       <button class="btn" type="button" data-synth-record>Record</button>
     </div>
+  </div>
+  <div class="synth__build" data-synth-build hidden>
+    <h3 class="synth__build-title mono">Samples</h3>
+    <ul class="synth__zones" data-synth-zones></ul>
   </div>
   <p class="synth__info mono" data-synth-info></p>
   <div class="synth__display">

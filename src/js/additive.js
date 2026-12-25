@@ -15,14 +15,26 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const fileIn = $("[data-synth-file]");
   const recBtn = $("[data-synth-record]");
   const yoursBtn = $("[data-synth-preset='yours']");
+  const buildEl = $("[data-synth-build]");
+  const zonesEl = $("[data-synth-zones]");
   const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const noteName = (n) => NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
   const say = (t) => { status.textContent = t; };
 
+  // An instrument is { label, zones }; each zone is one analyzed sample at its own pitch.
   let ctx = null, node = null, ready = null;
-  let inst = null, yours = null, baseNote = 60, limit = 64;
+  let inst = null, baseNote = 60, limit = 64, mapZone = 0;
+  const custom = { label: "Your instrument", zones: [] };
   const held = new Map(); // source -> note
   const cache = {};
+  const zoneFor = (note) => {
+    let best = 0;
+    inst.zones.forEach((z, i) => {
+      const d = Math.abs(z.root - note), b = Math.abs(inst.zones[best].root - note);
+      if (d < b || (d === b && z.root < inst.zones[best].root)) best = i;
+    });
+    return best;
+  };
 
   // ---------- audio ----------
   function audio() {
@@ -42,16 +54,22 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     return ready;
   }
   const wake = () => audio().then(() => ctx.state === "suspended" && ctx.resume()).catch(() => {});
-  const send = (i) => node && node.port.postMessage({ type: "instrument", inst: { amps: i.amps, ratios: i.ratios, rows: i.rows, partials: i.partials, rowMs: i.rowMs, gain: i.gain, loop: i.loop } });
+  const send = (i) => node && node.port.postMessage({
+    type: "instrument",
+    zones: i.zones.map((z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root })),
+  });
 
   function noteOn(src, note, velocity = 100) {
+    if (!inst || !inst.zones.length) return;
     wake().then(() => {
       // skip if the key was already let go while the audio was starting up
-      if (!node || !inst || held.get(src) !== note) return;
+      if (!node || held.get(src) !== note) return;
       node.port.postMessage({ type: "on", note, velocity });
     });
     held.set(src, note);
     paintKey(note, true);
+    const z = zoneFor(note);
+    if (z !== mapZone) { mapZone = z; drawMap(); }
   }
   function noteOff(src) {
     const note = held.get(src);
@@ -80,45 +98,85 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     return { ...head, amps, ratios };
   }
 
-  function use(i, label) {
+  const zoneText = (z) => `${noteName(z.root)} (${z.f0.toFixed(1)} Hz) \u00b7 ${((z.rows * z.rowMs) / 1000).toFixed(1)} s \u00b7 ${z.loop ? "loops while held" : "plays once"}`;
+
+  function use(i) {
     inst = i;
-    baseNote = Math.max(24, Math.min(84, 12 * Math.floor(i.root / 12)));
     send(i);
+    if (!i.zones.length) { info.textContent = ""; mapImage = null; labelKeys(); return; }
+    // start the keyboard at the C below the middle sample
+    const roots = i.zones.map((z) => z.root).sort((a, b) => a - b);
+    baseNote = Math.max(24, Math.min(84, 12 * Math.floor(roots[(roots.length - 1) >> 1] / 12)));
+    mapZone = Math.min(mapZone, i.zones.length - 1);
     octOut.textContent = noteName(baseNote);
     labelKeys();
     drawMap();
-    const secs = (i.rows * i.rowMs) / 1000;
-    info.textContent = `${label} \u00b7 ${noteName(i.root)} (${i.f0.toFixed(1)} Hz) \u00b7 ${secs.toFixed(1)} s \u00b7 ${i.loop ? "loops while held" : "plays once"}${i.B ? ` \u00b7 stretch B ${i.B.toExponential(1)}` : ""}`;
+    info.textContent = i.zones.length === 1
+      ? `${i.label} \u00b7 ${zoneText(i.zones[0])}${i.zones[0].B ? ` \u00b7 stretch B ${i.zones[0].B.toExponential(1)}` : ""}`
+      : `${i.label} \u00b7 ${i.zones.length} samples \u00b7 ${i.zones.map((z) => noteName(z.root)).join(", ")}`;
   }
 
   async function loadPreset(id, label) {
     root.querySelectorAll("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
-    if (id === "yours") { if (yours) use(yours, "Your sound"); return; }
+    if (id === "yours") { mapZone = 0; use(custom); return; }
     try {
       if (!cache[id]) {
         say(`Loading ${label}\u2026`);
         const res = await fetch(`${base}presets/${id}.bin`);
         if (!res.ok) throw new Error(res.status);
-        cache[id] = parsePreset(await res.arrayBuffer());
+        cache[id] = { label, zones: [parsePreset(await res.arrayBuffer())] };
       }
-      use(cache[id], label);
+      mapZone = 0;
+      use(cache[id]);
       say("");
     } catch {
       say(`Couldn't load ${label}.`);
     }
   }
+
+  // ---------- sample list for building an instrument ----------
+  function renderZones() {
+    buildEl.hidden = !custom.zones.length;
+    yoursBtn.hidden = !custom.zones.length;
+    zonesEl.replaceChildren(...custom.zones.map((z, i) => {
+      const li = document.createElement("li");
+      li.className = "synth__zone";
+      li.innerHTML = `<span class="synth__zone-note"></span><span class="synth__zone-meta mono"></span><span class="synth__zone-name"></span><button class="synth__zone-remove" type="button">Remove</button>`;
+      li.children[0].textContent = noteName(z.root);
+      li.children[1].textContent = `${z.f0.toFixed(1)} Hz \u00b7 ${((z.rows * z.rowMs) / 1000).toFixed(1)} s \u00b7 ${z.loop ? "loops while held" : "plays once"}`;
+      li.children[2].textContent = z.name;
+      li.children[3].setAttribute("aria-label", `Remove ${z.name}`);
+      li.children[3].addEventListener("click", () => {
+        custom.zones.splice(i, 1);
+        renderZones();
+        if (custom.zones.length) { if (inst === custom) use(custom); }
+        else if (inst === custom) loadPreset("cello", "Cello");
+      });
+      return li;
+    }));
+  }
+  function addZone(z) {
+    custom.zones.push(z);
+    custom.zones.sort((a, b) => a.f0 - b.f0);
+    renderZones();
+    root.querySelectorAll("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === "yours")));
+    mapZone = custom.zones.indexOf(z);
+    use(custom);
+  }
   root.querySelectorAll("[data-synth-preset]").forEach((b) => b.addEventListener("click", () => { wake(); loadPreset(b.dataset.synthPreset, b.textContent.trim()); }));
 
-  // ---------- analysis of uploads and recordings ----------
-  let worker = null;
-  async function analyzeBuffer(arrayBuf, label) {
+  // ---------- analysis of uploads and recordings (one at a time, in order) ----------
+  let worker = null, queue = Promise.resolve(), recordings = 0;
+  const enqueue = (getBuf, name) => { queue = queue.then(() => analyze(getBuf, name)).catch(() => {}); };
+
+  async function analyze(getBuf, name) {
     await wake().catch(() => {});
     const decodeCtx = ctx || new AudioContext();
     let decoded;
     try {
-      decoded = await decodeCtx.decodeAudioData(arrayBuf);
+      decoded = await decodeCtx.decodeAudioData(await getBuf());
     } catch {
-      say("Couldn't read that file. Try a WAV, MP3, M4A or OGG of a single note.");
+      say(`Couldn't read ${name}. Use a WAV, MP3, M4A or OGG of a single note.`);
       return;
     }
     // Mono like librosa: the average of the channels.
@@ -129,38 +187,35 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     }
     worker = worker || new Worker(base + "analyze-worker.js");
     root.classList.add("is-busy");
-    say(`Analyzing ${label}\u2026`);
-    worker.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === "progress") say(`Analyzing ${label}: ${m.msg.toLowerCase()}\u2026`);
-      else {
+    say(`Analyzing ${name}\u2026`);
+    await new Promise((resolve) => {
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === "progress") { say(`Analyzing ${name}: ${m.msg.toLowerCase()}\u2026`); return; }
         root.classList.remove("is-busy");
-        if (m.type === "error") { say(m.msg); return; }
-        yours = m.result;
-        yoursBtn.hidden = false;
-        loadPreset("yours");
-        say("");
-      }
-    };
-    worker.postMessage({ samples: mono, sr: decoded.sampleRate }, [mono.buffer]);
+        if (m.type === "error") say(`${name}: ${m.msg}`);
+        else { addZone({ ...m.result, name }); say(""); }
+        resolve();
+      };
+      worker.postMessage({ samples: mono, sr: decoded.sampleRate }, [mono.buffer]);
+    });
   }
 
-  fileIn.addEventListener("change", async () => {
-    const f = fileIn.files[0];
-    if (!f) return;
-    if (f.size > 40e6) { say("That file is too big. Use a short clip of one note."); return; }
-    analyzeBuffer(await f.arrayBuffer(), `\u201c${f.name}\u201d`);
-    fileIn.value = "";
-  });
+  function addFiles(files) {
+    for (const f of files) {
+      if (f.size > 40e6) { say(`${f.name} is too big. Use a short clip of one note.`); continue; }
+      enqueue(() => f.arrayBuffer(), f.name);
+    }
+  }
+  fileIn.addEventListener("change", () => { addFiles([...fileIn.files]); fileIn.value = ""; });
 
   // Drag and drop onto the synth
   root.addEventListener("dragover", (e) => { e.preventDefault(); root.classList.add("is-drop"); });
   root.addEventListener("dragleave", () => root.classList.remove("is-drop"));
-  root.addEventListener("drop", async (e) => {
+  root.addEventListener("drop", (e) => {
     e.preventDefault();
     root.classList.remove("is-drop");
-    const f = e.dataTransfer.files[0];
-    if (f) analyzeBuffer(await f.arrayBuffer(), `\u201c${f.name}\u201d`);
+    addFiles([...e.dataTransfer.files]);
   });
 
   let rec = null, recTimer = null;
@@ -185,7 +240,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       recBtn.textContent = "Record";
       recBtn.classList.remove("is-rec");
       const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
-      analyzeBuffer(await blob.arrayBuffer(), "your recording");
+      enqueue(() => blob.arrayBuffer(), `Recording ${++recordings}`);
     };
     rec.start();
     const t0 = Date.now();
@@ -235,7 +290,12 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   });
   keysEl.style.setProperty("--whites", whites);
   function labelKeys() {
-    keyEls.forEach((k, i) => k.setAttribute("aria-label", noteName(baseNote + i)));
+    keyEls.forEach((k, i) => {
+      const note = baseNote + i;
+      const isRoot = !!inst && inst.zones.length > 1 && inst.zones.some((z) => z.root === note);
+      k.setAttribute("aria-label", noteName(note) + (isRoot ? " (sample)" : ""));
+      k.classList.toggle("is-root", isRoot);
+    });
   }
   function paintKey(note, on) {
     const k = keyEls[note - baseNote];
@@ -294,9 +354,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
 
   function drawMap() {
-    if (!inst) return;
+    const zone = inst && inst.zones[mapZone];
+    if (!zone) { mapImage = null; return; }
     // partials-over-time image: x = row, y = partial (1 at the bottom), brightness = cube root of amp
-    const { rows, partials: P, amps } = inst;
+    const { rows, partials: P, amps } = zone;
     const off = document.createElement("canvas");
     off.width = rows; off.height = P;
     const g = off.getContext("2d"), img = g.createImageData(rows, P);
@@ -342,17 +403,18 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     fit(mapCanvas);
     const m = mapCanvas.getContext("2d"), MW = mapCanvas.width, MH = mapCanvas.height;
     m.clearRect(0, 0, MW, MH);
-    if (mapImage) {
+    const zone = inst && inst.zones[mapZone];
+    if (mapImage && zone) {
       m.imageSmoothingEnabled = true;
       m.drawImage(mapImage, 0, 0, MW, MH);
-      if (inst.loop) {
+      if (zone.loop) {
         m.fillStyle = FG;
         m.globalAlpha = 0.08;
-        const x0 = (inst.loop[0] / inst.rows) * MW, x1 = (inst.loop[1] / inst.rows) * MW;
+        const x0 = (zone.loop[0] / zone.rows) * MW, x1 = (zone.loop[1] / zone.rows) * MW;
         m.fillRect(x0, 0, x1 - x0, MH);
         m.globalAlpha = 1;
       }
-      if (meter && meter.pos >= 0 && meter.voices) {
+      if (meter && meter.pos >= 0 && meter.voices && meter.zone === mapZone) {
         m.fillStyle = FG;
         m.fillRect(Math.min(MW - 2, meter.pos * MW), 0, Math.max(1, MW / 300), MH);
       }

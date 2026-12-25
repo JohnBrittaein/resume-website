@@ -104,14 +104,21 @@ class AdditiveSynth extends AudioWorkletProcessor {
   }
   handle(m) {
     if (m.type === "instrument") {
-      this.inst = { ...m.inst, looping: true };
-      this.scratch.end = new Float32Array(m.inst.partials);
-      this.meter = new Float32Array(m.inst.partials);
+      // A set of zones, each a sample at its own pitch (instrument.py). A note uses the closest.
+      this.inst = m.zones.map((z, i) => ({ ...z, looping: true, index: i }));
+      const P = Math.max(...this.inst.map((z) => z.partials));
+      this.scratch.end = new Float32Array(P);
+      this.meter = new Float32Array(P);
       this.voices = [];
-    } else if (m.type === "on" && this.inst) {
+    } else if (m.type === "on" && this.inst && this.inst.length) {
       for (const v of this.voices) if (v.note === m.note) v.held = false;
       if (this.voices.length >= MAX_VOICES) this.voices.shift();
-      this.voices.push(new Voice(this.inst, m.note, m.velocity || 100, this.limit));
+      let zone = this.inst[0];
+      for (const z of this.inst) {
+        const d = Math.abs(z.root - m.note), best = Math.abs(zone.root - m.note);
+        if (d < best || (d === best && z.root < zone.root)) zone = z;
+      }
+      this.voices.push(new Voice(zone, m.note, m.velocity || 100, this.limit));
     } else if (m.type === "off") {
       for (const v of this.voices) if (v.note === m.note && v.held) v.held = false;
     } else if (m.type === "panic") {
@@ -148,7 +155,8 @@ class AdditiveSynth extends AudioWorkletProcessor {
       this.port.postMessage({
         type: "meter",
         amps: meter.slice(),
-        pos: newest ? newest.pos / this.inst.rows : -1,
+        pos: newest ? newest.pos / newest.inst.rows : -1,
+        zone: newest ? newest.inst.index : -1,
         voices: this.voices.length,
       });
     }
