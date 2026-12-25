@@ -33,10 +33,11 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
       const split = ctx.createChannelSplitter(2), mL = ctx.createAnalyser(), mR = ctx.createAnalyser();
       mL.fftSize = mR.fftSize = 1024;
       noise.connect(input).connect(hp).connect(body).connect(peak).connect(soft).connect(out).connect(lim);
-      lim.connect(AudioCore.master());
+      const port = ctx.createGain();
+      lim.connect(port);
       lim.connect(split); split.connect(mL, 0); split.connect(mR, 1);
       nodes = { ctx, noise, input, body, peak, out, mL, mR };
-      AudioCore.publish("Wind Generator", lim);
+      AudioCore.register("Wind Generator", { out: port });
       apply(true);
       return nodes;
     })();

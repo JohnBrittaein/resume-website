@@ -1,16 +1,17 @@
-// Shared pieces for the browser instruments (Wind Generator, Roomverb, and later Resynth):
-// one AudioContext for the page, a knob that works on any range input, and a small registry
-// so one instrument can offer its output as a source for another.
+// Shared pieces for the browser instruments (Resynth, Wind Generator, Roomverb, the patch bay's
+// utilities): one AudioContext for the page, a knob that works on any range input, and a routing
+// layer. Each module registers its output (and input, if it takes one) under a name. Normally
+// every output plays into the master; on the patch bay page, cables decide where each output goes.
 const AudioCore = (() => {
-  let ctx = null, master = null;
-  const outputs = new Map(), listeners = new Set();
+  let ctx = null, master = null, cables = null;
+  const mods = new Map(), listeners = new Set();
+  const notify = () => listeners.forEach((f) => f());
   return {
     // the page's AudioContext, created on first use
     ctx() {
       if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
       return ctx;
     },
-    // everything plays into one master output; the patch bay reroutes instruments away from it
     master() {
       if (!master) { const c = this.ctx(); master = c.createGain(); master.connect(c.destination); }
       return master;
@@ -20,14 +21,29 @@ const AudioCore = (() => {
       if (c.state === "suspended") await c.resume();
       return c;
     },
-    // Instruments publish an output node under a name; others can list and connect to them.
-    publish(name, node) { outputs.set(name, node); listeners.forEach((f) => f()); },
-    unpublish(name) { outputs.delete(name); listeners.forEach((f) => f()); },
-    sources() { return [...outputs.keys()]; },
-    source(name) { return outputs.get(name) || null; },
-    onSources(f) { listeners.add(f); },
+    // A module: { out: AudioNode, in?: AudioNode }. The core owns the out node's connections.
+    register(name, mod) { mods.set(name, mod); this.route(); notify(); },
+    publish(name, node) { this.register(name, { out: node }); },
+    modules() { return [...mods.keys()]; },
+    module(name) { return mods.get(name) || null; },
+    onChange(f) { listeners.add(f); },
+    // cables: null (everything to the master) or a list of [from, to] module names ("Output" is the master)
+    setCables(list) { cables = list ? list.map((c) => c.slice()) : null; this.route(); notify(); },
+    cables() { return cables; },
+    route() {
+      for (const [name, m] of mods) {
+        if (!m.out) continue;
+        try { m.out.disconnect(); } catch {}
+        if (!cables) { m.out.connect(this.master()); continue; }
+        for (const [from, to] of cables) {
+          if (from !== name) continue;
+          const dest = to === "Output" ? this.master() : mods.get(to) && mods.get(to).in;
+          if (dest) m.out.connect(dest);
+        }
+      }
+    },
     // A rotary knob over a range input: drag up/down (shift for fine), wheel, double-click resets.
-    // Markup: <label data-ac-knob><input type="range" ...><svg viewBox="0 0 48 48">... .ac-pointer ...</svg></label>
+    // Markup: <label data-ac-knob><input type="range" ...><svg viewBox="0 0 48 48">... [data-ac-pointer] ...</svg></label>
     knob(el, onInput) {
       const input = el.querySelector("input"), svg = el.querySelector("svg"), lo = +input.min, hi = +input.max;
       const pointer = el.querySelector("[data-ac-pointer]");

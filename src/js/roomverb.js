@@ -75,9 +75,9 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     // two convolvers, so a new room crossfades in instead of clicking
     const conv = [ctx.createConvolver(), ctx.createConvolver()], cg = [ctx.createGain(), ctx.createGain()];
     conv.forEach((c, i) => { c.normalize = true; input.connect(c); c.connect(cg[i]).connect(wet); cg[i].gain.value = i ? 0 : 1; });
-    input.connect(dry).connect(out); wet.connect(out); out.connect(AudioCore.master());
+    input.connect(dry).connect(out); wet.connect(out);
     A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null };
-    AudioCore.publish("Roomverb", out);
+    AudioCore.register("Roomverb", { out, in: input });
     setMix();
     if (latest && latest.sr === ctx.sampleRate) applyIR(latest); else request();
     return A;
@@ -128,11 +128,10 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
   }
   function fillSources() {
     const keep = srcSel.value || "cello";
-    const opts = [["clap", "Clap"], ...Object.entries(DEMOS).map(([k, [n]]) => [k, n]), ["file", bufs.file ? "File (loaded)" : "File\u2026"], ["mic", "Microphone"], ...AudioCore.sources().filter((n) => n !== "Roomverb").map((n) => ["bus:" + n, n])];
+    const opts = [["clap", "Clap"], ...Object.entries(DEMOS).map(([k, [n]]) => [k, n]), ["file", bufs.file ? "File (loaded)" : "File\u2026"], ["mic", "Microphone"]];
     srcSel.replaceChildren(...opts.map(([v, t]) => new Option(t, v)));
     srcSel.value = opts.some(([v]) => v === keep) ? keep : "cello";
   }
-  AudioCore.onSources(fillSources);
   function stop() {
     if (A && A.src) { try { if (A.src.stop) A.src.stop(); } catch {} try { A.src.disconnect(); } catch {} A.src = null; }
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
@@ -156,7 +155,7 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
       try { micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
       catch { say("Microphone access was blocked."); return; }
       node = ctx.createMediaStreamSource(micStream); say("Use headphones, or the speakers will feed back into the mic.");
-    } else if (v.startsWith("bus:")) { const n = AudioCore.source(v.slice(4)); if (!n) return; n.connect(A.input); A.src = { disconnect: () => n.disconnect(A.input) }; }
+    }
     if (node) { node.connect(A.input); if (node.start) node.start(); A.src = node; }
     playing = true; playBtn.setAttribute("aria-pressed", "true"); playBtn.textContent = "Stop";
   }
@@ -390,6 +389,7 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     ig.textAlign = "right"; ig.fillText(`${(n / sr).toFixed(1)} s`, W - 4, 11);
   }
 
+  root.addEventListener("ac-open", () => audio());
   fillSources();
   fillPresets("b:Living room");
   loadRoom("Living room");

@@ -131,8 +131,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       node = new AudioWorkletNode(ctx, "additive-synth", { outputChannelCount: [2] });
       outNode = ctx.createGain();
       node.connect(outNode);
-      outNode.connect(AudioCore.master());
-      AudioCore.publish("Resynth", outNode);
+      AudioCore.register("Resynth", { out: outNode });
       const split = ctx.createChannelSplitter(2);
       node.connect(split);
       scopes = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 2048; split.connect(a, c); return a; });

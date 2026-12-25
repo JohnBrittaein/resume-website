@@ -376,3 +376,6 @@ ${prevNext(all, item)}`;
 }
 
 export { isTodo, picture };
+
+// The patch bay (src/pages/lab.mjs) puts these panels on one page.
+export { synthSection, windSection, roomverbSection };
