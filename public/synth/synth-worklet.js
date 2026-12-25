@@ -55,6 +55,9 @@ class Reader {
     this.done = false;
     this.filters = zone.noise ? makeBank(zone, voiceFreq / zone.f0) : null;
     this.res = zone.resid ? makeResMap(zone, voiceFreq / zone.f0) : null;
+    // Harmonic sounds (new analysis): harmonics follow the fundamental exactly, so the way they
+    // line up never drifts; extra non-harmonic partials keep their own frequencies.
+    if (zone.lockRatios) this.lock = Float32Array.from(zone.lockRatios);
     this.tpos = 0;
     this.trate = zone.transient ? (zone.transient.sr / sampleRate) * Math.min(2, Math.max(0.5, voiceFreq / zone.f0)) : 0;
     if (zone.noise) {
@@ -137,7 +140,15 @@ class Voice {
     for (let k = 1; k <= P; k++) this.tilt[k - 1] = Math.pow(v, 1.5) * Math.pow(k, -(1 - v) * 0.7);
     this.vel = Math.pow(v, 1.5);
     this.phase = new Float64Array(P);
-    for (let k = 0; k < P; k++) this.phase[k] = Math.random() * 2 * Math.PI;
+    // Line the partials up as in the recording (phase relative to ratio x the lowest partial's),
+    // with a random overall offset; the synth uses sin, the analysis cos, hence + pi/2.
+    const lead = this.readers.reduce((a, r, i) => (weights[i] > weights[a] ? i : a), 0);
+    const al = zones[lead].align, theta = Math.random() * 2 * Math.PI;
+    for (let k = 0; k < P; k++) {
+      const rel = al && al.rel[k] !== null && al.rel[k] !== undefined ? al.rel[k] : null;
+      this.phase[k] = rel === null ? Math.random() * 2 * Math.PI : rel + al.ratio[k] * theta + Math.PI / 2;
+    }
+    this.pulse = zones[lead].pulse ? Float32Array.from(zones[lead].pulse) : null;
     this.held = true;
     this.env = 0;
     this.attack = params.attack;
@@ -157,8 +168,10 @@ class Voice {
     const g = this.ng, half = NG_N / 2 + 1, df = sampleRate / NG_N, pw = g.pw;
     pw.fill(0);
     this.readers.forEach((r, ri) => {
-      const z = r.zone, w = this.weights[ri], m = r.res;
+      const z = r.zone, w = this.weights[ri];
+      let m = r.res;
       if (!m || w <= 0) return;
+      if (Math.abs(this.freq / z.f0 / m.t - 1) > 0.005) m = r.res = makeResMap(z, this.freq / z.f0);
       const gg = w * z.gain * z.gain;
       r.ampsAt(r.pos, m.row, z.resid, z.residBands);
       for (let i = 0; i < z.residBands; i++) m.row[i] = (m.row[i] * m.row[i]) / m.width[i];
@@ -202,10 +215,16 @@ class Voice {
     // envelope
     let envEnd;
     if (this.held) envEnd = this.attack <= 0 ? 1 : Math.min(1, this.env + n / (this.attack * sampleRate));
-    else envEnd = this.env * Math.exp(-n / ((params.release / 5) * sampleRate));
+    else envEnd = this.env * Math.exp(-n / ((this.fast ? 0.003 : params.release / 5) * sampleRate));
     const env0 = this.env, dEnv = (envEnd - env0) / n;
     this.env = envEnd;
     if (this.autoOff >= 0 && (this.autoOff -= n) < 0) this.held = false;
+    if (this.glideTo) {
+      this.glideT += n;
+      const x = Math.min(1, this.glideT / Math.max(1, params.glide * sampleRate));
+      this.freq = this.glideFrom * Math.pow(this.glideTo / this.glideFrom, x);
+      if (x >= 1) this.glideTo = 0;
+    }
 
     // read every zone, blend by weight
     const a0 = this.a0, a1 = this.a1, rat = this.rat;
@@ -228,6 +247,18 @@ class Voice {
         // Each partial was measured from all the energy in its band, noise included. When the
         // noise layer plays, take the noise that falls in that band (power density x f0) back out.
         const L2 = z.noise && r.filters ? params.noise * params.noise : 0;
+        // locked harmonics follow a fundamental estimated from every strong partial (each one's
+        // ratio / harmonic number, weighted by (amplitude x k)^2), not just the lowest partial
+        let base = 0;
+        if (r.lock) {
+          let ws = 0, sum = 0;
+          for (let k = 0; k < Math.min(z.partials, 16); k++) {
+            if (!r.lock[k]) continue;
+            const wk = (end[k] * (k + 1)) ** 2;
+            ws += wk; sum += wk * (z.ratios[row * z.partials + k] / r.lock[k]);
+          }
+          base = ws > 0 ? sum / ws : z.ratios[row * z.partials];
+        }
         for (let k = 0; k < z.partials; k++) {
           let s0 = start[k], s1 = end[k];
           if (L2 > 0) {
@@ -239,7 +270,7 @@ class Voice {
           }
           a0[k] += w * s0 * z.gain;
           a1[k] += w * s1 * z.gain;
-          rat[k] += w * z.ratios[row * z.partials + k];
+          rat[k] += w * (r.lock && r.lock[k] ? base * r.lock[k] : z.ratios[row * z.partials + k]);
         }
       }
       if (!r.last) r.last = new Float32Array(z.partials);
@@ -280,12 +311,26 @@ class Voice {
     // residual: noise floor + noise on the partials, then the attack clip
     if (params.noise > 0) {
       if (this.ng) {
-        const g = this.ng;
+        const g = this.ng, pl = this.pulse;
         let e = env0;
-        for (let i = 0; i < n; i++) {
-          if (g.cursor >= NG_HOP) { this.noiseFrame(params, s); g.cursor = 0; }
-          out[i] += g.ola[g.cursor++] * e;
-          e += dEnv;
+        if (pl) {
+          // phase of the lowest partial (cos convention) through this block
+          const two = 2 * Math.PI, w1 = (two * rat[0] * s.stretch[0] * this.freq) / sampleRate;
+          let th = this.phase[0] - Math.PI / 2;
+          th = ((th % two) + two) % two;
+          for (let i = 0; i < n; i++) {
+            if (g.cursor >= NG_HOP) { this.noiseFrame(params, s); g.cursor = 0; }
+            const x = (th / two) * 16, j = Math.floor(x) & 15, fr = x - Math.floor(x);
+            out[i] += g.ola[g.cursor++] * e * (pl[j] + (pl[(j + 1) & 15] - pl[j]) * fr);
+            th += w1; if (th >= two) th -= two;
+            e += dEnv;
+          }
+        } else {
+          for (let i = 0; i < n; i++) {
+            if (g.cursor >= NG_HOP) { this.noiseFrame(params, s); g.cursor = 0; }
+            out[i] += g.ola[g.cursor++] * e;
+            e += dEnv;
+          }
         }
       }
       this.readers.forEach((r, ri) => {
@@ -346,7 +391,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.b = null;
     this.morph = 0;
     this.voices = [];
-    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8 };
+    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8, glide: 0 };
     this.brightAmt = 0;
     this.stretchAmt = 0;
     this.s = { tmp: new Float32Array(64), ntmp: new Float32Array(64), white: new Float32Array(128), bright: new Float32Array(64).fill(1), stretch: new Float32Array(64).fill(1) };
@@ -371,20 +416,50 @@ class AdditiveSynth extends AudioWorkletProcessor {
       this.s.stretch[k - 1] = S > 0 ? Math.sqrt(1 + S * k * k) / Math.sqrt(1 + S) : 1;
     }
   }
+  // The samples on either side of a note, weighted by distance in semitones (one if the note is
+  // outside the range or right on a sample).
+  between(zones, note) {
+    const sorted = [...zones].sort((x, y) => x.root - y.root);
+    if (note <= sorted[0].root) return [[sorted[0], 1]];
+    if (note >= sorted[sorted.length - 1].root) return [[sorted[sorted.length - 1], 1]];
+    let i = 0;
+    while (sorted[i + 1].root < note) i++;
+    const lo = sorted[i], hi = sorted[i + 1];
+    if (hi.root === note) return [[hi, 1]];
+    if (lo.root === note) return [[lo, 1]];
+    const x = (note - lo.root) / (hi.root - lo.root);
+    return [[lo, 1 - x], [hi, x]];
+  }
   start(m) {
+    // legato: with glide on, a new note while one is held slides that voice instead
+    if (!m.zone && this.params.glide > 0) {
+      const v = [...this.voices].reverse().find((x) => x.held && !x.audition);
+      if (v) {
+        v.glideFrom = v.freq;
+        v.glideTo = 440 * Math.pow(2, (m.note - 69) / 12);
+        v.glideT = 0;
+        v.note = m.note;
+        return;
+      }
+    }
     for (const v of this.voices) if (v.note === m.note) v.held = false;
-    if (this.voices.length >= MAX_VOICES) this.voices.shift();
-    let zones, weights;
-    if (m.zone) { zones = [m.zone]; weights = [1]; }
+    const live = this.voices.filter((v) => !v.fast);
+    if (live.length >= MAX_VOICES) { live[0].held = false; live[0].fast = true; }
+    if (this.voices.length > MAX_VOICES + 4) this.voices.shift();
+    let zones = [], base = [], side = [];
+    if (m.zone) { zones = [m.zone]; base = [1]; side = ["x"]; }
     else {
       if (!this.a.length) return;
-      zones = [this.nearest(this.a, m.note)];
-      weights = [1 - (this.b ? this.morph : 0)];
-      if (this.b && this.b.length) { zones.push(this.nearest(this.b, m.note)); weights.push(this.morph); }
+      for (const [z, w] of this.between(this.a, m.note)) { zones.push(z); base.push(w); side.push("a"); }
+      if (this.b && this.b.length) for (const [z, w] of this.between(this.b, m.note)) { zones.push(z); base.push(w); side.push("b"); }
     }
-    const v = new Voice(zones, weights, m.note, m.velocity || 100, this.params, m.hz);
+    const mix = (b, sd) => b.map((w, i) => w * (sd[i] === "a" ? 1 - (this.b ? this.morph : 0) : sd[i] === "b" ? this.morph : 1));
+    const v = new Voice(zones, mix(base, side), m.note, m.velocity || 100, this.params, m.hz);
+    v.base = base; v.side = side; v.mix = mix;
+    v.audition = !!m.zone;
     v.morphing = !m.zone && !!this.b;
-    v.zoneIndex = m.zone ? -1 : this.a.indexOf(zones[0]);
+    const lead = side.reduce((a, sd, i) => (sd === "a" && base[i] > (side[a] === "a" ? base[a] : -1) ? i : a), 0);
+    v.zoneIndex = m.zone ? -1 : this.a.indexOf(zones[lead]);
     if (m.duration) v.autoOff = m.duration * sampleRate;
     if (m.straight) v.straight = true; // play through without looping (A/B against the original)
     this.voices.push(v);
@@ -402,7 +477,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
       case "panic": this.voices = []; break;
       case "morph":
         this.morph = m.value;
-        for (const v of this.voices) if (v.morphing) v.weights = [1 - m.value, m.value];
+        for (const v of this.voices) if (v.morphing) v.weights = v.mix(v.base, v.side);
         break;
       case "param":
         if (m.name === "bright") { this.brightAmt = m.value; this.setCurves(); }
@@ -448,13 +523,14 @@ class AdditiveSynth extends AudioWorkletProcessor {
     }
     if (currentTime - this.lastPost > 0.033) {
       this.lastPost = currentTime;
-      const r = newest && newest.readers[newest.weights[1] > 0.5 ? 1 : 0];
+      const li = newest ? newest.weights.reduce((a, w, i) => (w > newest.weights[a] ? i : a), 0) : 0;
+      const r = newest && newest.readers[li];
       this.port.postMessage({
         type: "meter",
         amps: meter,
         pos: r ? r.pos / r.zone.rows : -1,
         zone: newest ? newest.zoneIndex : -1,
-        side: newest && newest.weights[1] > 0.5 ? "b" : "a",
+        side: newest && newest.side ? newest.side[li] : "a",
         voices: this.voices.length,
       });
     }

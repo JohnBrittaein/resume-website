@@ -138,6 +138,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     ${slider("stretch", "Stretch", 0, 100, 0)}
     ${slider("speed", "Speed", -100, 100, 0)}
     ${slider("noise", "Noise", 0, 200, 100)}
+    ${slider("glide", "Glide", 0, 100, 0)}
     <div class="synth__ctl synth__ctl--row">
       <label class="synth__check"><input type="checkbox" data-synth-freeze> <span class="mono">Freeze</span></label>
       <div class="synth__oct" role="group" aria-label="Octave"><span class="mono">Octave</span><button class="btn" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="btn" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>

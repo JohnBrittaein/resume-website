@@ -40,6 +40,10 @@
       }
       if (m.pnoise) z.pnoise = cubed(new Uint8Array(buf, body + m.pnoise.off, m.rows * m.partials), m.pnoise.max);
       if (m.pspread) z.pspread = Float32Array.from(m.pspread);
+      if (m.align) z.align = m.align;
+      if (m.pulse) z.pulse = m.pulse;
+      if (m.extraSlots) z.extraSlots = m.extraSlots;
+      if (m.lockRatios) z.lockRatios = m.lockRatios;
       if (m.transient) {
         const q = new Int16Array(buf.slice(body + m.transient.off, body + m.transient.off + m.transient.length * 2));
         const data = new Float32Array(q.length);
@@ -113,6 +117,10 @@
         m.pnoise = { max, off: push(q) };
       }
       if (z.pspread) m.pspread = Array.from(z.pspread, (v) => +v.toFixed(4));
+      if (z.align) m.align = { rel: z.align.rel.map((v) => (v === null ? null : +v.toFixed(4))), ratio: z.align.ratio.map((v) => +(+v).toFixed(5)) };
+      if (z.pulse) m.pulse = z.pulse;
+      if (z.extraSlots && z.extraSlots.length) m.extraSlots = Array.from(z.extraSlots);
+      if (z.lockRatios) m.lockRatios = Array.from(z.lockRatios);
       if (z.transient) {
         const d = z.transient.data;
         let max = 0;

@@ -46,7 +46,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- audio ----------
   let ctx = null, node = null, ready = null;
-  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, bright: 0, stretch: 0 };
+  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, bright: 0, stretch: 0, glide: 0 };
   let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
@@ -67,7 +67,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   const wake = () => audio().then(() => ctx.state === "suspended" && ctx.resume()).catch(() => {});
   const post = (m) => node && node.port.postMessage(m);
-  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, transient: z.transient, harmonic: z.harmonic !== false });
+  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
   const send = () => inst && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
 
   // ---------- notes ----------
@@ -75,6 +75,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   let meter = null, mapImage = null, mapFor = null, view = "partials";
   const held = new Map(); // source -> note
   const sustained = new Set();
+  const stack = []; // held notes in the order pressed (for legato with glide on)
   let pedal = false;
   const nearest = (zones, note) => {
     let best = 0;
@@ -92,6 +93,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     });
     sustained.delete(note);
     held.set(src, note);
+    stack.push(note);
     paintKey(note, true);
     const z = nearest(inst.zones, note);
     if (z !== mapZone) { mapZone = z; drawMap(); }
@@ -100,6 +102,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const note = held.get(src);
     if (note === undefined) return;
     held.delete(src);
+    const top = stack[stack.length - 1];
+    const at = stack.lastIndexOf(note);
+    if (at >= 0) stack.splice(at, 1);
+    if (params.glide > 0 && stack.length) {
+      // legato: letting go of the sounding note glides back to the newest one still held
+      if (note === top) post({ type: "on", note: stack[stack.length - 1], velocity: 100 });
+      paintKey(note, false);
+      return;
+    }
     if ([...held.values()].includes(note)) return;
     if (pedal) { sustained.add(note); return; }
     post({ type: "off", note });
@@ -464,6 +475,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     stretch: { value: (v) => (v / 100) ** 2 * 0.004, show: (x, v) => String(v) },
     speed: { value: (v) => Math.pow(4, v / 100), show: (x) => `${x.toFixed(2)}\u00d7` },
     noise: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    glide: { value: (v) => (v > 0 ? 0.01 * Math.pow(100, (v - 1) / 99) : 0), show: (x) => (x === 0 ? "Off" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
     morph: { value: (v) => v / 100, show: (x, v) => `${v}%` },
   };
   $$("[data-synth-param]").forEach((input) => {

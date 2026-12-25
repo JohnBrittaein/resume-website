@@ -488,6 +488,65 @@
     return out;
   }
 
+  // Phase of one partial at every sample (same cubic interpolation as synthSines); NaN where silent.
+  function partialPhase(slot, len, frames, fa, ff, fp, sr) {
+    const P = PARTIALS, H = HOP, out = new Float64Array(len).fill(NaN);
+    for (let t = 0; t < frames - 1; t++) {
+      const a0 = fa[t * P + slot], a1 = fa[(t + 1) * P + slot];
+      if (a0 === 0 || a1 === 0) continue;
+      const n0 = t * H;
+      if (n0 >= len) break;
+      const w0 = (2 * Math.PI * ff[t * P + slot]) / sr, w1 = (2 * Math.PI * ff[(t + 1) * P + slot]) / sr;
+      const p0 = fp[t * P + slot], p1 = fp[(t + 1) * P + slot];
+      const M = Math.round((p0 + w0 * H - p1 + ((w1 - w0) * H) / 2) / (2 * Math.PI));
+      const d = p1 - p0 - w0 * H + 2 * Math.PI * M;
+      const al = (3 / (H * H)) * d - (w1 - w0) / H, be = (-2 / (H * H * H)) * d + (w1 - w0) / (H * H);
+      for (let i = 0; i < Math.min(H, len - n0); i++) out[n0 + i] = p0 + w0 * i + al * i * i + be * i * i * i;
+    }
+    return out;
+  }
+
+  // ---------- how the partials line up ----------
+  // Each partial's phase relative to ratio_k times the lowest partial's phase, at the first steady
+  // frame for sounds that ring out, or a quarter of the way into the steady part for sustained ones
+  // (a bowed or blown tone settles into its shape). Starting every note this way keeps that shape.
+  function phaseAlignment(fa, ff, fp, steady, sustained) {
+    const P = PARTIALS;
+    const from = sustained ? steady.slice(Math.floor(steady.length * 0.25)) : steady;
+    let t = from.find((t) => fa[t * P] > 0);
+    if (t === undefined) t = steady.find((t) => fa[t * P] > 0);
+    if (t === undefined) return null;
+    const rel = new Array(P), ratio = new Array(P), two = 2 * Math.PI;
+    for (let k = 0; k < P; k++) {
+      ratio[k] = ff[t * P + k] / ff[t * P];
+      rel[k] = fa[t * P + k] > 0 ? ((((fp[t * P + k] - ratio[k] * fp[t * P]) % two) + two) % two) : null;
+    }
+    return { rel, ratio };
+  }
+
+  // ---------- pitch-synchronous noise ----------
+  // How the residual's energy rises and falls within each vibration: the high-passed residual
+  // squared, folded by the lowest partial's phase into 16 bins over the steady part. Stored as
+  // amplitude gains with mean power 1; null when the noise doesn't pulse noticeably.
+  function noisePulse(res, phase1, steady, frames) {
+    const B = 16, E = new Float64Array(B), C = new Float64Array(B), two = 2 * Math.PI;
+    if (!steady.length) return null;
+    const a = steady[0] * HOP, b = Math.min(res.length, (steady[steady.length - 1] + 1) * HOP);
+    for (let n = Math.max(1, a); n < b; n++) {
+      const th = phase1[n];
+      if (!Number.isFinite(th)) continue;
+      const hp = res[n] - res[n - 1];
+      const bin = Math.floor(((((th % two) + two) % two) / two) * B) % B;
+      E[bin] += hp * hp; C[bin]++;
+    }
+    for (let i = 0; i < B; i++) { if (!C[i]) return null; E[i] /= C[i]; }
+    const sm = E.map((_, i) => 0.25 * E[(i + B - 1) % B] + 0.5 * E[i] + 0.25 * E[(i + 1) % B]);
+    const mean = sm.reduce((x, y) => x + y, 0) / B;
+    if (!(mean > 0)) return null;
+    const g = Array.from(sm, (v) => Math.sqrt(v / mean));
+    return Math.max(...g) / Math.max(1e-6, Math.min(...g)) < 1.2 ? null : g.map((v) => +v.toFixed(4));
+  }
+
   // ---------- residual model ----------
   // The residual (original minus sines) is measured every 10 ms with a 2048-point FFT and split
   // into a noise floor in RES_BANDS ERB-spaced bands, and noise riding on each partial (the
@@ -686,9 +745,11 @@
       for (let j = 0; j < ex.tracks; j++) { const [e, n] = colE(ex.amps, j); if (n >= 15 && e > 0.005 * total) extras.push([e, j]); }
       extras.sort((a, b) => b[0] - a[0]);
       let added = 0;
+      h.extraSlots = [];
       for (const [, j] of extras) {
         const k = free.shift();
         if (k === undefined) break;
+        h.extraSlots.push(k);
         for (let t = 0; t < frames; t++) { h.amps[t * P + k] = ex.amps[t * P + j]; h.freqs[t * P + k] = ex.freqs[t * P + j]; h.phase[t * P + k] = ex.phase[t * P + j]; }
         added++;
       }
@@ -700,6 +761,7 @@
     }
     let ey = 0, er = 0;
     for (let i = 0; i < y.length; i++) { ey += y[i] * y[i]; er += res[i] * res[i]; }
+    const pulse = harmonic ? noisePulse(res, partialPhase(0, y.length, frames, h.amps, h.freqs, h.phase, sr), steady, frames) : null;
 
     progress("Building the instrument");
     const rows = Math.ceil(((y.length / sr) * 1000) / ROW_MS);
@@ -724,6 +786,15 @@
     for (let r = 0; r < rows; r++) for (let k = 0; k < P; k++) {
       const i = r * P + k;
       ratios[i] = table[i] > 1e-4 * tmax ? weighted[i] / table[i] : typical[k];
+    }
+
+    // Playback locks harmonics to the fundamental so the way they line up never drifts: exact
+    // multiples, or the stiff-string stretch where it is real (B above 5e-5, as on a piano; smaller
+    // fits are measurement noise). Extra non-harmonic partials (0) keep their own frequencies.
+    let lockRatios = null;
+    if (harmonic) {
+      const extra = new Set(h.extraSlots || []), Bl = B > 5e-5 ? B : 0;
+      lockRatios = Array.from({ length: P }, (_, k) => (extra.has(k) ? 0 : +(((k + 1) * Math.sqrt(1 + Bl * (k + 1) ** 2)) / Math.sqrt(1 + Bl)).toFixed(6)));
     }
 
     progress("Measuring the residual");
@@ -755,16 +826,20 @@
       peakRms = Math.max(peakRms, Math.sqrt(s / 2));
     }
     const root = Math.round(69 + 12 * Math.log2(f0 / 440));
+    const loop = findLoop(amps, rows);
+    const align = phaseAlignment(h.amps, h.freqs, h.phase, steady, !!loop);
     return {
       model: 2, harmonic, f0, root, B, rows, partials: P, rowMs: ROW_MS,
       gain: 0.25 / Math.max(peakRms, 1e-9),
-      loop: findLoop(amps, rows),
+      loop,
       amps, ratios,
       resid: rm.floor, residBands: RES_BANDS, residEdges: rm.edges, pnoise: rm.pnoise, pspread: rm.spread,
       transient,
+      align, pulse, lockRatios,
       spec: spectrogram(mag, frames, binHz, f0),
       sineShare: ey > 0 ? 1 - er / ey : 0,
       extraPartials: h.extra || 0,
+      extraSlots: h.extraSlots || [],
       residual: res,
     };
   }
