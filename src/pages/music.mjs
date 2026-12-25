@@ -151,9 +151,11 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   </div>
   <div class="synth__progress" data-synth-progress hidden><i></i></div>
   <div class="synth__morph" data-synth-morph-panel hidden>
-    <select data-synth-morph-a aria-label="Morph from"></select>
-    <label class="synth__fader"><input type="range" min="0" max="100" value="50" data-default="50" data-synth-param="morph" aria-label="Morph"><output></output></label>
-    <select data-synth-morph-b aria-label="Morph to"></select>
+    <canvas class="synth__morphpad" data-synth-morph-pad aria-hidden="true"></canvas>
+    <select class="synth__morph-a" data-synth-morph-a aria-label="Morph from"></select>
+    <select class="synth__morph-b" data-synth-morph-b aria-label="Morph to"></select>
+    <label class="visually-hidden">Morph<input type="range" min="0" max="100" value="50" data-default="50" data-synth-param="morph"><output></output></label>
+    <button class="synth__small synth__morph-sweep" type="button" data-synth-sweep aria-pressed="false" title="Move between the two by itself">Sweep</button>
   </div>
   <div class="synth__build" data-synth-build hidden>
     <div class="synth__build-head">

@@ -284,6 +284,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     mode = id;
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
     morphPanel.hidden = id !== "morph";
+    if (id !== "morph") stopSweep();
     try {
       if (id === "morph") return await buildMorph();
       if (id === "yours") { editTarget(scratch); renderZones(); }
@@ -376,6 +377,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     mapZone = 0;
     mapZoneB = 0;
     use({ label: "Morph", labelA: morphA.selectedOptions[0].text, labelB: morphB.selectedOptions[0].text, zones: a.zones, zonesB: b.zones });
+    morphProfiles = [profileOf(a.zones), profileOf(b.zones)];
+    drawMorph();
+  }
+  var morphProfiles = null;
+  // each partial's average level in the sample nearest middle C, as 0..1 of a 60 dB range
+  function profileOf(zones) {
+    const z = zones.reduce((p, q) => (Math.abs(q.root - 60) < Math.abs(p.root - 60) ? q : p));
+    const P = Math.min(48, z.partials), avg = new Float64Array(48);
+    for (let r = 0; r < z.rows; r++) for (let k = 0; k < P; k++) avg[k] += z.amps[r * z.partials + k];
+    const mx = Math.max(...avg) || 1;
+    return Array.from(avg, (v) => v / mx);
   }
   morphA.addEventListener("change", () => mode === "morph" && buildMorph());
   morphB.addEventListener("change", () => mode === "morph" && buildMorph());
@@ -1000,7 +1012,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const apply = () => {
       const v = +input.value, x = c.value(v);
       if (out) out.textContent = c.show(x, v);
-      if (name === "morph") { morphValue = x; post({ type: "morph", value: x }); return; }
+      if (name === "morph") { morphValue = x; post({ type: "morph", value: x }); drawMorph(); return; }
       params[name] = x;
       post({ type: "param", name, value: x });
       if (name === "limit") drawMap();
@@ -1175,6 +1187,60 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const specCss = (x) => { const [r, g, b] = specAt(x); return `rgb(${r},${g},${b})`; };
   // partial k (0-based) of P on a log scale, so each octave of partials gets its own colour
   const hueK = (k, P) => Math.log2(k + 1) / Math.log2(P);
+  // ---------- morph pad ----------
+  var morphPad = $("[data-synth-morph-pad]"), morphIn = $("[data-synth-param='morph']"), sweepBtn = $("[data-synth-sweep]");
+  function drawMorph() {
+    if (!morphPad || morphPanel.hidden || !morphProfiles) return;
+    fit(morphPad);
+    const g = morphPad.getContext("2d"), W = morphPad.width, H = morphPad.height, dpr = W / morphPad.clientWidth;
+    const [pa, pb] = morphProfiles, x = morphValue, N = 48, top = 40 * dpr, bot = H - 20 * dpr;
+    g.clearRect(0, 0, W, H);
+    const db = (v) => Math.max(0, 1 + (20 * Math.log10(v + 1e-9)) / 60);
+    const slot = W / N, bw = Math.max(1, slot * 0.62);
+    for (let k = 0; k < N; k++) {
+      const cx = k * slot + slot / 2, a = db(pa[k]), b = db(pb[k]), m = db(pa[k] * (1 - x) + pb[k] * x);
+      // ghosts of the two sounds
+      g.fillStyle = "rgba(233,223,196,0.07)";
+      g.fillRect(cx - bw / 2, bot - (bot - top) * Math.max(a, b), bw, (bot - top) * Math.max(a, b));
+      if (m <= 0) continue;
+      const h = (bot - top) * m, grad = g.createLinearGradient(0, bot - h, 0, bot);
+      grad.addColorStop(0, specCss(hueK(k, N)));
+      grad.addColorStop(1, "rgba(0,0,0,0.2)");
+      g.fillStyle = grad;
+      g.globalAlpha = 0.55 + 0.45 * m;
+      g.fillRect(cx - bw / 2, bot - h, bw, h);
+      g.globalAlpha = 1;
+    }
+    // the handle
+    const hx = x * W;
+    const glow = g.createLinearGradient(hx - 40 * dpr, 0, hx + 40 * dpr, 0);
+    glow.addColorStop(0, "rgba(233,223,196,0)"); glow.addColorStop(0.5, "rgba(233,223,196,0.16)"); glow.addColorStop(1, "rgba(233,223,196,0)");
+    g.fillStyle = glow; g.fillRect(hx - 40 * dpr, 0, 80 * dpr, H);
+    g.fillStyle = "#efe6cd"; g.fillRect(hx - dpr, 0, 2 * dpr, H);
+    g.font = `${11 * dpr}px ui-monospace, monospace`; g.textAlign = "center"; g.fillStyle = "#efe6cd";
+    g.fillText(`${Math.round(x * 100)}%`, Math.min(W - 20 * dpr, Math.max(20 * dpr, hx)), H - 6 * dpr);
+  }
+  function setMorph(v) {
+    morphIn.value = String(Math.round(Math.max(0, Math.min(1, v)) * 100));
+    morphIn.dispatchEvent(new Event("input"));
+  }
+  if (morphPad) {
+    const at = (e) => { const r = morphPad.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
+    morphPad.addEventListener("pointerdown", (e) => { stopSweep(); morphPad.setPointerCapture(e.pointerId); setMorph(at(e)); wake(); });
+    morphPad.addEventListener("pointermove", (e) => { if (morphPad.hasPointerCapture(e.pointerId)) setMorph(at(e)); });
+    morphPad.addEventListener("wheel", (e) => { e.preventDefault(); stopSweep(); setMorph(morphValue + (e.deltaY + e.deltaX) / 1000); }, { passive: false });
+    morphPad.addEventListener("dblclick", () => setMorph(0.5));
+    new ResizeObserver(() => drawMorph()).observe(morphPad);
+  }
+  var sweep = 0;
+  function stopSweep() { if (sweep) { cancelAnimationFrame(sweep); sweep = 0; sweepBtn.setAttribute("aria-pressed", "false"); } }
+  sweepBtn && sweepBtn.addEventListener("click", () => {
+    if (sweep) return stopSweep();
+    sweepBtn.setAttribute("aria-pressed", "true");
+    const phase0 = Math.acos(1 - 2 * morphValue), t0 = performance.now();
+    const step = (t) => { setMorph((1 - Math.cos(phase0 + ((t - t0) / 8000) * 2 * Math.PI)) / 2); sweep = requestAnimationFrame(step); };
+    sweep = requestAnimationFrame(step);
+  });
   function fit(c) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
