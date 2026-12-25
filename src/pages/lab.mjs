@@ -35,7 +35,7 @@ ${pageHead({ title: "Lab", lede: "Instruments, effects and games that run right 
       <div class="lab-tile__body">
         <span class="lab-tile__kind mono">Studio</span>
         <a class="lab-tile__title" href="${url("/lab/patch-bay/")}">Patch bay</a>
-        <p class="lab-tile__sum">All of them on one page: a sequencer and the Color Studio playing Resynth over MIDI, the Wind Generator, a delay, a filter and Roomverb, patched with cables and recorded.</p>
+        <p class="lab-tile__sum">All of them on one page: a sequencer and the Audio Visual Color Project playing Resynth over MIDI, the Wind Generator, a delay, a filter and Roomverb, patched with cables and recorded.</p>
         <a class="more mono" href="${url("/lab/patch-bay/")}">Open ${arrow}</a>
       </div>
     </li>
@@ -83,17 +83,19 @@ const seqPanel = () => html`<div class="seq" data-seq="Sequencer">
       <button class="rv__btn" type="button" data-seq-random>Random</button><button class="rv__btn" type="button" data-seq-clear>Clear</button>
     </div>
   </div>`;
-const avcPanel = () => html`<div class="avc" data-avc="Color Studio">
+const avcPanel = () => html`<div class="avc" data-avc="AV Color">
     <div class="seq__bar">
       <button class="rv__btn seq__play" type="button" data-avc-play aria-pressed="false">Play</button>
-      <span class="avc__tools" role="group" aria-label="Shape">${[["square", "\u25a0"], ["circle", "\u25cf"], ["triangle", "\u25b2"], ["diamond", "\u25c6"]].map(([s, g], i) => html`<button class="rv__btn avc__tool" type="button" data-avc-shape="${s}" aria-pressed="${i === 0}" title="${s}">${g}</button>`)}</span>
-      <span class="avc__swatches" role="group" aria-label="Colour">${["#d7263d", "#f28c28", "#f4c430", "#2e8b57", "#1b4f9c", "#efe6cd"].map((c, i) => html`<button class="avc__swatch" type="button" data-avc-color="${c}" aria-pressed="${i === 4}" aria-label="Colour ${c}"></button>`)}</span>
+      <select class="rv__select avc__piece" data-avc-piece aria-label="Piece"></select>
+      <input type="file" accept=".json,application/json" data-avc-file hidden>
+      <select class="rv__select" data-avc-mode aria-label="How it plays"></select>
     </div>
-    <canvas class="avc__canvas" data-avc-canvas aria-label="Draw shapes: click and drag right; click a shape to remove it"></canvas>
+    <canvas class="avc__canvas" data-avc-canvas aria-label="The piece: click to send the play line there"></canvas>
     <div class="seq__bar">
-      <select class="rv__select" data-avc-key aria-label="Key"></select><select class="rv__select" data-avc-scale aria-label="Scale"></select>
+      <label class="avc__lbl mono">Lines <select class="rv__select" data-avc-lines aria-label="Play lines"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <label class="avc__lbl mono">MIDI in <select class="rv__select" data-avc-in aria-label="What MIDI in does"><option value="jump">jump to phrase</option><option value="light">light shapes</option><option value="input">input only</option></select></label>
+      <span class="pb__grow"></span>
       ${pbknob("voice", "Voice", 60, "data-avc-knob", "data-avc-val")}
-      <span class="pb__grow"></span><button class="rv__btn" type="button" data-avc-clear>Clear</button>
     </div>
   </div>`;
 
@@ -117,7 +119,7 @@ ${pageHead({ title: "Patch bay", lede: "Every browser instrument and effect on o
   <div class="pb__space" data-pb-space>
     <svg class="pb__cables" data-pb-cables aria-hidden="true"></svg>
     ${win("Sequencer", { outs: ["midi"], body: seqPanel() })}
-    ${win("Color Studio", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
+    ${win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
     ${win("Delay", { ins: ["audio"], outs: ["audio"], body: html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-mix", "Mix", 35)}</div>` })}
     ${win("Filter", { ins: ["audio"], outs: ["audio"], body: html`<div class="pb__knobs"><select class="rv__select pb__ftype" data-pb-ftype aria-label="Filter type"><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select>${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}</div>` })}
     ${win("Resynth", { ins: ["midi"], outs: ["audio"], body: synthSection() })}

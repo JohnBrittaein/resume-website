@@ -1,0 +1,12 @@
+# core
+util.js
+project.js
+geometry.js
+phrases.js
+combinatorics.js
+player.js
+commands.js
+draw.js
+examples.js
+# mapping
+mapping.js

@@ -71,7 +71,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   let z = 10;
   // default arrangement: rows of windows; a column entry stacks windows in one slot
   const ROWS = [
-    [["Sequencer", 520], ["Color Studio", 440], [["Delay", "Filter"], "rest"]],
+    [["Sequencer", 520], ["AV Color", 440], [["Delay", "Filter"], "rest"]],
     [["Resynth", "full"]],
     [["Wind Generator", 380], ["Roomverb", "rest"], [["Recorder", "Output"], 200]],
   ];
@@ -202,12 +202,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
 
   // ---------- patches ----------
   const BUILT = {
-    "Sequenced Resynth": { cables: [["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["Color Studio", "Output"]], midi: [["Sequencer", "Resynth"]] },
-    "Color plays Resynth": { cables: [["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["Color Studio", "Resynth"]], knobs: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } },
-    "Sequencer lights the colors": { cables: [["Color Studio", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Color Studio"], ["Sequencer", "Resynth"]] },
+    "Sequenced Resynth": { cables: [["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["AV Color", "Output"]], midi: [["Sequencer", "Resynth"]] },
+    "AV Color plays Resynth": { cables: [["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["AV Color", "Resynth"]], knobs: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } },
+    "Sequencer jumps AV Color": { cables: [["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
     "Storm outside": { cables: [["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { "filter-cut": 45, "filter-res": 30 } },
-    "Straight out": { cables: [["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["Color Studio", "Output"]], midi: [] },
-    "Record everything": { cables: [["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["Color Studio", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Recorder"]], midi: [["Sequencer", "Resynth"]] },
+    "Straight out": { cables: [["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
+    "Record everything": { cables: [["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Recorder"]], midi: [["Sequencer", "Resynth"]] },
   };
   const patchSel = $("[data-pb-patch]");
   let mine = [];
