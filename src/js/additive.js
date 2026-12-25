@@ -239,9 +239,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       const btns = document.createElement("span");
       btns.className = "synth__zone-btns";
       if (z.audio) btns.append(small("Original", `Play the original ${z.name}`, () => playOriginal(z)));
+      if (z.raw) btns.append(small("Trim", `Trim ${z.name}`, () => openTrim(z)));
       btns.append(
         small("Resynthesized", `Play ${z.name} resynthesized`, () => playResynth(z)),
         small("Remove", `Remove ${z.name}`, () => {
+          if (editing && editing.zone === z) closeTrim();
           custom.zones.splice(i, 1);
           changed();
           if (mode === "yours") custom.zones.length ? use(custom) : select("cello");
@@ -297,7 +299,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // ---------- export ----------
   $("[data-synth-export]").addEventListener("click", async () => {
     try {
-      const zones = custom.zones.map(({ audio, sr, ...z }) => z);
+      const zones = custom.zones.map(({ audio, sr, raw, trim, ...z }) => z);
       const buf = await call("encode", { inst: { name: "Instrument", zones } });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([buf], { type: "application/octet-stream" }));
@@ -315,6 +317,56 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   let queue = Promise.resolve(), recordings = 0;
   const enqueue = (job) => { queue = queue.then(job).catch((err) => say(err.message)); };
 
+  // ---------- trimming ----------
+  // Where the sound starts and ends: a 5 ms loudness envelope against the background noise (the
+  // quietest tenth of the recording). Starts 10 ms before the first moment 12 dB above it, so an
+  // attack isn't clipped, and ends 100 ms after the sound sinks back to the background.
+  function autoTrim(mono, sr) {
+    const w = Math.max(1, Math.round(0.005 * sr)), n = Math.floor(mono.length / w);
+    if (n < 8) return [0, mono.length];
+    const env = new Float32Array(n);
+    for (let j = 0; j < n; j++) { let s = 0; for (let i = j * w; i < (j + 1) * w; i++) s += mono[i] * mono[i]; env[j] = Math.sqrt(s / w); }
+    const sorted = Float32Array.from(env).sort(), floor = sorted[Math.floor(n * 0.1)], peak = sorted[n - 1];
+    const on = Math.max(floor * 4, peak * 0.003), off = Math.max(floor * 2, peak * 0.001);
+    let a = 0;
+    while (a < n && env[a] < on) a++;
+    if (a >= n) return [0, mono.length];
+    let b = n - 1;
+    while (b > a && env[b] < off) b--;
+    return [Math.max(0, (a - 2) * w), Math.min(mono.length, (b + 21) * w)];
+  }
+  // a copy of [s, e) with a 2 ms fade in and a 20 ms fade out, so the cut never clicks
+  function cut(x, s, e, sr) {
+    const y = x.slice(s, e), fi = Math.min(y.length >> 2, Math.round(0.002 * sr)), fo = Math.min(y.length >> 2, Math.round(0.02 * sr));
+    for (let i = 0; i < fi; i++) y[i] *= i / fi;
+    for (let i = 0; i < fo; i++) y[y.length - 1 - i] *= i / fo;
+    return y;
+  }
+  const monoOf = (raw) => (raw.right ? raw.left.map((v, i) => 0.5 * (v + raw.right[i])) : raw.left);
+
+  // Analyze [s, e) of a take; the untrimmed take is kept with the sample so the trim can change.
+  async function analyzeTake(raw, s, e, name, replace) {
+    const left = cut(raw.left, s, e, raw.sr), right = raw.right ? cut(raw.right, s, e, raw.sr) : null;
+    const audio = right ? left.map((v, i) => 0.5 * (v + right[i])) : left.slice();
+    root.classList.add("is-busy");
+    say(`Analyzing ${name}\u2026`);
+    try {
+      const z = await call("analyze", { samples: left, right, sr: raw.sr }, right ? [left.buffer, right.buffer] : [left.buffer], (msg) => say(`Analyzing ${name}: ${msg.toLowerCase()}\u2026`));
+      const zone = { ...z, name, audio, sr: raw.sr, raw, trim: [s, e] };
+      if (replace && custom.zones.includes(replace)) {
+        custom.zones.splice(custom.zones.indexOf(replace), 1, zone);
+        custom.zones.sort((a, b) => a.f0 - b.f0);
+        changed();
+        if (mode === "yours") use(custom);
+      } else addZones([zone]);
+      say("");
+    } catch (err) {
+      say(`${name}: ${err.message}`);
+    } finally {
+      root.classList.remove("is-busy");
+    }
+  }
+
   async function addAudio(arrayBuf, name) {
     await wake();
     let decoded;
@@ -325,24 +377,79 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       return;
     }
     // left and right go to the analyzer separately (it works on mid and side)
-    const n = decoded.length, stereoIn = decoded.numberOfChannels > 1;
-    const left = decoded.getChannelData(0).slice();
-    const right = stereoIn ? decoded.getChannelData(1).slice() : null;
-    const mono = new Float32Array(n);
-    for (let i = 0; i < n; i++) mono[i] = right ? 0.5 * (left[i] + right[i]) : left[i];
-    const audioCopy = mono.slice(0, Math.min(n, decoded.sampleRate * 15));
-    root.classList.add("is-busy");
-    say(`Analyzing ${name}\u2026`);
-    try {
-      const z = await call("analyze", { samples: left, right, sr: decoded.sampleRate }, right ? [left.buffer, right.buffer] : [left.buffer], (msg) => say(`Analyzing ${name}: ${msg.toLowerCase()}\u2026`));
-      addZones([{ ...z, name, audio: audioCopy, sr: decoded.sampleRate }]);
-      say("");
-    } catch (err) {
-      say(`${name}: ${err.message}`);
-    } finally {
-      root.classList.remove("is-busy");
-    }
+    const sr = decoded.sampleRate, max = 30 * sr;
+    const raw = { sr, left: decoded.getChannelData(0).slice(0, max), right: decoded.numberOfChannels > 1 ? decoded.getChannelData(1).slice(0, max) : null };
+    const [s, e] = autoTrim(monoOf(raw), sr);
+    await analyzeTake(raw, s, e, name, null);
   }
+
+  // ---------- trim editor ----------
+  const trimEl = $("[data-synth-trim]"), wave = $("[data-synth-wave]"), trimInfo = $("[data-synth-trim-info]");
+  let editing = null;
+  function openTrim(z) {
+    editing = { zone: z, raw: z.raw, mono: monoOf(z.raw), s: z.trim[0], e: z.trim[1], drag: null };
+    $("[data-synth-trim-name]").textContent = z.name;
+    trimEl.hidden = false;
+    drawWave();
+    trimEl.scrollIntoView({ block: "nearest" });
+  }
+  function closeTrim() { editing = null; trimEl.hidden = true; }
+  function drawWave() {
+    if (!editing) return;
+    fit(wave);
+    const g = wave.getContext("2d"), W = wave.width, H = wave.height, { mono, s, e, raw } = editing, n = mono.length;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = FG;
+    for (let x = 0; x < W; x++) {
+      let lo = 0, hi = 0;
+      for (let i = Math.floor((x * n) / W), end = Math.floor(((x + 1) * n) / W); i < end; i++) { const v = mono[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      g.fillRect(x, H / 2 - hi * H * 0.48, 1, Math.max(1, (hi - lo) * H * 0.48));
+    }
+    const xs = (s / n) * W, xe = (e / n) * W;
+    g.fillStyle = "rgba(0, 0, 0, 0.65)";
+    g.fillRect(0, 0, xs, H);
+    g.fillRect(xe, 0, W - xe, H);
+    g.fillStyle = SIGNAL;
+    g.fillRect(xs - 1, 0, 3, H);
+    g.fillRect(xe - 2, 0, 3, H);
+    trimInfo.textContent = `Start ${(s / raw.sr).toFixed(2)} s \u00b7 End ${(e / raw.sr).toFixed(2)} s \u00b7 Length ${((e - s) / raw.sr).toFixed(2)} s`;
+  }
+  const waveAt = (ev) => {
+    const r = wave.getBoundingClientRect();
+    return Math.round(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * editing.mono.length);
+  };
+  wave.addEventListener("pointerdown", (ev) => {
+    if (!editing) return;
+    const at = waveAt(ev);
+    editing.drag = Math.abs(at - editing.s) <= Math.abs(at - editing.e) ? "s" : "e";
+    wave.setPointerCapture(ev.pointerId);
+    wave.dispatchEvent(new PointerEvent("pointermove", ev));
+  });
+  wave.addEventListener("pointermove", (ev) => {
+    if (!editing || !editing.drag) return;
+    const at = waveAt(ev), gap = Math.round(0.05 * editing.raw.sr);
+    if (editing.drag === "s") editing.s = Math.min(at, editing.e - gap);
+    else editing.e = Math.max(at, editing.s + gap);
+    drawWave();
+  });
+  ["pointerup", "pointercancel"].forEach((t) => wave.addEventListener(t, () => { if (editing) editing.drag = null; }));
+  $("[data-synth-trim-auto]").addEventListener("click", () => { [editing.s, editing.e] = autoTrim(editing.mono, editing.raw.sr); drawWave(); });
+  $("[data-synth-trim-play]").addEventListener("click", () => wake().then(() => {
+    const { raw, s, e } = editing, buf = ctx.createBuffer(raw.right ? 2 : 1, e - s, raw.sr);
+    buf.copyToChannel(cut(raw.left, s, e, raw.sr), 0);
+    if (raw.right) buf.copyToChannel(cut(raw.right, s, e, raw.sr), 1);
+    if (playing) try { playing.stop(); } catch {}
+    playing = ctx.createBufferSource();
+    playing.buffer = buf;
+    playing.connect(ctx.destination);
+    playing.start();
+  }));
+  $("[data-synth-trim-apply]").addEventListener("click", () => {
+    const { raw, s, e, zone } = editing;
+    closeTrim();
+    enqueue(() => analyzeTake(raw, s, e, zone.name, zone));
+  });
+  $("[data-synth-trim-cancel]").addEventListener("click", closeTrim);
   async function addFile(f) {
     if (f.size > 40e6) { say(`${f.name} is too big. Use a short clip of one note.`); return; }
     const buf = await f.arrayBuffer();

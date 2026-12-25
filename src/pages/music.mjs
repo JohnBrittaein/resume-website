@@ -116,6 +116,19 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="synth__small" type="button" data-synth-export>Export</button>
     </div>
     <ul class="synth__zones" data-synth-zones></ul>
+    <div class="synth__trim" data-synth-trim hidden>
+      <p class="synth__trim-head"><span class="mono">Trim</span> <span data-synth-trim-name></span></p>
+      <canvas class="synth__wave" data-synth-wave aria-label="Waveform: drag the yellow handles to set the start and end"></canvas>
+      <div class="synth__trim-bar">
+        <span class="mono" data-synth-trim-info></span>
+        <span class="synth__trim-btns">
+          <button class="synth__small" type="button" data-synth-trim-auto>Auto</button>
+          <button class="synth__small" type="button" data-synth-trim-play>Play</button>
+          <button class="synth__small" type="button" data-synth-trim-apply>Apply</button>
+          <button class="synth__small" type="button" data-synth-trim-cancel>Cancel</button>
+        </span>
+      </div>
+    </div>
   </div>
   <p class="synth__info mono" data-synth-info></p>
   <div class="synth__display">
