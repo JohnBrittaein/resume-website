@@ -1175,7 +1175,7 @@
 .synth__morph-on[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-fg); }
 .synth__morph.is-off .synth__morphpad { background: repeating-linear-gradient(90deg, transparent 0 11px, rgba(255, 255, 255, 0.025) 11px 12px); }
 .synth__morph.is-off select { opacity: 0.45; }
-.synth__morphpad { display: block; width: 100%; height: 2.75rem; cursor: ew-resize; touch-action: none; }
+.synth__morphpad { display: block; width: 100%; height: 2.4rem; cursor: ew-resize; touch-action: none; }
 .synth .synth__morph select { height: 100%; padding: 0 0.6rem; border: 0; border-radius: 0; background-color: #0e0e11; font-size: 0.78rem; }
 .synth .synth__morph-b { border-left: 1px solid rgba(255, 255, 255, 0.1); }
 .synth .synth__morph select:hover { background-color: #15151a; }
@@ -1211,15 +1211,15 @@
 .synth__trim-btns { display: flex; flex-wrap: wrap; gap: 0.3rem; }
 
 /* screens */
-.synth__display { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.75rem; }
+.synth__display { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
 /* morph bar, sample list and screens share a fixed height, so switching instruments doesn't resize the panel */
-.synth__stage { display: flex; flex-direction: column; min-height: calc(clamp(110px, 12vw, 150px) + 0.75rem); }
+.synth__stage { display: flex; flex-direction: column; min-height: calc(clamp(96px, 10vw, 128px) + 0.6rem); }
 .synth__stage > .synth__display { flex: 1 1 auto; grid-auto-rows: 1fr; min-height: 64px; }
 .synth.no-screens .synth__stage { min-height: 0; }
 .synth__zones { max-height: 9rem; overflow-y: auto; }
 @media (min-width: 861px) {
   /* the sample list takes the left screen's place, and trimming takes both */
-  .synth__stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr); column-gap: 0.75rem; height: calc(clamp(110px, 12vw, 150px) + 0.75rem); min-height: 0; }
+  .synth__stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr); column-gap: 0.75rem; height: calc(clamp(96px, 10vw, 128px) + 0.6rem); min-height: 0; }
   .synth.no-screens .synth__stage { height: auto; }
   .synth__stage > .synth__morph { grid-column: 1 / -1; }
   .synth__stage > .synth__display { grid-column: 1 / -1; grid-row: 2; }
@@ -1244,18 +1244,18 @@
 .synth__bars.is-drawing { cursor: crosshair; touch-action: none; }
 
 /* knobs in labelled groups */
-.synth__controls { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.75rem 0; }
-.synth__break { flex-basis: 100%; height: 0; margin-top: -0.6rem; }
+.synth__controls { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.5rem 0; }
+.synth__row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .knob.is-learning .knob__dial { animation: synth-learn 0.8s ease-in-out infinite alternate; }
 @keyframes synth-learn { from { box-shadow: 0 0 0 0 rgba(233, 223, 196, 0); } to { box-shadow: 0 0 0 4px rgba(233, 223, 196, 0.5); } }
 .synth__morph.is-learning { outline: 2px solid var(--sel-line); }
 .synth__hint { margin: 0.2rem 0; font-size: 0.72rem; color: var(--muted); text-transform: none; }
-.synth__group { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.4rem 0.6rem 0.45rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.18); flex: 1 1 auto; }
-.synth__glabel { font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.synth__group { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.5rem 0.35rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.18); flex: 1 1 auto; }
+.synth__glabel { font-family: var(--font-mono); font-size: 0.58rem; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .synth__knobs { display: flex; align-items: center; justify-content: space-around; gap: 0.6rem; }
-.knob { position: relative; display: grid; justify-items: center; gap: 0.1rem; width: 4.3rem; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
+.knob { position: relative; display: grid; justify-items: center; gap: 0.1rem; width: 3.9rem; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
 .knob__input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-.knob__dial { width: 3.1rem; height: 3.1rem; touch-action: none; }
+.knob__dial { width: 2.8rem; height: 2.8rem; touch-action: none; }
 .knob__dial::before { content: none; }
 .knob__track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 4; stroke-linecap: round; }
 .knob__arc { fill: none; stroke: var(--signal); stroke-width: 4; stroke-linecap: round; }
@@ -1350,8 +1350,11 @@
   .synth__zone-btns { flex-wrap: wrap; }
   .knob { width: 3.2rem; }
   .synth__controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
-  .synth__group:first-child { grid-column: 1 / -1; }
-  .synth__break { display: none; }
+  .synth__group { grid-column: 1 / -1; }
+  .synth__group:has([data-synth-param="cutoff"]), .synth__group:has([data-synth-param="attack"]) { grid-column: auto; }
+  .synth__row { display: contents; }
+  .synth .synth__group--oct { flex-direction: row; justify-content: center; gap: 0.75rem; }
+  .synth .synth__group--oct .synth__oct { flex-direction: row; gap: 0.5rem; }
   .synth__group { padding: 0.35rem 0.4rem; min-width: 0; }
   .synth__knobs { gap: 0.15rem; flex-wrap: wrap; justify-content: space-evenly; }
   .knob { width: 2.9rem; }
