@@ -12,9 +12,9 @@ export default {
   cover: "/images/music/roomverb.png",
   coverAlt: "Roomverb floor plan with echo paths between the speaker and the listener",
   description:
-    "Roomverb works out how a room would sound from its shape. Draw the floor plan by dragging the corners, set the ceiling height, choose what the walls, floor and ceiling are made of, and place the speaker and the listener. Then play a clap, a file or your microphone through it.\n\n" +
-    "The first echoes are calculated exactly: every path the sound can take off one, two or three surfaces on its way to each ear, with each material taking away more of the highs or lows. The orange lines on the plan are the single bounces. After that the echoes blur into a tail, which fades at the rate the room's size and materials give (Sabine's formula), separately for low, middle and high frequencies. A bathroom rings bright and short, carpet and curtains go dead, and a stone cathedral holds a note for seconds.",
+    "Roomverb works out how a room would sound from its shape. Draw the floor plan by dragging the corners, set the ceiling height, choose what the walls, floor and ceiling are made of, and place the speaker and a pair of microphones. Then play a clap, a recording, a file or your own microphone through it.\n\n" +
+    "The first echoes are calculated exactly: every path the sound can take off the walls, floor and ceiling on its way to each microphone, up to five bounces, with each material and the air taking away more of the highs or lows, in eight frequency bands. The two microphones are a real stereo pair, so each echo arrives from its own direction: the orange lines on the plan are the single bounces. Once the echoes are too many to trace, they blend into a tail that fades at the rate the room's volume and absorption give (Eyring's formula, with air absorption), separately in each band. A bathroom rings bright and short, carpet and curtains go dead, a metal tank rings for seconds, and a stone cathedral holds a note for ten.",
   role: "Sole developer.",
   tools: ["JavaScript (Web Audio)"],
-  skills: ["Room acoustics", "Digital signal processing", "Interface design"],
+  skills: ["Room acoustics", "Image-source method", "Stereo microphone technique", "Digital signal processing"],
 };

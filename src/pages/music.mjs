@@ -96,7 +96,7 @@ const meterSegs = () => html`${Array.from({ length: 18 }, () => html`<i></i>`)}`
 const windSection = () => html`<section class="wind" data-wind="${url("/wind/")}" aria-labelledby="wind-title">
   <h2 class="wind__title" id="wind-title">&lt;Wind Generator&gt;</h2>
   <p class="wind__stamp">Classified</p>
-  <div class="wind__row">${wknob("air", "Air", 50)}${wknob("open", "Openness", 50)}${wknob("pitch", "Pitch", 40, true)}${wknob("body", "Body", 50)}</div>
+  <div class="wind__row">${wknob("air", "Air", 50)}${wknob("open", "Openness", 50)}${wknob("pitch", "Pitch", 50, true)}${wknob("body", "Body", 50)}</div>
   <div class="wind__turb">
     <span class="wind__turb-title">Turbulence</span>
     <div class="wind__turb-row">${wknob("speed", "Speed", 35)}<span class="wind__led" data-wind-led></span>${wknob("intensity", "Intensity", 45)}</div>
@@ -112,8 +112,8 @@ const windSection = () => html`<section class="wind" data-wind="${url("/wind/")}
     <span class="wind__gov">Property of US Government</span>
     <button class="wind__color" type="button" data-wind-color title="Noise colour">Pink</button>
   </div>
-  <div class="wind__snaps" role="group" aria-label="Snapshots">${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<button type="button" data-wind-snap="${s}" aria-pressed="false">${s}</button>`)}</div>
-</section>`;
+</section>
+<div class="wind__snaps" role="group" aria-label="Wind Generator snapshots">${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<button type="button" data-wind-snap="${s}" aria-pressed="false">${s}</button>`)}</div>`;
 
 // Roomverb (src/js/roomverb.js): draw a room, hear it.
 const rvknob = (name, label, value, out) => html`<label class="rv__knob" data-rv-knob="${name}" data-ac-knob>
@@ -121,10 +121,10 @@ const rvknob = (name, label, value, out) => html`<label class="rv__knob" data-rv
       <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="rv__rim" cx="24" cy="24" r="19"/><line class="rv__ptr" x1="24" y1="9" x2="24" y2="18" data-ac-pointer/></svg>
       <output class="rv__val" data-rv-${out}></output><span class="rv__lbl">${label}</span>
     </label>`;
-const roomverbSection = () => html`<section class="rv" data-roomverb aria-labelledby="rv-title">
+const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/roomverb/")}" data-rv-audio="${url("/audiofiles/additive-resynthesis/")}" aria-labelledby="rv-title">
   <div class="rv__top">
     <h2 class="rv__name" id="rv-title">Roomverb</h2>
-    <div class="rv__rooms" role="group" aria-label="Room">${["Studio", "Living room", "Bathroom", "L-shape", "Hall", "Cathedral", "Corridor"].map((r) => html`<button class="rv__btn" type="button" data-rv-room="${r}" aria-pressed="false">${r}</button>`)}</div>
+    <div class="rv__rooms" role="group" aria-label="Room">${["Studio", "Living room", "Bathroom", "L-shape", "Metal tank", "Hall", "Cathedral", "Corridor"].map((r) => html`<button class="rv__btn" type="button" data-rv-room="${r}" aria-pressed="false">${r}</button>`)}</div>
     <div class="rv__source">
       <select class="rv__select" data-rv-source aria-label="Source"></select>
       <button class="rv__btn rv__play" type="button" data-rv-play aria-pressed="false">Play</button>
@@ -138,12 +138,13 @@ const roomverbSection = () => html`<section class="rv" data-roomverb aria-labell
       <label class="rv__mat"><span>Walls</span><select class="rv__select" data-rv-mat="walls"></select></label>
       <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>
       <label class="rv__mat"><span>Ceiling</span><select class="rv__select" data-rv-mat="ceiling"></select></label>
+      <label class="rv__mat"><span>Mics</span><select class="rv__select" data-rv-mic><option value="ortf">ORTF pair (cardioids)</option><option value="ab">Spaced pair (omnis, 60 cm)</option></select></label>
       <dl class="rv__stats"><div><dt>Decay</dt><dd data-rv-rt></dd></div><div><dt>Volume</dt><dd data-rv-vol></dd></div><div><dt>Direct</dt><dd data-rv-echo></dd></div></dl>
       <canvas class="rv__ir" data-rv-ir aria-label="Impulse response"></canvas>
       <button class="rv__btn" type="button" data-rv-hear-ir title="Play the room's impulse response">Hear the room</button>
     </div>
   </div>
-  <p class="rv__status mono" data-rv-status aria-live="polite">Drag the corners, the speaker and the listener. Double-click a wall to add a corner.</p>
+  <p class="rv__status mono" data-rv-status aria-live="polite">Drag the corners, the speaker and the mics. Double-click a wall to add a corner, right-click a corner to remove it.</p>
 </section>`;
 
 // Playable additive synth (src/js/additive.js, public/synth/).

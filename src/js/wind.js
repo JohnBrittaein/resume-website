@@ -28,13 +28,15 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
       const peak = ctx.createBiquadFilter(); peak.type = "peaking";
       const soft = ctx.createBiquadFilter(); soft.type = "lowpass"; soft.frequency.value = 3500; soft.Q.value = 0.707;
       const out = ctx.createGain();
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -6; lim.knee.value = 3; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.15;
       const split = ctx.createChannelSplitter(2), mL = ctx.createAnalyser(), mR = ctx.createAnalyser();
       mL.fftSize = mR.fftSize = 1024;
-      noise.connect(input).connect(hp).connect(body).connect(peak).connect(soft).connect(out);
-      out.connect(ctx.destination);
-      out.connect(split); split.connect(mL, 0); split.connect(mR, 1);
+      noise.connect(input).connect(hp).connect(body).connect(peak).connect(soft).connect(out).connect(lim);
+      lim.connect(ctx.destination);
+      lim.connect(split); split.connect(mL, 0); split.connect(mR, 1);
       nodes = { ctx, noise, input, body, peak, out, mL, mR };
-      AudioCore.publish("Wind Generator", out);
+      AudioCore.publish("Wind Generator", lim);
       apply(true);
       return nodes;
     })();
@@ -42,13 +44,14 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
   }
 
   // ---------- turbulence: smooth random drift (cosine-interpolated random targets) ----------
-  const drift = ["air", "pitch", "body", "open"].map(() => ({ a: 0, b: Math.random() * 2 - 1, t: 1 }));
-  let mod = [0, 0, 0, 0], last = performance.now();
+  const drift = ["air", "pitch", "body", "open", "gust"].map(() => ({ a: 0, b: Math.random() * 2 - 1, t: 1 }));
+  const RATE = [0.6, 2.4, 1.2, 1.0, 0.45];
+  let mod = [0, 0, 0, 0, 0], last = performance.now();
   function stepTurbulence(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const rate = lerpExp(0.05, 3, val.speed / 100); // new targets per second
     drift.forEach((d, i) => {
-      d.t += dt * rate * (0.7 + 0.3 * i / 3);
+      d.t += dt * rate * RATE[i];
       if (d.t >= 1) { d.t -= 1; d.a = d.b; d.b = Math.random() * 2 - 1; }
       mod[i] = d.a + (d.b - d.a) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, d.t)));
     });
@@ -60,16 +63,17 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
     if (!nodes) return;
     const I = val.intensity / 100, t = nodes.ctx.currentTime, tc = now === true ? 0.01 : 0.05;
     const air = Math.max(0, Math.min(1, val.air / 100 + mod[0] * I * 0.45));
-    const pitch = Math.max(0, Math.min(1, val.pitch / 100 + mod[1] * I * 0.35));
+    const pitch = Math.max(0, Math.min(1, val.pitch / 100 + mod[1] * I * 0.28));
     const body = Math.max(0, Math.min(1, val.body / 100 + mod[2] * I * 0.3));
     const open = Math.max(0, Math.min(1, val.open / 100 + mod[3] * I * 0.2));
     nodes.peak.gain.setTargetAtTime(air * 30, t, tc);                       // Air: boost of the peak
-    nodes.peak.Q.setTargetAtTime(lerpExp(28, 0.6, open), t, tc);            // Openness: wide open = low resonance
-    nodes.peak.frequency.setTargetAtTime(lerpExp(140, 2600, pitch), t, tc); // Pitch: centre frequency
-    nodes.body.frequency.setTargetAtTime(lerpExp(250, 12000, body), t, tc); // Body: first low-pass
+    nodes.peak.Q.setTargetAtTime(lerpExp(8, 0.8, open), t, tc);             // Openness: wide open = low resonance
+    nodes.peak.frequency.setTargetAtTime(lerpExp(250, 3000, pitch), t, tc); // Pitch: centre frequency
+    nodes.body.frequency.setTargetAtTime(lerpExp(200, 4000, body), t, tc);  // Body: first low-pass
     // more air also means more wind overall
-    nodes.input.gain.setTargetAtTime((val.input / 100) * (0.25 + 0.75 * air), t, tc);
-    nodes.out.gain.setTargetAtTime(on ? Math.pow(val.output / 100, 2) * 0.5 : 0, t, 0.03);
+    // gusts swell and drop the level as well (about +/-6 dB at the default Intensity)
+    nodes.input.gain.setTargetAtTime((val.input / 100) * (0.25 + 0.75 * air) * Math.pow(10, (32 * I * mod[4]) / 20), t, 0.15);
+    nodes.out.gain.setTargetAtTime(on ? Math.pow(val.output / 100, 2) * 0.35 : 0, t, 0.03);
     nodes.noise.port.postMessage({ width: val.width / 100 });
     windLevel = air;
   }
@@ -124,15 +128,15 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
     if (nodes) nodes.noise.port.postMessage({ pink });
   });
   const SNAP = {
-    "Windy Field": { air: 45, open: 88, pitch: 32, body: 55, speed: 18, intensity: 35, width: 75 },
-    "Poorly Sealed Window": { air: 82, open: 8, pitch: 72, body: 62, speed: 30, intensity: 40, width: 35 },
-    "Storms Coming": { air: 62, open: 55, pitch: 22, body: 30, speed: 42, intensity: 65, width: 70 },
-    Hurricane: { air: 100, open: 50, pitch: 48, body: 78, speed: 92, intensity: 95, width: 90, input: 90 },
+    "Windy Field": { air: 45, open: 85, pitch: 42, body: 48, speed: 20, intensity: 35, width: 70, input: 80 },
+    "Poorly Sealed Window": { air: 85, open: 5, pitch: 72, body: 70, speed: 30, intensity: 40, width: 35, input: 75 },
+    "Storms Coming": { air: 62, open: 50, pitch: 35, body: 32, speed: 45, intensity: 65, width: 70, input: 85 },
+    Hurricane: { air: 100, open: 45, pitch: 55, body: 72, speed: 90, intensity: 95, width: 90, input: 90 },
   };
-  $$("[data-wind-snap]").forEach((b) => b.addEventListener("click", async () => {
+  [...document.querySelectorAll("[data-wind-snap]")].forEach((b) => b.addEventListener("click", async () => {
     const s = SNAP[b.dataset.windSnap];
     for (const [k, v] of Object.entries(s)) if (knobs[k]) knobs[k].set(v);
-    $$("[data-wind-snap]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    [...document.querySelectorAll("[data-wind-snap]")].forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     if (!nodes || !on) onBtn.click();
   }));
 });
