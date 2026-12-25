@@ -133,6 +133,7 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
     <input type="file" accept=".json,application/json" data-rv-import hidden>
     <span class="rv__grow"></span>
     <div class="rv__source">
+      <button class="rv__btn" type="button" data-rv-live aria-pressed="true" title="Show the sound moving through the room">Show sound</button>
       <select class="rv__select" data-rv-source aria-label="Source"></select>
       <button class="rv__btn rv__play" type="button" data-rv-play aria-pressed="false">Play</button>
       <input type="file" accept="audio/*" data-rv-file hidden>

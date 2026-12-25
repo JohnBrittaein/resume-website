@@ -9,6 +9,8 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
   const $$ = (s) => [...root.querySelectorAll(s)];
   const status = $("[data-rv-status]");
   const say = (t) => { status.textContent = t; };
+  // absorption around 500 Hz-1 kHz, for the live view (the worker has the full per-band tables)
+  const ABSORB = { Concrete: 0.02, Brick: 0.035, Stone: 0.035, Tile: 0.015, Metal: 0.02, Plaster: 0.055, Drywall: 0.045, Wood: 0.085, Glass: 0.035, Carpet: 0.63, Curtains: 0.62, "Acoustic panels": 0.92 };
   const MATERIALS = ["Concrete", "Brick", "Stone", "Tile", "Metal", "Plaster", "Drywall", "Wood", "Glass", "Carpet", "Curtains", "Acoustic panels"];
   const rect = (w, d) => [[0, 0], [w, 0], [w, d], [0, d]];
   const ROOMS = {
@@ -78,6 +80,7 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     input.connect(dry).connect(out); wet.connect(out);
     A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null };
     AudioCore.register("Roomverb", { out, in: input });
+    A.meter = ctx.createAnalyser(); A.meter.fftSize = 512; input.connect(A.meter);
     setMix();
     if (latest && latest.sr === ctx.sampleRate) applyIR(latest); else request();
     return A;
@@ -368,6 +371,80 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
   }
   new ResizeObserver(() => { fit = null; drawPlan(); drawIR(); }).observe(plan);
 
+  // ---------- live: the sound moving through the room ----------
+  // Whatever goes into Roomverb sends particles out of the speaker in every direction, more for louder sound.
+  // Each one flies straight, bounces off the walls at the mirror angle and loses energy there (the wall material);
+  // the floor and ceiling take energy as it goes (about one bounce off one of them per ceiling height travelled).
+  // Slowed down so it takes about 1.2 s to cross the room.
+  const liveBtn = $("[data-rv-live]");
+  let live = true, parts = [], micGlow = 0, lastT = performance.now();
+  const td = new Float32Array(512);
+  liveBtn.addEventListener("click", () => { live = !live; liveBtn.setAttribute("aria-pressed", String(live)); if (!live) { parts = []; drawPlan(); } });
+  function speedNow() { const xs = room.pts.map((p) => p[0]), ys = room.pts.map((p) => p[1]); return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 1.2; }
+  function spawn(n) {
+    for (let i = 0; i < n && parts.length < 1800; i++) {
+      const a = Math.random() * 2 * Math.PI;
+      parts.push({ x: src[0], y: src[1], dx: Math.cos(a), dy: Math.sin(a), e: 1, b: 0, px: src[0], py: src[1] });
+    }
+  }
+  function stepParts(dt) {
+    const v = speedNow(), walls = room.pts.map((p, i) => [p, room.pts[(i + 1) % room.pts.length]]);
+    const aw = ABSORB[room.walls] ?? 0.05, afc = ((ABSORB[room.floor] ?? 0.05) + (ABSORB[room.ceiling] ?? 0.05)) / 2;
+    const furn = (room.furn / 100) * 0.35;
+    let near = 0;
+    for (const p of parts) {
+      p.px = p.x; p.py = p.y;
+      let left = v * dt, guard = 0;
+      while (left > 1e-6 && guard++ < 4) {
+        const qx = p.x + p.dx * left, qy = p.y + p.dy * left;
+        let best = null, bt = 1;
+        for (const [a, b] of walls) {
+          const sx = b[0] - a[0], sy = b[1] - a[1], den = (qx - p.x) * sy - (qy - p.y) * sx;
+          if (Math.abs(den) < 1e-12) continue;
+          const t = ((a[0] - p.x) * sy - (a[1] - p.y) * sx) / den, u = ((a[0] - p.x) * (qy - p.y) - (a[1] - p.y) * (qx - p.x)) / den;
+          if (t > 1e-6 && t < bt && u >= 0 && u <= 1) { bt = t; best = [sx, sy]; }
+        }
+        if (!best) { p.x = qx; p.y = qy; break; }
+        p.x += p.dx * left * bt; p.y += p.dy * left * bt; left *= 1 - bt;
+        const L = Math.hypot(best[0], best[1]), nx = -best[1] / L, ny = best[0] / L, dot = p.dx * nx + p.dy * ny;
+        p.dx -= 2 * dot * nx; p.dy -= 2 * dot * ny;
+        p.x += p.dx * 1e-4; p.y += p.dy * 1e-4;
+        p.e *= 1 - aw; p.b++;
+      }
+      // floor and ceiling, furniture, and air along the way
+      p.e *= Math.pow(1 - afc, (v * dt) / room.h) * Math.pow(1 - furn, (v * dt) / Math.max(2, room.h * 2));
+      if (Math.hypot(p.x - lis[0], p.y - lis[1]) < 0.35 + 0.02 * v * dt) near += p.e;
+    }
+    parts = parts.filter((p) => p.e > 0.015 && inside(room.pts, p.x, p.y));
+    micGlow = Math.min(1, micGlow * 0.85 + near * 0.08);
+  }
+  function drawParts() {
+    const f = view();
+    pg.lineCap = "round";
+    for (const p of parts) {
+      const [x0, y0] = toPx([p.px, p.py]), [x1, y1] = toPx([p.x, p.y]), a = Math.min(1, Math.sqrt(p.e));
+      pg.strokeStyle = p.b === 0 ? `rgba(255,255,255,${a})` : p.b === 1 ? `rgba(255,170,90,${a})` : `rgba(120,190,255,${a * 0.85})`;
+      pg.lineWidth = 1.5 + a; pg.beginPath(); pg.moveTo(x0, y0); pg.lineTo(x1, y1); pg.stroke();
+    }
+    if (micGlow > 0.02) { const [lx, ly] = toPx(lis); pg.fillStyle = `rgba(143,211,255,${micGlow * 0.6})`; pg.beginPath(); pg.arc(lx, ly, 14 + 10 * micGlow, 0, 2 * Math.PI); pg.fill(); }
+    pg.fillStyle = "rgba(233,223,196,0.55)"; pg.font = "10px ui-monospace, monospace"; pg.textAlign = "right";
+    pg.fillText(`sound slowed \u00d7${Math.round(343 / speedNow())}`, plan.clientWidth - 8, plan.clientHeight - 8);
+  }
+  (function liveLoop(now) {
+    requestAnimationFrame(liveLoop);
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    if (!live || !room) return;
+    if (A && A.meter) {
+      A.meter.getFloatTimeDomainData(td);
+      let s = 0; for (const x of td) s += x * x;
+      const rms = Math.sqrt(s / td.length);
+      if (rms > 0.003) spawn(Math.round(Math.min(60, rms * 400)));
+    }
+    if (!parts.length && micGlow < 0.02) return;
+    stepParts(dt);
+    drawPlan(); drawParts();
+  })(lastT);
+
   // ---------- impulse response display: left channel up, right channel down ----------
   const irc = $("[data-rv-ir]"), ig = irc.getContext("2d");
   function drawIR() {
@@ -386,7 +463,7 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     });
     ig.fillStyle = "rgba(233,223,196,0.7)"; ig.font = "10px ui-monospace, monospace"; ig.textAlign = "left";
     ig.fillText(`Low ${latest.T[1].toFixed(1)} s  Mid ${latest.T[3].toFixed(1)} s  High ${latest.T[6].toFixed(1)} s`, 6, 11);
-    ig.textAlign = "right"; ig.fillText(`${(n / sr).toFixed(1)} s`, W - 4, 11);
+    ig.textAlign = "left"; ig.fillText(`${(n / sr).toFixed(1)} s`, 6, H - 5);
   }
 
   root.addEventListener("ac-open", () => audio());
