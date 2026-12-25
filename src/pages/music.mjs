@@ -131,13 +131,15 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     </div>
   </div>
   <div class="synth__controls">
-    ${slider("limit", "Partials", 1, 64, 64)}
+    ${slider("limit", "Partials", 1, 128, 128)}
     ${slider("attack", "Attack", 0, 100, 0)}
     ${slider("release", "Release", 0, 100, 35)}
     ${slider("bright", "Brightness", -100, 100, 0)}
     ${slider("stretch", "Stretch", 0, 100, 0)}
     ${slider("speed", "Speed", -100, 100, 0)}
     ${slider("noise", "Noise", 0, 200, 100)}
+    ${slider("formant", "Formant", 0, 100, 100)}
+    ${slider("vibrato", "Vibrato", 0, 100, 0)}
     ${slider("glide", "Glide", 0, 100, 0)}
     ${slider("width", "Width", 0, 200, 100)}
     ${slider("room", "Room", 0, 100, 0)}

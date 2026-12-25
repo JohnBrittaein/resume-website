@@ -46,7 +46,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- audio ----------
   let ctx = null, node = null, ready = null;
-  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, bright: 0, stretch: 0, glide: 0, width: 1, room: 0 };
+  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0 };
   let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
@@ -462,6 +462,12 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (cmd === 0x90 && d2 > 0) noteOn("m" + d1, d1, d2);
     else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff("m" + d1);
     else if (cmd === 0xb0 && d1 === 64) setPedal(d2 >= 64);
+    else if (cmd === 0xe0) { params.bend = (((d2 << 7) | d1) - 8192) / 8192 * 2; post({ type: "param", name: "bend", value: params.bend }); }
+    else if (cmd === 0xb0 && d1 === 1) {
+      const v = Math.round((d2 / 127) * 100), input = $("[data-synth-param='vibrato']");
+      input.value = v;
+      input.dispatchEvent(new Event("input"));
+    }
     else if (cmd === 0xb0 && (d1 === 120 || d1 === 123)) { post({ type: "panic" }); held.clear(); sustained.clear(); keyEls.forEach((k) => k.classList.remove("is-down")); }
   }
 
@@ -476,6 +482,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     speed: { value: (v) => Math.pow(4, v / 100), show: (x) => `${x.toFixed(2)}\u00d7` },
     noise: { value: (v) => v / 100, show: (x, v) => `${v}%` },
     width: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    formant: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    vibrato: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
     room: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
     glide: { value: (v) => (v > 0 ? 0.01 * Math.pow(100, (v - 1) / 99) : 0), show: (x) => (x === 0 ? "Off" : x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
     morph: { value: (v) => v / 100, show: (x, v) => `${v}%` },
@@ -579,7 +587,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const css = getComputedStyle(root);
   const color = (v, fb) => css.getPropertyValue(v).trim() || fb;
   const SIGNAL = color("--signal", "#ffd900"), FG = color("--fg", "#f2f2f2"), MUTED = color("--muted", "#a7abc0");
-  const shown = new Float32Array(64);
+  const shown = new Float32Array(128);
   const rgb = (c) => {
     const m = c.match(/^#([0-9a-f]{6})$/i);
     if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
@@ -653,7 +661,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     fit(barsCanvas);
     const b = barsCanvas.getContext("2d"), W = barsCanvas.width, H = barsCanvas.height;
     b.clearRect(0, 0, W, H);
-    const P = 64, gap = Math.max(1, (W / P) * 0.18), bw = W / P - gap;
+    const P = inst && inst.zones.concat(inst.zonesB || []).some((z) => z.partials > 64) ? 128 : 64;
+    const gap = Math.max(1, (W / P) * 0.18), bw = W / P - gap;
     for (let k = 0; k < P; k++) {
       const a = meter && meter.amps[k] ? meter.amps[k] : 0;
       const target = a > 0 ? Math.max(0, 1 + (20 * Math.log10(a * 4)) / 60) : 0; // 60 dB scale

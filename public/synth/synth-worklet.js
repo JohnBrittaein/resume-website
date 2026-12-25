@@ -58,6 +58,15 @@ class Reader {
     // Harmonic sounds (new analysis): harmonics follow the fundamental exactly, so the way they
     // line up never drifts; extra non-harmonic partials keep their own frequencies.
     if (zone.lockRatios) this.lock = Float32Array.from(zone.lockRatios);
+    // Formant preservation only makes sense for a rich spectrum shaped by a body (strings, voices,
+    // reeds): at least 6 partials within 30 dB of the strongest. A glass or a bell is the resonator
+    // itself, so it transposes as a whole.
+    {
+      const P = zone.partials, mean = new Float64Array(P);
+      for (let r = 0; r < zone.rows; r++) for (let k = 0; k < P; k++) mean[k] += zone.amps[r * P + k];
+      const top = Math.max(...mean);
+      this.rich = mean.filter((v) => v > top * 0.03).length >= 6;
+    }
     this.tpos = 0;
     this.trate = zone.transient ? (zone.transient.sr / sampleRate) * Math.min(2, Math.max(0.5, voiceFreq / zone.f0)) : 0;
     if (zone.noise) {
@@ -72,28 +81,83 @@ class Reader {
       for (let b = 0; b < zone.noiseBands; b++) this.perHz[b] = zone.f0 / (E[b + 1] - E[b]);
     }
   }
-  ampsAt(pos, out, table, width) {
+  // amps (this row) -> loudness at the partials' new frequencies, blended with the original by F
+  formant(amps, row, tr, F, out) {
+    const z = this.zone, P = z.partials, R = z.ratios, lock = this.lock;
+    const xs = this.fx || (this.fx = new Float64Array(P)), ys = this.fy || (this.fy = new Float64Array(P));
+    let n = 0;
+    for (let k = 0; k < P; k++) {
+      if (lock && !lock[k]) continue; // extra non-harmonic partials aren't part of the envelope
+      const a = amps[k];
+      if (a <= 1e-6) continue;
+      const x = lock ? lock[k] : R[row * P + k];
+      if (n && x <= xs[n - 1]) continue;
+      xs[n] = x; ys[n] = Math.log(a); n++;
+    }
+    for (let k = 0; k < P; k++) {
+      const a = amps[k];
+      if (!n || (lock && !lock[k])) { out[k] = a; continue; }
+      const x = (lock ? lock[k] : R[row * P + k]) * tr;
+      let e;
+      if (x <= xs[0]) e = ys[0];
+      else if (x >= xs[n - 1]) e = x > xs[n - 1] * 1.05 ? -Infinity : ys[n - 1];
+      else {
+        let lo = 0, hi = n - 1;
+        while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+        e = ys[lo] + ((ys[hi] - ys[lo]) * (x - xs[lo])) / (xs[hi] - xs[lo]);
+      }
+      const E = Math.exp(e);
+      out[k] = F >= 1 ? E : Math.pow(a, 1 - F) * Math.pow(E, F);
+    }
+  }
+  readRow(pos, out, table, width) {
     const rows = this.zone.rows, i = Math.floor(pos);
     if (i >= rows - 1) {
       if (i === rows - 1) for (let k = 0; k < width; k++) out[k] = table[i * width + k];
-      else out.fill(0);
+      else out.fill(0, 0, width);
       return out;
     }
     const f = pos - i;
     for (let k = 0; k < width; k++) out[k] = table[i * width + k] * (1 - f) + table[(i + 1) * width + k] * f;
     return out;
   }
+  // A row of any table at pos, with two crossfades: near the loop end it blends in the matching
+  // point near the loop start (a forward loop, no reversing), and just after a release it blends
+  // from where the note was into its recorded ending.
+  ampsAt(pos, out, table, width) {
+    this.readRow(pos, out, table, width);
+    if (!this.xb || this.xb.length < width) this.xb = new Float32Array(Math.max(width, 128));
+    const loop = this.zone.loop;
+    if (this.looping && loop) {
+      const [a, b] = loop, X = Math.min(10, (b - a) / 3);
+      if (pos > b - X) {
+        const w = (pos - (b - X)) / X;
+        this.readRow(pos - (b - a), this.xb, table, width);
+        for (let k = 0; k < width; k++) out[k] = out[k] * (1 - w) + this.xb[k] * w;
+      }
+    }
+    if (this.alt && this.alt.w > 0) {
+      const w = this.alt.w;
+      this.readRow(this.alt.pos, this.xb, table, width);
+      for (let k = 0; k < width; k++) out[k] = out[k] * (1 - w) + this.xb[k] * w;
+    }
+    return out;
+  }
   advance(step, held, looping) {
     const loop = this.zone.loop;
-    if (loop && held && looping) {
+    const wasLooping = this.looping;
+    this.looping = !!(loop && held && looping);
+    if (wasLooping && !this.looping && loop && this.pos < loop[1]) {
+      // released inside the loop: crossfade (100 ms) from here into the recorded ending
+      this.alt = { pos: this.pos, w: 1 };
+      this.pos = loop[1];
+    }
+    this.pos += step;
+    if (this.alt) { this.alt.pos += step; this.alt.w -= step / 10; if (this.alt.w <= 0) this.alt = null; }
+    if (this.looping) {
       const [a, b] = loop;
-      if (this.pos < a) this.pos += step;
-      else {
-        this.pos += step * this.dir;
-        if (this.pos > b) { this.pos = 2 * b - this.pos; this.dir = -1; }
-        else if (this.pos < a) { this.pos = 2 * a - this.pos; this.dir = 1; }
-      }
-    } else this.pos += step;
+      if (this.pos >= b) this.pos -= b - a;
+    }
     if (this.pos >= this.zone.rows) this.done = true;
   }
 }
@@ -151,6 +215,12 @@ class Voice {
     this.pulse = zones[lead].pulse ? Float32Array.from(zones[lead].pulse) : null;
     this.held = true;
     this.env = 0;
+    this.ef = this.freq; // frequency after pitch bend and vibrato
+    this.age = 0;
+    this.vibPh = 0;
+    // sustained sounds let their recorded ending play out on release (up to 3 s)
+    const lz = zones.reduce((a, z, i) => (weights[i] > weights[zones.indexOf(a)] ? z : a), zones[0]);
+    this.tail = lz.loop ? Math.min(3, ((lz.rows - lz.loop[1]) * lz.rowMs) / 1000) : 0;
     this.attack = params.attack;
     this.done = false;
     this.autoOff = -1;
@@ -178,7 +248,8 @@ class Voice {
       if (!m || w <= 0) return;
       const floorT = side ? z.stereo && z.stereo.side : z.resid, pnT = side ? z.stereo && z.stereo.sidePnoise : z.pnoise;
       if (!floorT) return;
-      if (Math.abs(this.freq / z.f0 / m.t - 1) > 0.005) m = r.res = makeResMap(z, this.freq / z.f0);
+      const tn = Math.pow(this.ef / z.f0, 1 - (r.rich ? params.formant : 0));
+      if (Math.abs(tn / m.t - 1) > 0.01) m = r.res = makeResMap(z, tn);
       const gg = w * z.gain * z.gain;
       r.ampsAt(r.pos, m.row, floorT, z.residBands);
       for (let i = 0; i < z.residBands; i++) m.row[i] = (m.row[i] * m.row[i]) / m.width[i];
@@ -193,8 +264,8 @@ class Voice {
         const nk = m.pn[k];
         if (nk <= 0) continue;
         // Gaussian around the partial, as wide as the noise measured around it
-        const fk = this.rat[k] * s.stretch[k] * this.freq;
-        const sd = Math.max(0.5 * df, (z.pspread ? z.pspread[k] : 0.1) * this.freq);
+        const fk = this.rat[k] * s.stretch[k] * this.ef;
+        const sd = Math.max(0.5 * df, (z.pspread ? z.pspread[k] : 0.1) * this.ef);
         const lo = Math.max(1, Math.floor((fk - 2.5 * sd) / df)), hi = Math.min(half - 2, Math.ceil((fk + 2.5 * sd) / df));
         if (hi < lo) continue;
         let tot = 0;
@@ -222,7 +293,8 @@ class Voice {
     // envelope
     let envEnd;
     if (this.held) envEnd = this.attack <= 0 ? 1 : Math.min(1, this.env + n / (this.attack * sampleRate));
-    else envEnd = this.env * Math.exp(-n / ((this.fast ? 0.003 : params.release / 5) * sampleRate));
+    // released: the Release time, or for sustained sounds a slow fade that lets the recorded ending carry
+    else envEnd = this.env * Math.exp(-n / ((this.fast ? 0.003 : Math.max(params.release / 5, this.tail / 2)) * sampleRate));
     const env0 = this.env, dEnv = (envEnd - env0) / n;
     this.env = envEnd;
     if (this.autoOff >= 0 && (this.autoOff -= n) < 0) this.held = false;
@@ -232,6 +304,11 @@ class Voice {
       this.freq = this.glideFrom * Math.pow(this.glideTo / this.glideFrom, x);
       if (x >= 1) this.glideTo = 0;
     }
+    // pitch bend (semitones) and vibrato (5.5 Hz, up to +/-40 cents, fading in over 0.3 s)
+    this.age += n;
+    this.vibPh = (this.vibPh + (2 * Math.PI * 5.5 * n) / sampleRate) % (2 * Math.PI);
+    const vib = params.vibrato > 0 ? params.vibrato * 40 * Math.min(1, this.age / (0.3 * sampleRate)) * Math.sin(this.vibPh) : 0;
+    this.ef = this.freq * Math.pow(2, params.bend / 12 + vib / 1200);
 
     // read every zone, blend by weight
     const a0 = this.a0, a1 = this.a1, rat = this.rat, sa = this.sa, sb = this.sb;
@@ -242,7 +319,7 @@ class Voice {
     let allDone = true;
     this.readers.forEach((r, i) => {
       const z = r.zone, w = this.weights[i];
-      const start = r.last || r.ampsAt(r.pos, new Float32Array(z.partials), z.amps, z.partials);
+      let start = r.last || r.ampsAt(r.pos, new Float32Array(z.partials), z.amps, z.partials), endF;
       const row = Math.min(Math.floor(r.pos), z.rows - 1);
       const nStart = z.noise ? r.lastNoise || r.ampsAt(r.pos, new Float32Array(z.noiseBands), z.noise, z.noiseBands) : null;
       if (!frozen) r.advance(step, this.held, !this.straight);
@@ -266,8 +343,16 @@ class Voice {
           }
           base = ws > 0 ? sum / ws : z.ratios[row * z.partials];
         }
+        // formant preservation: read each partial's loudness from the sample's spectral envelope
+        // (log amplitude vs frequency, from this row's partials) at its new frequency
+        const tr = this.ef / z.f0, F = r.rich ? params.formant : 0;
+        if (F > 0 && Math.abs(tr - 1) > 0.003) {
+          r.formant(start, row, tr, F, s.fa);
+          r.formant(end, row, tr, F, s.fb);
+          start = s.fa; endF = s.fb;
+        } else endF = end;
         for (let k = 0; k < z.partials; k++) {
-          let s0 = start[k], s1 = end[k];
+          let s0 = start[k], s1 = endF[k];
           if (L2 > 0) {
             const b = r.band[k];
             if (b >= 0) {
@@ -322,7 +407,7 @@ class Voice {
       if (this.ng) {
         const g = this.ng, gS = W > 0 ? this.ngS : null, pl = this.pulse;
         // phase of the lowest partial (cos convention) through this block, for the pulse
-        const two = 2 * Math.PI, w1 = (two * rat[0] * s.stretch[0] * this.freq) / sampleRate;
+        const two = 2 * Math.PI, w1 = (two * rat[0] * s.stretch[0] * this.ef) / sampleRate;
         let th = this.phase[0] - Math.PI / 2;
         th = ((th % two) + two) % two;
         let e = env0;
@@ -374,7 +459,7 @@ class Voice {
 
     const nyq = 0.45 * sampleRate;
     for (let k = 0; k < P; k++) {
-      const f = rat[k] * s.stretch[k] * this.freq;
+      const f = rat[k] * s.stretch[k] * this.ef;
       const w = (2 * Math.PI * f) / sampleRate;
       const t = this.tilt[k] * s.bright[k] * level;
       const x0 = a0[k] * t, x1 = a1[k] * t;
@@ -444,12 +529,12 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.b = null;
     this.morph = 0;
     this.voices = [];
-    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0 };
+    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0 };
     this.room = new Room();
     this.mixR = new Float32Array(128);
     this.brightAmt = 0;
     this.stretchAmt = 0;
-    this.s = { tmp: new Float32Array(64), ntmp: new Float32Array(64), white: new Float32Array(128), bright: new Float32Array(64).fill(1), stretch: new Float32Array(64).fill(1) };
+    this.s = { tmp: new Float32Array(128), ntmp: new Float32Array(128), fa: new Float32Array(128), fb: new Float32Array(128), white: new Float32Array(128), bright: new Float32Array(128).fill(1), stretch: new Float32Array(128).fill(1) };
     this.mix = new Float32Array(128);
     this.lastPost = 0;
     this.rec = null;
@@ -464,7 +549,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
     return zone;
   }
   setCurves() {
-    const P = 64;
+    const P = 128;
     for (let k = 1; k <= P; k++) {
       this.s.bright[k - 1] = Math.pow(k, this.brightAmt);
       const S = this.stretchAmt;
@@ -558,10 +643,10 @@ class AdditiveSynth extends AudioWorkletProcessor {
     mixR.fill(0);
     mix.fill(0);
     let newest = null;
-    const meter = new Float32Array(64);
+    const meter = new Float32Array(128);
     for (const v of this.voices) {
       v.render(mix, mixR, n, this.params, this.s);
-      for (let k = 0; k < Math.min(64, v.P); k++) meter[k] = Math.max(meter[k], v.end[k]);
+      for (let k = 0; k < Math.min(128, v.P); k++) meter[k] = Math.max(meter[k], v.end[k]);
       newest = v;
     }
     this.voices = this.voices.filter((v) => !v.done);

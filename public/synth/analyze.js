@@ -15,7 +15,8 @@
   const MAX_HALF_WIDTH = 0.4;
   const HANN_POWER = 2 / 3;
   const EDGE_FRAMES = N_FFT / (2 * HOP);
-  const PARTIALS = 64;
+  // Partials per sample: enough for harmonics to reach MAX_FREQ, between 64 and 128 (set per analysis).
+  let PARTIALS = 64;
   const ROW_MS = 10;
   const MAX_FREQ = 18000;
   const ATTACK_MS = 50;
@@ -705,6 +706,7 @@
     progress("Finding the pitch");
     const pitch = estimatePitch(y, sr, frames, audible);
     const steady = steadyFrames(audible, sr);
+    PARTIALS = pitch ? Math.max(64, Math.min(128, Math.ceil(Math.min(MAX_FREQ, 0.45 * sr) / pitch.f0))) : 64;
     const P = PARTIALS;
     let f0, track, B = 0, model, h = null, harmonic = false;
     if (pitch) {
@@ -719,14 +721,14 @@
       harmonic = hm.harmonic >= 0.97 || hm.prominent < 0.2;
     }
     if (harmonic) {
-      progress("Tracking 64 partials");
+      progress(`Tracking ${P} partials`);
       h = trackHarmonics(mag, frames, binHz, f0, track, model, null);
       const refined = refineTrack(h.amps, h.freqs, model, track, frames);
       const aud = [];
       for (let t = 0; t < frames; t++) if (audible[t]) aud.push(t);
       track = refined;
       if (aud.length) f0 = median(aud.map((t) => track[t]));
-      progress("Tracking 64 partials (second pass)");
+      progress(`Tracking ${P} partials (second pass)`);
       h = trackHarmonics(mag, frames, binHz, f0, track, model, phase);
       h = { amps: h.peak, freqs: h.freqs, phase: h.phase };
     } else {
