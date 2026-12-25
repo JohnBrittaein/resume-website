@@ -4,212 +4,342 @@
 document.querySelectorAll("[data-synth]").forEach((root) => {
   const base = root.dataset.synth;
   const $ = (s) => root.querySelector(s);
+  const $$ = (s) => [...root.querySelectorAll(s)];
   const status = $("[data-synth-status]");
   const info = $("[data-synth-info]");
   const barsCanvas = $("[data-synth-bars]");
   const mapCanvas = $("[data-synth-map]");
-  const limitIn = $("[data-synth-limit]");
-  const limitOut = $("[data-synth-limit-out]");
   const octOut = $("[data-synth-oct-out]");
   const keysEl = $("[data-synth-keys]");
   const fileIn = $("[data-synth-file]");
   const recBtn = $("[data-synth-record]");
+  const midiBtn = $("[data-synth-midi]");
+  const takeBtn = $("[data-synth-take]");
+  const takeLink = $("[data-synth-download]");
   const yoursBtn = $("[data-synth-preset='yours']");
   const buildEl = $("[data-synth-build]");
   const zonesEl = $("[data-synth-zones]");
+  const morphPanel = $("[data-synth-morph-panel]");
+  const morphA = $("[data-synth-morph-a]");
+  const morphB = $("[data-synth-morph-b]");
   const NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const PRESETS = $$("[data-synth-preset]").filter((b) => !["yours", "morph"].includes(b.dataset.synthPreset)).map((b) => [b.dataset.synthPreset, b.textContent.trim()]);
   const noteName = (n) => NAMES[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 1);
   const say = (t) => { status.textContent = t; };
 
-  // An instrument is { label, zones }; each zone is one analyzed sample at its own pitch.
-  let ctx = null, node = null, ready = null;
-  let inst = null, baseNote = 60, limit = 64, mapZone = 0;
-  const custom = { label: "Your instrument", zones: [] };
-  const held = new Map(); // source -> note
-  const cache = {};
-  const zoneFor = (note) => {
-    let best = 0;
-    inst.zones.forEach((z, i) => {
-      const d = Math.abs(z.root - note), b = Math.abs(inst.zones[best].root - note);
-      if (d < b || (d === b && z.root < inst.zones[best].root)) best = i;
-    });
-    return best;
+  // ---------- background worker (analysis, instrument files) ----------
+  const worker = new Worker(base + "analyze-worker.js");
+  const pending = new Map();
+  let rpc = 0;
+  worker.onmessage = (e) => {
+    const { id, progress, result, error } = e.data, p = pending.get(id);
+    if (!p) return;
+    if (progress) { if (p.onProgress) p.onProgress(progress); return; }
+    pending.delete(id);
+    if (error) p.reject(new Error(error)); else p.resolve(result);
   };
+  const call = (op, data, transfer = [], onProgress) => new Promise((resolve, reject) => {
+    const id = ++rpc;
+    pending.set(id, { resolve, reject, onProgress });
+    worker.postMessage({ id, op, ...data }, transfer);
+  });
 
   // ---------- audio ----------
+  let ctx = null, node = null, ready = null;
+  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, bright: 0, stretch: 0 };
+  let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
     if (!window.AudioContext || !window.AudioWorkletNode) {
-      say("Your browser can't run the synth (it needs Web Audio worklets). Try a recent Chrome, Firefox or Safari.");
+      say("This browser can't run the synth. It needs Web Audio worklets (recent Chrome, Firefox or Safari).");
       return (ready = Promise.reject(new Error("no worklet")));
     }
     ctx = new AudioContext({ latencyHint: "interactive" });
     ready = ctx.audioWorklet.addModule(base + "synth-worklet.js").then(() => {
       node = new AudioWorkletNode(ctx, "additive-synth", { outputChannelCount: [2] });
       node.connect(ctx.destination);
-      node.port.onmessage = (e) => { if (e.data.type === "meter") meter = e.data; };
-      node.port.postMessage({ type: "limit", value: limit });
-      if (inst) send(inst);
+      node.port.onmessage = onPort;
+      for (const [name, value] of Object.entries(params)) post({ type: "param", name, value });
+      post({ type: "morph", value: morphValue });
+      if (inst) send();
     });
     return ready;
   }
   const wake = () => audio().then(() => ctx.state === "suspended" && ctx.resume()).catch(() => {});
-  const send = (i) => node && node.port.postMessage({
-    type: "instrument",
-    zones: i.zones.map((z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root })),
-  });
+  const post = (m) => node && node.port.postMessage(m);
+  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges });
+  const send = () => inst && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
 
+  // ---------- notes ----------
+  let inst = null, baseNote = 60, mapZone = 0;
+  let meter = null, mapImage = null, mapFor = null, view = "partials";
+  const held = new Map(); // source -> note
+  const sustained = new Set();
+  let pedal = false;
+  const nearest = (zones, note) => {
+    let best = 0;
+    zones.forEach((z, i) => {
+      const d = Math.abs(z.root - note), b = Math.abs(zones[best].root - note);
+      if (d < b || (d === b && z.root < zones[best].root)) best = i;
+    });
+    return best;
+  };
   function noteOn(src, note, velocity = 100) {
     if (!inst || !inst.zones.length) return;
     wake().then(() => {
-      // skip if the key was already let go while the audio was starting up
       if (!node || held.get(src) !== note) return;
-      node.port.postMessage({ type: "on", note, velocity });
+      post({ type: "on", note, velocity });
     });
+    sustained.delete(note);
     held.set(src, note);
     paintKey(note, true);
-    const z = zoneFor(note);
+    const z = nearest(inst.zones, note);
     if (z !== mapZone) { mapZone = z; drawMap(); }
   }
   function noteOff(src) {
     const note = held.get(src);
     if (note === undefined) return;
     held.delete(src);
-    if (node) node.port.postMessage({ type: "off", note });
-    if (![...held.values()].includes(note)) paintKey(note, false);
+    if ([...held.values()].includes(note)) return;
+    if (pedal) { sustained.add(note); return; }
+    post({ type: "off", note });
+    paintKey(note, false);
+  }
+  function setPedal(on) {
+    pedal = on;
+    if (on) return;
+    for (const note of sustained) { post({ type: "off", note }); paintKey(note, false); }
+    sustained.clear();
   }
 
   // ---------- instruments ----------
-  function parsePreset(buf) {
-    const dv = new DataView(buf);
-    const hlen = dv.getUint32(4, true);
-    const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen)));
-    const n = head.rows * head.partials;
-    let off = 8 + hlen;
-    const q = new Uint8Array(buf, off, n);
-    off += n + (n % 2);
-    const r = new Int16Array(buf.slice(off, off + n * 2));
-    const amps = new Float32Array(n), ratios = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const a = q[i] / 255;
-      amps[i] = a * a * a;
-      ratios[i] = (i % head.partials) + 1 + r[i] / 1000;
+  const cache = {};
+  const custom = { label: "Your instrument", zones: [] };
+  let mode = "cello";
+  const zoneText = (z) => `${z.f0.toFixed(1)} Hz \u00b7 ${((z.rows * z.rowMs) / 1000).toFixed(1)} s \u00b7 ${z.loop ? "loops while held" : "plays once"}`;
+
+  async function getPreset(id) {
+    if (id === "yours") return custom;
+    const label = PRESETS.find(([p]) => p === id)[1];
+    if (!cache[id]) {
+      say(`Loading ${label}\u2026`);
+      const r = await call("fetch", { url: new URL(`${base}presets/${id}.bin`, location.href).href });
+      cache[id] = { label, zones: r.zones };
+      say("");
     }
-    return { ...head, amps, ratios };
+    return cache[id];
   }
 
-  const zoneText = (z) => `${noteName(z.root)} (${z.f0.toFixed(1)} Hz) \u00b7 ${((z.rows * z.rowMs) / 1000).toFixed(1)} s \u00b7 ${z.loop ? "loops while held" : "plays once"}`;
-
-  function use(i) {
-    inst = i;
-    send(i);
-    if (!i.zones.length) { info.textContent = ""; mapImage = null; labelKeys(); return; }
-    // start the keyboard at the C below the middle sample
-    const roots = i.zones.map((z) => z.root).sort((a, b) => a - b);
+  function use(next) {
+    inst = next;
+    send();
+    if (!inst.zones.length) { info.textContent = ""; drawMap(); labelKeys(); return; }
+    const roots = inst.zones.map((z) => z.root).sort((a, b) => a - b);
     baseNote = Math.max(24, Math.min(84, 12 * Math.floor(roots[(roots.length - 1) >> 1] / 12)));
-    mapZone = Math.min(mapZone, i.zones.length - 1);
+    mapZone = Math.min(mapZone, inst.zones.length - 1);
     octOut.textContent = noteName(baseNote);
     labelKeys();
     drawMap();
-    info.textContent = i.zones.length === 1
-      ? `${i.label} \u00b7 ${zoneText(i.zones[0])}${i.zones[0].B ? ` \u00b7 stretch B ${i.zones[0].B.toExponential(1)}` : ""}`
-      : `${i.label} \u00b7 ${i.zones.length} samples \u00b7 ${i.zones.map((z) => noteName(z.root)).join(", ")}`;
+    if (inst.zonesB) info.textContent = `Morph \u00b7 ${inst.labelA} to ${inst.labelB}`;
+    else if (inst.zones.length === 1) {
+      const z = inst.zones[0];
+      info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.noise ? "" : " \u00b7 no noise layer"}`;
+    } else info.textContent = `${inst.label} \u00b7 ${inst.zones.length} samples \u00b7 ${inst.zones.map((z) => noteName(z.root)).join(", ")}`;
   }
 
-  async function loadPreset(id, label) {
-    root.querySelectorAll("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
-    if (id === "yours") { mapZone = 0; use(custom); return; }
+  async function select(id) {
+    mode = id;
+    $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
+    morphPanel.hidden = id !== "morph";
     try {
-      if (!cache[id]) {
-        say(`Loading ${label}\u2026`);
-        const res = await fetch(`${base}presets/${id}.bin`);
-        if (!res.ok) throw new Error(res.status);
-        cache[id] = { label, zones: [parsePreset(await res.arrayBuffer())] };
-      }
+      if (id === "morph") return await buildMorph();
       mapZone = 0;
-      use(cache[id]);
-      say("");
+      use(await getPreset(id));
     } catch {
-      say(`Couldn't load ${label}.`);
+      say("Couldn't load that instrument.");
     }
   }
+  $$("[data-synth-preset]").forEach((b) => b.addEventListener("click", () => { wake(); select(b.dataset.synthPreset); }));
 
-  // ---------- sample list for building an instrument ----------
+  // ---------- morph ----------
+  function fillMorphOptions() {
+    const opts = [...PRESETS, ...(custom.zones.length ? [["yours", "Your instrument"]] : [])];
+    for (const sel of [morphA, morphB]) {
+      const keep = sel.value;
+      sel.replaceChildren(...opts.map(([v, t]) => new Option(t, v)));
+      if (opts.some(([v]) => v === keep)) sel.value = keep;
+    }
+    if (!morphA.value || morphA.value === morphB.value) { morphA.value = "cello"; morphB.value = "flute"; }
+  }
+  async function buildMorph() {
+    fillMorphOptions();
+    const [a, b] = await Promise.all([getPreset(morphA.value), getPreset(morphB.value)]);
+    if (!a.zones.length || !b.zones.length) return;
+    mapZone = 0;
+    use({ label: "Morph", labelA: morphA.selectedOptions[0].text, labelB: morphB.selectedOptions[0].text, zones: a.zones, zonesB: b.zones });
+  }
+  morphA.addEventListener("change", () => mode === "morph" && buildMorph());
+  morphB.addEventListener("change", () => mode === "morph" && buildMorph());
+
+  // ---------- sample list ----------
+  let playing = null;
+  function playOriginal(z) {
+    wake().then(() => {
+      if (!ctx || !z.audio) return;
+      if (playing) try { playing.stop(); } catch {}
+      const buf = ctx.createBuffer(1, z.audio.length, z.sr);
+      buf.copyToChannel(z.audio, 0);
+      playing = ctx.createBufferSource();
+      playing.buffer = buf;
+      playing.connect(ctx.destination);
+      playing.start();
+    });
+  }
+  function playResynth(z) {
+    wake().then(() => post({ type: "audition", zone: strip(z), hz: z.f0, velocity: 110, duration: (z.rows * z.rowMs) / 1000 }));
+  }
+  const small = (text, label, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "synth__small";
+    b.textContent = text;
+    b.setAttribute("aria-label", label);
+    b.addEventListener("click", fn);
+    return b;
+  };
   function renderZones() {
     buildEl.hidden = !custom.zones.length;
     yoursBtn.hidden = !custom.zones.length;
     zonesEl.replaceChildren(...custom.zones.map((z, i) => {
       const li = document.createElement("li");
       li.className = "synth__zone";
-      li.innerHTML = `<span class="synth__zone-note"></span><span class="synth__zone-meta mono"></span><span class="synth__zone-name"></span><button class="synth__zone-remove" type="button">Remove</button>`;
-      li.children[0].textContent = noteName(z.root);
-      li.children[1].textContent = `${z.f0.toFixed(1)} Hz \u00b7 ${((z.rows * z.rowMs) / 1000).toFixed(1)} s \u00b7 ${z.loop ? "loops while held" : "plays once"}`;
-      li.children[2].textContent = z.name;
-      li.children[3].setAttribute("aria-label", `Remove ${z.name}`);
-      li.children[3].addEventListener("click", () => {
-        custom.zones.splice(i, 1);
-        renderZones();
-        if (custom.zones.length) { if (inst === custom) use(custom); }
-        else if (inst === custom) loadPreset("cello", "Cello");
-      });
+      const note = document.createElement("span");
+      note.className = "synth__zone-note";
+      note.textContent = noteName(z.root);
+      const name = document.createElement("span");
+      name.className = "synth__zone-name";
+      name.textContent = z.name;
+      const meta = document.createElement("span");
+      meta.className = "synth__zone-meta mono";
+      meta.textContent = zoneText(z);
+      const btns = document.createElement("span");
+      btns.className = "synth__zone-btns";
+      if (z.audio) btns.append(small("Original", `Play the original ${z.name}`, () => playOriginal(z)));
+      btns.append(
+        small("Resynthesized", `Play ${z.name} resynthesized`, () => playResynth(z)),
+        small("Remove", `Remove ${z.name}`, () => {
+          custom.zones.splice(i, 1);
+          changed();
+          if (mode === "yours") custom.zones.length ? use(custom) : select("cello");
+        }),
+      );
+      li.append(note, name, meta, btns);
       return li;
     }));
+    fillMorphOptions();
   }
-  function addZone(z) {
-    custom.zones.push(z);
-    custom.zones.sort((a, b) => a.f0 - b.f0);
+  function changed() {
     renderZones();
-    root.querySelectorAll("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === "yours")));
-    mapZone = custom.zones.indexOf(z);
+    save();
+  }
+  function addZones(zones) {
+    custom.zones.push(...zones);
+    custom.zones.sort((a, b) => a.f0 - b.f0);
+    changed();
+    mode = "yours";
+    $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === "yours")));
+    morphPanel.hidden = true;
+    mapZone = custom.zones.indexOf(zones[zones.length - 1]);
     use(custom);
   }
-  root.querySelectorAll("[data-synth-preset]").forEach((b) => b.addEventListener("click", () => { wake(); loadPreset(b.dataset.synthPreset, b.textContent.trim()); }));
 
-  // ---------- analysis of uploads and recordings (one at a time, in order) ----------
-  let worker = null, queue = Promise.resolve(), recordings = 0;
-  const enqueue = (getBuf, name) => { queue = queue.then(() => analyze(getBuf, name)).catch(() => {}); };
+  // ---------- saving (IndexedDB) ----------
+  const dbp = new Promise((resolve) => {
+    try {
+      const req = indexedDB.open("additive-synth", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  let saveTimer = null;
+  function save() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      const db = await dbp;
+      if (!db) return;
+      try { db.transaction("kv", "readwrite").objectStore("kv").put(custom.zones, "custom"); } catch {}
+    }, 300);
+  }
+  async function restore() {
+    const db = await dbp;
+    if (!db) return;
+    const req = db.transaction("kv").objectStore("kv").get("custom");
+    req.onsuccess = () => {
+      if (Array.isArray(req.result) && req.result.length) { custom.zones = req.result; renderZones(); }
+    };
+  }
 
-  async function analyze(getBuf, name) {
-    await wake().catch(() => {});
-    const decodeCtx = ctx || new AudioContext();
+  // ---------- export ----------
+  $("[data-synth-export]").addEventListener("click", async () => {
+    try {
+      const zones = custom.zones.map(({ audio, sr, ...z }) => z);
+      const buf = await call("encode", { inst: { name: "Instrument", zones } });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([buf], { type: "application/octet-stream" }));
+      a.download = "instrument.additive";
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (err) {
+      say(`Export failed: ${err.message}`);
+    }
+  });
+
+  // ---------- adding samples: audio files, instrument files, recordings ----------
+  let queue = Promise.resolve(), recordings = 0;
+  const enqueue = (job) => { queue = queue.then(job).catch((err) => say(err.message)); };
+
+  async function addAudio(arrayBuf, name) {
+    await wake();
     let decoded;
     try {
-      decoded = await decodeCtx.decodeAudioData(await getBuf());
+      decoded = await (ctx || new AudioContext()).decodeAudioData(arrayBuf);
     } catch {
       say(`Couldn't read ${name}. Use a WAV, MP3, M4A or OGG of a single note.`);
       return;
     }
-    // Mono like librosa: the average of the channels.
+    // mono like librosa: the average of the channels
     const n = decoded.length, mono = new Float32Array(n);
     for (let c = 0; c < decoded.numberOfChannels; c++) {
       const d = decoded.getChannelData(c);
       for (let i = 0; i < n; i++) mono[i] += d[i] / decoded.numberOfChannels;
     }
-    worker = worker || new Worker(base + "analyze-worker.js");
+    const audioCopy = mono.slice(0, Math.min(n, decoded.sampleRate * 15));
     root.classList.add("is-busy");
     say(`Analyzing ${name}\u2026`);
-    await new Promise((resolve) => {
-      worker.onmessage = (e) => {
-        const m = e.data;
-        if (m.type === "progress") { say(`Analyzing ${name}: ${m.msg.toLowerCase()}\u2026`); return; }
-        root.classList.remove("is-busy");
-        if (m.type === "error") say(`${name}: ${m.msg}`);
-        else { addZone({ ...m.result, name }); say(""); }
-        resolve();
-      };
-      worker.postMessage({ samples: mono, sr: decoded.sampleRate }, [mono.buffer]);
-    });
-  }
-
-  function addFiles(files) {
-    for (const f of files) {
-      if (f.size > 40e6) { say(`${f.name} is too big. Use a short clip of one note.`); continue; }
-      enqueue(() => f.arrayBuffer(), f.name);
+    try {
+      const z = await call("analyze", { samples: mono, sr: decoded.sampleRate }, [mono.buffer], (msg) => say(`Analyzing ${name}: ${msg.toLowerCase()}\u2026`));
+      addZones([{ ...z, name, audio: audioCopy, sr: decoded.sampleRate }]);
+      say("");
+    } catch (err) {
+      say(`${name}: ${err.message}`);
+    } finally {
+      root.classList.remove("is-busy");
     }
   }
+  async function addFile(f) {
+    if (f.size > 40e6) { say(`${f.name} is too big. Use a short clip of one note.`); return; }
+    const buf = await f.arrayBuffer();
+    const magic = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(4, buf.byteLength)));
+    if (magic === "ADD1" || magic === "ADD2") {
+      const r = await call("decode", { buffer: buf }, [buf]);
+      addZones(r.zones.map((z, i) => ({ ...z, name: z.name || `${f.name} ${i + 1}` })));
+    } else await addAudio(buf, f.name);
+  }
+  const addFiles = (files) => files.forEach((f) => enqueue(() => addFile(f)));
   fileIn.addEventListener("change", () => { addFiles([...fileIn.files]); fileIn.value = ""; });
-
-  // Drag and drop onto the synth
   root.addEventListener("dragover", (e) => { e.preventDefault(); root.classList.add("is-drop"); });
   root.addEventListener("dragleave", () => root.classList.remove("is-drop"));
   root.addEventListener("drop", (e) => {
@@ -221,26 +351,27 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   let rec = null, recTimer = null;
   recBtn.addEventListener("click", async () => {
     if (rec) { rec.stop(); return; }
-    if (!navigator.mediaDevices || !window.MediaRecorder) { say("Recording isn't supported in this browser. Upload a file instead."); return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { say("Recording isn't supported in this browser."); return; }
     wake();
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     } catch {
-      say("No microphone access. Allow it in your browser, or upload a file instead.");
+      say("No microphone access.");
       return;
     }
     const chunks = [];
     rec = new MediaRecorder(stream);
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = async () => {
+    rec.onstop = () => {
       clearInterval(recTimer);
       stream.getTracks().forEach((t) => t.stop());
       rec = null;
-      recBtn.textContent = "Record";
+      recBtn.textContent = "Record sample";
       recBtn.classList.remove("is-rec");
       const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
-      enqueue(() => blob.arrayBuffer(), `Recording ${++recordings}`);
+      const name = `Recording ${++recordings}`;
+      enqueue(async () => addAudio(await blob.arrayBuffer(), name));
     };
     rec.start();
     const t0 = Date.now();
@@ -254,19 +385,109 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     recTimer = setInterval(tick, 100);
   });
 
-  // ---------- controls ----------
-  limitIn.addEventListener("input", () => {
-    limit = +limitIn.value;
-    limitOut.textContent = limit;
-    if (node) node.port.postMessage({ type: "limit", value: limit });
-    drawMap();
+  // ---------- recording the output ----------
+  let take = null;
+  function onPort(e) {
+    const m = e.data;
+    if (m.type === "meter") meter = m;
+    else if (m.type === "rec" && take) {
+      take.push(m.data);
+      if (m.done) finishTake();
+    }
+  }
+  takeBtn.addEventListener("click", async () => {
+    await wake();
+    if (!node) return;
+    if (take) { post({ type: "record", on: false }); takeBtn.disabled = true; return; }
+    take = [];
+    takeLink.hidden = true;
+    post({ type: "record", on: true });
+    takeBtn.textContent = "Stop recording";
+    takeBtn.classList.add("is-rec");
   });
-  root.querySelectorAll("[data-synth-oct]").forEach((b) => b.addEventListener("click", () => shiftOctave(+b.dataset.synthOct)));
+  function finishTake() {
+    const len = take.reduce((s, c) => s + c.length, 0);
+    const wav = new DataView(new ArrayBuffer(44 + len * 2));
+    const str = (o, s) => [...s].forEach((c, i) => wav.setUint8(o + i, c.charCodeAt(0)));
+    const sr = ctx.sampleRate;
+    str(0, "RIFF"); wav.setUint32(4, 36 + len * 2, true); str(8, "WAVE"); str(12, "fmt ");
+    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 1, true);
+    wav.setUint32(24, sr, true); wav.setUint32(28, sr * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+    str(36, "data"); wav.setUint32(40, len * 2, true);
+    let o = 44;
+    for (const c of take) for (let i = 0; i < c.length; i++, o += 2) wav.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+    if (takeLink.href) URL.revokeObjectURL(takeLink.href);
+    takeLink.href = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+    takeLink.textContent = `Download WAV (${(len / sr).toFixed(1)} s)`;
+    takeLink.hidden = false;
+    take = null;
+    takeBtn.disabled = false;
+    takeBtn.textContent = "Record output";
+    takeBtn.classList.remove("is-rec");
+  }
+
+  // ---------- MIDI ----------
+  midiBtn.addEventListener("click", async () => {
+    if (!navigator.requestMIDIAccess) { say("This browser doesn't support MIDI. Chrome and Edge do."); return; }
+    try {
+      const access = await navigator.requestMIDIAccess();
+      const hook = () => {
+        const names = [];
+        access.inputs.forEach((input) => { input.onmidimessage = onMidi; names.push(input.name); });
+        midiBtn.textContent = names.length ? `MIDI: ${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : "MIDI: no device";
+      };
+      access.onstatechange = hook;
+      hook();
+      wake();
+    } catch {
+      say("MIDI access was blocked.");
+    }
+  });
+  function onMidi(e) {
+    const [st, d1, d2] = e.data, cmd = st & 0xf0;
+    if (cmd === 0x90 && d2 > 0) noteOn("m" + d1, d1, d2);
+    else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff("m" + d1);
+    else if (cmd === 0xb0 && d1 === 64) setPedal(d2 >= 64);
+    else if (cmd === 0xb0 && (d1 === 120 || d1 === 123)) { post({ type: "panic" }); held.clear(); sustained.clear(); keyEls.forEach((k) => k.classList.remove("is-down")); }
+  }
+
+  // ---------- controls ----------
+  const log = (lo, hi) => (v) => lo * Math.pow(hi / lo, v);
+  const CONTROLS = {
+    limit: { value: (v) => v, show: (v) => String(v) },
+    attack: { value: (v) => log(0.003, 2)(v / 100), show: (x) => (x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
+    release: { value: (v) => log(0.05, 5)(v / 100), show: (x) => (x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(2)} s`) },
+    bright: { value: (v) => (v / 100) * 0.8, show: (x, v) => (v > 0 ? `+${v}` : String(v)) },
+    stretch: { value: (v) => (v / 100) ** 2 * 0.004, show: (x, v) => String(v) },
+    speed: { value: (v) => Math.pow(4, v / 100), show: (x) => `${x.toFixed(2)}\u00d7` },
+    noise: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    morph: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+  };
+  $$("[data-synth-param]").forEach((input) => {
+    const name = input.dataset.synthParam, c = CONTROLS[name], out = input.parentElement.querySelector("output");
+    const apply = () => {
+      const v = +input.value, x = c.value(v);
+      if (out) out.textContent = c.show(x, v);
+      if (name === "morph") { morphValue = x; post({ type: "morph", value: x }); return; }
+      params[name] = x;
+      post({ type: "param", name, value: x });
+      if (name === "limit") drawMap();
+    };
+    input.addEventListener("input", apply);
+    apply();
+  });
+  $("[data-synth-freeze]").addEventListener("change", (e) => { params.freeze = e.target.checked; post({ type: "param", name: "freeze", value: params.freeze }); });
+  $$("[data-synth-oct]").forEach((b) => b.addEventListener("click", () => shiftOctave(+b.dataset.synthOct)));
   function shiftOctave(d) {
     baseNote = Math.max(24, Math.min(96, baseNote + 12 * d));
     octOut.textContent = noteName(baseNote);
     labelKeys();
   }
+  $$("[data-synth-view]").forEach((b) => b.addEventListener("click", () => {
+    view = b.dataset.synthView;
+    $$("[data-synth-view]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    drawMap();
+  }));
 
   // ---------- on-screen keyboard ----------
   const LETTERS = ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K"];
@@ -282,19 +503,19 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     keysEl.append(k);
     keyEls.push(k);
   }
-  // place black keys between whites
   let whites = 0;
   keyEls.forEach((k, i) => {
-    if (BLACK.has(i % 12)) k.style.setProperty("--w", whites);
-    else { k.style.setProperty("--w", whites); whites++; }
+    k.style.setProperty("--w", whites);
+    if (!BLACK.has(i % 12)) whites++;
   });
   keysEl.style.setProperty("--whites", whites);
   function labelKeys() {
     keyEls.forEach((k, i) => {
       const note = baseNote + i;
-      const isRoot = !!inst && inst.zones.length > 1 && inst.zones.some((z) => z.root === note);
+      const isRoot = !!inst && !inst.zonesB && inst.zones.length > 1 && inst.zones.some((z) => z.root === note);
       k.setAttribute("aria-label", noteName(note) + (isRoot ? " (sample)" : ""));
       k.classList.toggle("is-root", isRoot);
+      k.classList.toggle("is-down", [...held.values(), ...sustained].includes(note));
     });
   }
   function paintKey(note, on) {
@@ -324,14 +545,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => keysEl.addEventListener(t, (e) => noteOff("p" + e.pointerId)));
 
   // ---------- computer keyboard ----------
-  const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== "range";
+  const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== "range" && el.type !== "checkbox";
   document.addEventListener("keydown", (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
     const key = e.key.toUpperCase();
     if (key === "Z" || key === "X") { shiftOctave(key === "Z" ? -1 : 1); return; }
     const i = LETTERS.indexOf(key);
     if (i < 0) return;
-    if (!inst) loadPreset("cello", "Cello");
     e.preventDefault();
     noteOn("k" + key, baseNote + i, 100);
   });
@@ -340,89 +560,121 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- displays ----------
   const css = getComputedStyle(root);
-  const color = (v, fb) => (css.getPropertyValue(v).trim() || fb);
+  const color = (v, fb) => css.getPropertyValue(v).trim() || fb;
   const SIGNAL = color("--signal", "#ffd900"), FG = color("--fg", "#f2f2f2"), MUTED = color("--muted", "#a7abc0");
-  let meter = null;
   const shown = new Float32Array(64);
-  let mapImage = null;
-
-  function fit(c) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
-    return false;
-  }
-
-  function drawMap() {
-    const zone = inst && inst.zones[mapZone];
-    if (!zone) { mapImage = null; return; }
-    // partials-over-time image: x = row, y = partial (1 at the bottom), brightness = cube root of amp
-    const { rows, partials: P, amps } = zone;
-    const off = document.createElement("canvas");
-    off.width = rows; off.height = P;
-    const g = off.getContext("2d"), img = g.createImageData(rows, P);
-    const sig = hexRgb(SIGNAL);
-    for (let r = 0; r < rows; r++) for (let k = 0; k < P; k++) {
-      const v = Math.cbrt(amps[r * P + k]);
-      const dim = k >= limit ? 0.18 : 1;
-      const o = ((P - 1 - k) * rows + r) * 4;
-      img.data[o] = sig[0]; img.data[o + 1] = sig[1]; img.data[o + 2] = sig[2];
-      img.data[o + 3] = Math.round(255 * Math.min(1, v * 1.15) * dim);
-    }
-    g.putImageData(img, 0, 0);
-    mapImage = off;
-  }
-  function hexRgb(c) {
+  const rgb = (c) => {
     const m = c.match(/^#([0-9a-f]{6})$/i);
     if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
     const n = c.match(/\d+/g);
     return n ? n.slice(0, 3).map(Number) : [255, 217, 0];
+  };
+  function fit(c) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   }
-
+  function shownZone() {
+    if (!inst || !inst.zones.length) return null;
+    if (inst.zonesB && morphValue > 0.5) return inst.zonesB[nearest(inst.zonesB, baseNote + 12)];
+    return inst.zones[mapZone];
+  }
+  function drawMap() {
+    const zone = shownZone();
+    $$("[data-synth-view='spectrogram']").forEach((b) => { b.disabled = !(zone && zone.spec); });
+    mapFor = zone;
+    if (!zone) { mapImage = null; return; }
+    if (view === "spectrogram" && zone.spec) { mapImage = drawSpectrogram(zone); return; }
+    // partials over time: x = row, y = partial (1 at the bottom), brightness = cube root of amp
+    const { rows, partials: P, amps } = zone;
+    const off = document.createElement("canvas");
+    off.width = rows; off.height = P;
+    const g = off.getContext("2d"), img = g.createImageData(rows, P), sig = rgb(SIGNAL);
+    for (let r = 0; r < rows; r++) for (let k = 0; k < P; k++) {
+      const o = ((P - 1 - k) * rows + r) * 4;
+      img.data[o] = sig[0]; img.data[o + 1] = sig[1]; img.data[o + 2] = sig[2];
+      img.data[o + 3] = Math.round(255 * Math.min(1, Math.cbrt(amps[r * P + k]) * 1.15) * (k >= params.limit ? 0.18 : 1));
+    }
+    g.putImageData(img, 0, 0);
+    mapImage = off;
+  }
+  function drawSpectrogram(z) {
+    const { cols, rows, maxHz, seconds, data } = z.spec;
+    const W = 800, H = 320;
+    const off = document.createElement("canvas");
+    off.width = W; off.height = H;
+    const g = off.getContext("2d");
+    const raw = document.createElement("canvas");
+    raw.width = cols; raw.height = rows;
+    const rg = raw.getContext("2d"), img = rg.createImageData(cols, rows), fg = rgb(FG);
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const o = ((rows - 1 - r) * cols + c) * 4, v = data[c * rows + r];
+      img.data[o] = fg[0]; img.data[o + 1] = fg[1]; img.data[o + 2] = fg[2]; img.data[o + 3] = Math.round(v * 0.85);
+    }
+    rg.putImageData(img, 0, 0);
+    g.drawImage(raw, 0, 0, W, H);
+    // tracked partials on top
+    g.strokeStyle = SIGNAL;
+    g.lineWidth = 1.5;
+    g.globalAlpha = 0.85;
+    const P = z.partials, step = Math.max(1, Math.floor(z.rows / 400));
+    for (let k = 0; k < Math.min(P, params.limit); k++) {
+      let drawing = false;
+      g.beginPath();
+      for (let r = 0; r < z.rows; r += step) {
+        const a = z.amps[r * P + k];
+        const x = ((r * z.rowMs) / 1000 / seconds) * W, y = H - ((z.ratios[r * P + k] * z.f0) / maxHz) * H;
+        if (a > 0.01 && y > 0) { if (drawing) g.lineTo(x, y); else g.moveTo(x, y); drawing = true; } else drawing = false;
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    return off;
+  }
   function frame() {
     requestAnimationFrame(frame);
-    if (!root.isConnected) return;
-    // live bars
     fit(barsCanvas);
     const b = barsCanvas.getContext("2d"), W = barsCanvas.width, H = barsCanvas.height;
     b.clearRect(0, 0, W, H);
-    const P = 64, gap = Math.max(1, W / P * 0.18), bw = W / P - gap;
+    const P = 64, gap = Math.max(1, (W / P) * 0.18), bw = W / P - gap;
     for (let k = 0; k < P; k++) {
       const a = meter && meter.amps[k] ? meter.amps[k] : 0;
-      // dB scale over 60 dB so quiet partials still show
-      const target = a > 0 ? Math.max(0, 1 + (20 * Math.log10(a)) / 60) : 0;
+      const target = a > 0 ? Math.max(0, 1 + (20 * Math.log10(a * 4)) / 60) : 0; // 60 dB scale
       shown[k] = target > shown[k] ? target : shown[k] * 0.9;
-      const h = shown[k] * (H - 2);
-      b.fillStyle = k < limit ? SIGNAL : MUTED;
-      b.globalAlpha = k < limit ? 1 : 0.25;
+      const h = shown[k] * (H - 2), on = k < params.limit;
+      b.fillStyle = on ? SIGNAL : MUTED;
+      b.globalAlpha = on ? 1 : 0.25;
       b.fillRect(k * (bw + gap) + gap / 2, H - h, bw, h);
-      if (k >= limit) { b.globalAlpha = 0.25; b.fillRect(k * (bw + gap) + gap / 2, H - 2, bw, 2); }
+      if (!on) b.fillRect(k * (bw + gap) + gap / 2, H - 2, bw, 2);
     }
     b.globalAlpha = 1;
-    // map + playhead
     fit(mapCanvas);
     const m = mapCanvas.getContext("2d"), MW = mapCanvas.width, MH = mapCanvas.height;
     m.clearRect(0, 0, MW, MH);
-    const zone = inst && inst.zones[mapZone];
-    if (mapImage && zone) {
-      m.imageSmoothingEnabled = true;
-      m.drawImage(mapImage, 0, 0, MW, MH);
-      if (zone.loop) {
-        m.fillStyle = FG;
-        m.globalAlpha = 0.08;
-        const x0 = (zone.loop[0] / zone.rows) * MW, x1 = (zone.loop[1] / zone.rows) * MW;
-        m.fillRect(x0, 0, x1 - x0, MH);
-        m.globalAlpha = 1;
-      }
-      if (meter && meter.pos >= 0 && meter.voices && meter.zone === mapZone) {
-        m.fillStyle = FG;
-        m.fillRect(Math.min(MW - 2, meter.pos * MW), 0, Math.max(1, MW / 300), MH);
-      }
+    const zone = shownZone();
+    if (zone !== mapFor) drawMap();
+    if (!mapImage || !zone) return;
+    m.imageSmoothingEnabled = true;
+    m.drawImage(mapImage, 0, 0, MW, MH);
+    const len = view === "spectrogram" && zone.spec ? zone.spec.seconds : (zone.rows * zone.rowMs) / 1000;
+    if (zone.loop) {
+      m.fillStyle = FG;
+      m.globalAlpha = 0.08;
+      const x0 = ((zone.loop[0] * zone.rowMs) / 1000 / len) * MW, x1 = ((zone.loop[1] * zone.rowMs) / 1000 / len) * MW;
+      m.fillRect(x0, 0, x1 - x0, MH);
+      m.globalAlpha = 1;
+    }
+    if (meter && meter.pos >= 0 && meter.voices) {
+      m.fillStyle = FG;
+      const x = ((meter.pos * zone.rows * zone.rowMs) / 1000 / len) * MW;
+      m.fillRect(Math.min(MW - 2, x), 0, Math.max(1, MW / 300), MH);
     }
   }
   requestAnimationFrame(frame);
 
   labelKeys();
-  loadPreset("cello", "Cello");
+  fillMorphOptions();
+  restore();
+  select("cello");
   root.classList.add("is-ready");
 });

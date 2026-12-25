@@ -332,8 +332,7 @@
   }
 
   // ---------- frames table (make_frames / downsample_frames) ----------
-  function downsample(values, frames, rows, perRow) {
-    const P = PARTIALS;
+  function downsample(values, frames, rows, perRow, P = PARTIALS) {
     const out = new Float64Array(rows * P);
     // running integral per partial, read at fractional edges
     const integral = new Float64Array((frames + 1) * P);
@@ -348,6 +347,66 @@
       for (let k = 0; k < P; k++) out[r * P + k] = (at(b, k) - at(a, k)) / perRow;
     }
     return out;
+  }
+
+  // ---------- noise layer ----------
+  // What's left after the partials, as RMS amplitude in NOISE_BANDS log-spaced bands per
+  // STFT frame. Bins near a tracked partial are skipped; the median of the remaining bins
+  // (/ ln 2, the median of an exponential distribution) keeps partial skirts out.
+  // With this STFT's scaling, white noise of power p spreads 3p over the positive bins.
+  const NOISE_BANDS = 24, NOISE_LO = 60, NOISE_HI = 16000;
+  function noiseEdges(sr) {
+    const hi = Math.min(NOISE_HI, 0.45 * sr);
+    return Array.from({ length: NOISE_BANDS + 1 }, (_, i) => NOISE_LO * Math.pow(hi / NOISE_LO, i / NOISE_BANDS));
+  }
+  function measureNoise(mag, frames, binHz, sr, fa, ff, audible) {
+    const edges = noiseEdges(sr), P = PARTIALS;
+    const out = new Float64Array(frames * NOISE_BANDS);
+    const skip = new Uint8Array(BINS), vals = new Float64Array(BINS);
+    const band = edges.map((e) => Math.round(e / binHz));
+    for (let t = 0; t < frames; t++) {
+      if (!audible[t]) continue;
+      skip.fill(0);
+      let loud = 0;
+      for (let k = 0; k < P; k++) loud = Math.max(loud, fa[t * P + k]);
+      for (let k = 0; k < P; k++) {
+        if (fa[t * P + k] < loud * 1e-3) continue;
+        const c = Math.round(ff[t * P + k] / binHz);
+        for (let b = Math.max(0, c - 4); b <= Math.min(BINS - 1, c + 4); b++) skip[b] = 1;
+      }
+      const base = t * BINS;
+      for (let i = 0; i < NOISE_BANDS; i++) {
+        const lo = Math.max(1, band[i]), hi = Math.min(BINS - 1, Math.max(lo + 1, band[i + 1]));
+        let n = 0;
+        for (let b = lo; b < hi; b++) if (!skip[b]) vals[n++] = mag[base + b] * mag[base + b];
+        if (!n) continue;
+        const med = median(vals.subarray(0, n)) / Math.LN2;
+        out[t * NOISE_BANDS + i] = Math.sqrt((med * (hi - lo)) / 3);
+      }
+    }
+    return { values: out, edges };
+  }
+
+  // Spectrogram for display: up to 400 columns x 160 rows, 0..maxHz, 70 dB range -> 0..255.
+  function spectrogram(mag, frames, binHz, f0) {
+    const cols = Math.min(400, frames), rowsN = 160;
+    const maxHz = Math.min(binHz * (BINS - 1), Math.max(3000, f0 * 40));
+    const pow = new Float64Array(cols * rowsN);
+    let max = 1e-20;
+    for (let c = 0; c < cols; c++) {
+      const t0 = Math.floor((c * frames) / cols), t1 = Math.max(t0 + 1, Math.floor(((c + 1) * frames) / cols));
+      for (let r = 0; r < rowsN; r++) {
+        const b0 = Math.floor((r * maxHz) / rowsN / binHz), b1 = Math.max(b0 + 1, Math.floor(((r + 1) * maxHz) / rowsN / binHz));
+        let s = 0;
+        for (let t = t0; t < t1; t++) for (let b = b0; b < b1 && b < BINS; b++) s += mag[t * BINS + b] ** 2;
+        s /= (t1 - t0) * (b1 - b0);
+        pow[c * rowsN + r] = s;
+        if (s > max) max = s;
+      }
+    }
+    const data = new Uint8Array(cols * rowsN);
+    for (let i = 0; i < data.length; i++) data[i] = Math.max(0, Math.min(255, Math.round(255 * (1 + (10 * Math.log10(pow[i] / max + 1e-30)) / 70))));
+    return { cols, rows: rowsN, maxHz, seconds: (frames * HOP) / (binHz * N_FFT), data };
   }
 
   // instrument.py find_loop
@@ -434,6 +493,12 @@
       const i = r * P + k;
       ratios[i] = table[i] > 1e-3 * wmax ? weighted[i] / table[i] : statRatio[k];
     }
+    progress("Measuring the noise");
+    const nz = measureNoise(mag, frames, binHz, sr, h.amps, h.freqs, audible);
+    const nTable = downsample(nz.values, frames, rows, perRow, NOISE_BANDS);
+    const noise = new Float32Array(rows * NOISE_BANDS);
+    for (let i = 0; i < noise.length; i++) noise[i] = tmax > 0 ? nTable[i] / tmax : 0;
+    const spec = spectrogram(mag, frames, binHz, f0);
     let peakRms = 0;
     for (let r = 0; r < rows; r++) {
       let s = 0;
@@ -447,8 +512,10 @@
       gain: 0.25 / Math.max(peakRms, 1e-9),
       loop: findLoop(amps, rows),
       amps, ratios,
+      noise, noiseBands: NOISE_BANDS, noiseEdges: nz.edges,
+      spec,
     };
   }
 
-  root.AdditiveAnalyzer = { analyze, N_FFT, HOP, PARTIALS, ROW_MS };
+  root.AdditiveAnalyzer = { analyze, N_FFT, HOP, PARTIALS, ROW_MS, NOISE_BANDS };
 })(typeof self !== "undefined" ? self : globalThis);

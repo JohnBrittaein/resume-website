@@ -4,6 +4,10 @@ browser synth on /music/additive-resynthesis/ loads (public/synth/presets/).
 
     <Additive-Instrument>/.venv/bin/python scripts/convert-additive-presets.py <Additive-Instrument>/instruments
 
+Then add the noise layer and spectrogram from the original samples:
+
+    node scripts/add-preset-noise.mjs public/synth/presets/<name>.bin <original sample>.wav
+
 File layout (little-endian), one zone per file (the first zone of each instrument):
     "ADD1"  uint32 header length  JSON header  (padded to 4 bytes)
     uint8  amps[rows * partials]       amp = (q / 255) ** 3, loudest value = 1

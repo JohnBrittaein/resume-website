@@ -1,13 +1,28 @@
-// Runs the additive analyzer off the main thread so the page stays responsive.
-importScripts("analyze.js");
+// Background work for the synth page: analysis, and reading/writing instrument files.
+importScripts("analyze.js", "codec.js");
 
-self.onmessage = (e) => {
-  const { samples, sr } = e.data;
+const arraysOf = (zones) => zones.flatMap((z) => [z.amps, z.ratios, z.noise, z.spec && z.spec.data].filter(Boolean).map((a) => a.buffer));
+
+self.onmessage = async (e) => {
+  const { id, op } = e.data;
   try {
-    const r = self.AdditiveAnalyzer.analyze(samples, sr, (msg) => self.postMessage({ type: "progress", msg }));
-    delete r.diag;
-    self.postMessage({ type: "done", result: r }, [r.amps.buffer, r.ratios.buffer]);
+    if (op === "analyze") {
+      const r = self.AdditiveAnalyzer.analyze(e.data.samples, e.data.sr, (msg) => self.postMessage({ id, progress: msg }));
+      delete r.diag;
+      self.postMessage({ id, result: r }, arraysOf([r]));
+    } else if (op === "decode") {
+      const inst = self.AdditiveCodec.decode(e.data.buffer);
+      self.postMessage({ id, result: inst }, arraysOf(inst.zones));
+    } else if (op === "fetch") {
+      const res = await fetch(e.data.url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const inst = self.AdditiveCodec.decode(await res.arrayBuffer());
+      self.postMessage({ id, result: inst }, arraysOf(inst.zones));
+    } else if (op === "encode") {
+      const buf = self.AdditiveCodec.encode(e.data.inst);
+      self.postMessage({ id, result: buf }, [buf]);
+    }
   } catch (err) {
-    self.postMessage({ type: "error", msg: err.message || String(err) });
+    self.postMessage({ id, error: err.message || String(err) });
   }
 };

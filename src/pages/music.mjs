@@ -88,6 +88,7 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
 
 // Playable additive synth (src/js/additive.js, public/synth/).
 const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["otamatone", "Otamatone"], ["throat-singing", "Throat singing"]];
+const slider = (name, label, min, max, value) => html`<label class="synth__ctl"><span class="mono">${label}</span><input type="range" min="${min}" max="${max}" value="${value}" data-synth-param="${name}"><output></output></label>`;
 const synthSection = () => html`<section class="synth" data-synth="${url("/synth/")}" aria-labelledby="synth-title">
   <div class="synth__head">
     <h2 class="section-title synth__title" id="synth-title">Browser synth</h2>
@@ -95,32 +96,59 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   <div class="synth__bar">
     <div class="synth__presets" role="group" aria-label="Instrument">
       ${PRESETS.map(([id, name]) => html`<button class="filter" type="button" data-synth-preset="${id}" aria-pressed="false">${name}</button>`)}
-      <button class="filter synth__yours" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Your instrument</button>
+      <button class="filter" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Your instrument</button>
+      <button class="filter" type="button" data-synth-preset="morph" aria-pressed="false">Morph</button>
     </div>
     <div class="synth__actions">
-      <label class="btn btn--solid synth__upload">Add samples<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac" data-synth-file></label>
-      <button class="btn" type="button" data-synth-record>Record</button>
+      <label class="btn btn--solid synth__upload">Add samples<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file></label>
+      <button class="btn" type="button" data-synth-record>Record sample</button>
+      <button class="btn" type="button" data-synth-midi>Connect MIDI</button>
     </div>
   </div>
+  <div class="synth__morph" data-synth-morph-panel hidden>
+    <label class="synth__ctl synth__ctl--select"><span class="mono">A</span><select data-synth-morph-a></select></label>
+    ${slider("morph", "Morph", 0, 100, 50)}
+    <label class="synth__ctl synth__ctl--select"><span class="mono">B</span><select data-synth-morph-b></select></label>
+  </div>
   <div class="synth__build" data-synth-build hidden>
-    <h3 class="synth__build-title mono">Samples</h3>
+    <div class="synth__build-head">
+      <h3 class="synth__build-title mono">Samples</h3>
+      <button class="synth__small" type="button" data-synth-export>Export</button>
+    </div>
     <ul class="synth__zones" data-synth-zones></ul>
   </div>
   <p class="synth__info mono" data-synth-info></p>
   <div class="synth__display">
-    <figure class="synth__panel">
+    <div class="synth__panel">
       <canvas class="synth__bars" data-synth-bars aria-hidden="true"></canvas>
-    </figure>
-    <figure class="synth__panel">
+    </div>
+    <div class="synth__panel">
+      <div class="synth__view" role="group" aria-label="View">
+        <button class="synth__small" type="button" data-synth-view="partials" aria-pressed="true">Partials</button>
+        <button class="synth__small" type="button" data-synth-view="spectrogram" aria-pressed="false">Spectrogram</button>
+      </div>
       <canvas class="synth__map" data-synth-map aria-hidden="true"></canvas>
-    </figure>
+    </div>
   </div>
   <div class="synth__controls">
-    <label class="synth__limit"><span class="mono">Partials</span><input type="range" min="1" max="64" value="64" data-synth-limit><output class="synth__num" data-synth-limit-out>64</output></label>
-    <div class="synth__oct" role="group" aria-label="Octave"><span class="mono">Octave</span><button class="btn" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="btn" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>
+    ${slider("limit", "Partials", 1, 64, 64)}
+    ${slider("attack", "Attack", 0, 100, 0)}
+    ${slider("release", "Release", 0, 100, 35)}
+    ${slider("bright", "Brightness", -100, 100, 0)}
+    ${slider("stretch", "Stretch", 0, 100, 0)}
+    ${slider("speed", "Speed", -100, 100, 0)}
+    ${slider("noise", "Noise", 0, 200, 100)}
+    <div class="synth__ctl synth__ctl--row">
+      <label class="synth__check"><input type="checkbox" data-synth-freeze> <span class="mono">Freeze</span></label>
+      <div class="synth__oct" role="group" aria-label="Octave"><span class="mono">Octave</span><button class="btn" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="btn" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>
+    </div>
   </div>
   <div class="synth__keys" data-synth-keys></div>
-  <p class="synth__status mono" data-synth-status aria-live="polite"></p>
+  <div class="synth__output">
+    <button class="btn" type="button" data-synth-take>Record output</button>
+    <a class="synth__download" data-synth-download download="synth-take.wav" hidden>Download WAV</a>
+    <p class="synth__status mono" data-synth-status aria-live="polite"></p>
+  </div>
   <noscript><p>The synth needs JavaScript.</p></noscript>
 </section>`;
 
