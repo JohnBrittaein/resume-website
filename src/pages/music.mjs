@@ -104,6 +104,7 @@ const ICONS = {
   check: html`<path d="m3.5 8.5 3 3 6-7"/>`,
   close: html`<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>`,
   plus: html`<path d="M8 3.5v9M3.5 8h9"/>`,
+  wrench: html`<path d="M10.2 2.6a3.2 3.2 0 0 0-3.9 4.1L2.6 10.4a1.3 1.3 0 0 0 1.8 1.8l3.7-3.7a3.2 3.2 0 0 0 4.1-3.9l-1.9 1.9-1.6-.4-.4-1.6z"/>`,
 };
 const icon = (name) => html`<svg class="synth__icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
 const iconBtn = (attr, name, label) => html`<button class="synth__small synth__iconbtn" type="button" ${attr} aria-label="${label}" title="${label}">${icon(name)}</button>`;
@@ -117,6 +118,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="filter" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Custom</button>
       <button class="filter" type="button" data-synth-preset="morph" aria-pressed="false">Morph</button>
       <label class="synth__add" title="Add samples">${icon("plus")}<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
+      <button class="synth__small synth__iconbtn synth__edit" type="button" data-synth-edit aria-pressed="false" aria-label="Edit samples" title="Edit samples" hidden>${icon("wrench")}</button>
     </div>
     <div class="synth__io">
       <button class="synth__small synth__rec synth__recbtn" type="button" data-synth-record aria-label="Record a sample" title="Record a sample"></button>
@@ -150,6 +152,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     </fieldset>
   </div>
   <div class="synth__progress" data-synth-progress hidden><i></i></div>
+  <div class="synth__stage">
   <div class="synth__morph" data-synth-morph-panel hidden>
     <select class="synth__morph-a" data-synth-morph-a aria-label="Morph from"></select>
     <canvas class="synth__morphpad" data-synth-morph-pad aria-hidden="true"></canvas>
@@ -194,6 +197,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       </div>
       <canvas class="synth__map" data-synth-map aria-hidden="true"></canvas>
     </div>
+  </div>
   </div>
   <div class="synth__controls">
     ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100)])}

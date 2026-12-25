@@ -281,8 +281,14 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
 
   function editable() { return mode === "yours" || mode.startsWith("saved:"); }
+  // saved instruments open for playing; the wrench shows their samples
+  var editOpen = false;
+  var editBtn = $("[data-synth-edit]");
+  editBtn.addEventListener("click", () => { editOpen = !editOpen; if (!editOpen && editing) closeTrim(); renderZones(); });
   async function select(id) {
+    if (id !== mode) editOpen = false;
     mode = id;
+    if (editBtn && !id.startsWith("saved:")) editBtn.hidden = true;
     if (!editable()) { if (editing) closeTrim(); buildEl.hidden = true; }
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
     morphPanel.hidden = id !== "morph";
@@ -345,6 +351,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (wasScratch) { scratch.zones = []; scratch.name = ""; save(); }
     editTarget(drafts.get(name));
     mode = "saved:" + name;
+    if (wasScratch) editOpen = false;
     renderZones();
     renderSaved();
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
@@ -441,7 +448,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   foldBtn.addEventListener("click", () => setFold(foldBtn.getAttribute("aria-expanded") !== "true"));
   setFold((() => { try { return localStorage.getItem("resynth-samples-open") !== "0"; } catch { return true; } })());
   function renderZones() {
-    buildEl.hidden = !custom.zones.length || !editable();
+    const isSaved = mode.startsWith("saved:");
+    if (editBtn) { editBtn.hidden = !isSaved; editBtn.setAttribute("aria-pressed", String(isSaved && editOpen)); }
+    buildEl.hidden = !custom.zones.length || !editable() || (isSaved && !editOpen);
     newBtn.hidden = custom === scratch;
     clearBtn.hidden = custom !== scratch;
     $("[data-synth-count]").textContent = custom.zones.length === 1 ? "1 sample" : `${custom.zones.length} samples`;
@@ -538,11 +547,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     save();
   }
   function addZones(zones) {
-    if (!(mode === "yours" || mode.startsWith("saved:"))) editTarget(scratch);
+    // a saved instrument takes new samples only while its samples are open (wrench); otherwise they start Custom
+    if (!(mode === "yours" || (mode.startsWith("saved:") && editOpen))) editTarget(scratch);
     snapshot();
     custom.zones.push(...zones);
     custom.zones.sort((a, b) => a.f0 - b.f0);
     mode = custom === scratch ? "yours" : "saved:" + custom.name;
+    editOpen = true;
     changed();
     $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === mode)));
     morphPanel.hidden = true;

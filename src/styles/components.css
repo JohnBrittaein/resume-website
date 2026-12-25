@@ -1208,8 +1208,30 @@
 
 /* screens */
 .synth__display { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.75rem; }
-.synth__panel { position: relative; }
-.synth__panel canvas { display: block; width: 100%; height: clamp(70px, 7.5vw, 96px); border: 1px solid #000; border-radius: 4px; background: radial-gradient(ellipse at 50% 0%, #121216 0%, #050506 75%); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.06); }
+/* morph bar, sample list and screens share a fixed height, so switching instruments doesn't resize the panel */
+.synth__stage { display: flex; flex-direction: column; min-height: calc(clamp(110px, 12vw, 150px) + 0.75rem); }
+.synth__stage > .synth__display { flex: 1 1 auto; grid-auto-rows: 1fr; min-height: 64px; }
+.synth.no-screens .synth__stage { min-height: 0; }
+.synth__zones { max-height: 9rem; overflow-y: auto; }
+@media (min-width: 861px) {
+  /* the sample list takes the left screen's place, and trimming takes both */
+  .synth__stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr); column-gap: 0.75rem; height: calc(clamp(110px, 12vw, 150px) + 0.75rem); min-height: 0; }
+  .synth.no-screens .synth__stage { height: auto; }
+  .synth__stage > .synth__morph { grid-column: 1 / -1; }
+  .synth__stage > .synth__display { grid-column: 1 / -1; grid-row: 2; }
+  .synth__stage > .synth__build { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-height: 0; padding: 0.45rem 0.6rem; }
+  .synth__stage > .synth__build[hidden] { display: none; }
+  .synth__stage:has(> .synth__build:not([hidden])) > .synth__display { grid-column: 2; grid-template-columns: 1fr; }
+  .synth__stage:has(> .synth__build:not([hidden])) .synth__panel:first-child { display: none; }
+  .synth__stage .synth__zones { flex: 1 1 auto; min-height: 0; max-height: none; }
+  .synth__stage:has(.synth__trim:not([hidden])) > .synth__build { grid-column: 1 / -1; }
+  .synth__stage:has(.synth__trim:not([hidden])) > .synth__display { display: none; }
+  .synth__build:has(.synth__trim:not([hidden])) .synth__zones { display: none; }
+  .synth__stage .synth__trim:not([hidden]) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 0.2rem; }
+  .synth__stage .synth__wave { flex: 1 1 0; height: 0; min-height: 40px; }
+}
+.synth__panel { position: relative; min-height: 64px; }
+.synth__panel canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 1px solid #000; border-radius: 4px; background: radial-gradient(ellipse at 50% 0%, #121216 0%, #050506 75%); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.06); }
 .synth__view { position: absolute; top: 0.25rem; right: 0.35rem; z-index: 1; display: flex; gap: 0.1rem; }
 .synth .synth__view .synth__small { padding: 0.05rem 0.3rem; border: 0; background: none; font-size: 0.6rem; color: rgba(255, 255, 255, 0.35); }
 .synth .synth__view .synth__small:hover { color: var(--fg); }
@@ -1299,7 +1321,7 @@
 .synth__key-label { font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.04em; pointer-events: none; }
 .synth__key.is-root::after { content: ""; position: absolute; left: 50%; bottom: 1.7rem; width: 0.4rem; height: 0.4rem; margin-left: -0.2rem; border-radius: 50%; background: #c8a400; }
 .synth__key--black.is-root::after { bottom: 1.4rem; background: var(--signal); }
-.synth .synth__status { margin: 0.5rem 0 0; min-height: 1.2em; color: var(--muted); text-transform: none; }
+.synth .synth__status { margin: 0.5rem 0 0; height: 1.5em; line-height: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); text-transform: none; }
 
 @media (max-width: 860px) {
   .synth__display { grid-template-columns: 1fr; }
