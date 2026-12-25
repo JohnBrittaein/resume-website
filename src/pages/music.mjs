@@ -86,6 +86,66 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
   };
 }
 
+// Browser version of the Wind Generator (src/js/wind.js, public/wind/), laid out like the Reaktor panel.
+const wknob = (name, label, value, red = false) => html`<label class="wind__knob" data-ac-knob>
+      <span class="wind__label${red ? " is-red" : ""}">${label}</span>
+      <input class="wind__input" type="range" min="0" max="100" value="${value}" data-default="${value}" data-wind-param="${name}" aria-label="${label}">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="wind__rim" cx="24" cy="24" r="21"/><circle class="wind__cap" cx="24" cy="24" r="16"/><line class="wind__ptr" x1="24" y1="8.5" x2="24" y2="17" data-ac-pointer/><circle class="wind__dot" cx="9" cy="39" r="1.4"/><circle class="wind__dot" cx="39" cy="39" r="1.4"/></svg>
+    </label>`;
+const meterSegs = () => html`${Array.from({ length: 18 }, () => html`<i></i>`)}`;
+const windSection = () => html`<section class="wind" data-wind="${url("/wind/")}" aria-labelledby="wind-title">
+  <h2 class="wind__title" id="wind-title">&lt;Wind Generator&gt;</h2>
+  <p class="wind__stamp">Classified</p>
+  <div class="wind__row">${wknob("air", "Air", 50)}${wknob("open", "Openness", 50)}${wknob("pitch", "Pitch", 40, true)}${wknob("body", "Body", 50)}</div>
+  <div class="wind__turb">
+    <span class="wind__turb-title">Turbulence</span>
+    <div class="wind__turb-row">${wknob("speed", "Speed", 35)}<span class="wind__led" data-wind-led></span>${wknob("intensity", "Intensity", 45)}</div>
+  </div>
+  <div class="wind__screen">
+    <div class="wind__meter" data-wind-meter>${meterSegs()}</div>
+    <canvas class="wind__fan" data-wind-fan aria-label="Fan, spinning with the wind"></canvas>
+    <div class="wind__meter" data-wind-meter>${meterSegs()}</div>
+  </div>
+  <div class="wind__row wind__row--io">${wknob("input", "Input", 80)}${wknob("width", "S Width", 70)}${wknob("output", "Output", 70)}</div>
+  <div class="wind__foot">
+    <span class="wind__on-wrap"><span class="wind__label">On</span><button class="wind__on" type="button" data-wind-on aria-pressed="false" aria-label="On"></button></span>
+    <span class="wind__gov">Property of US Government</span>
+    <button class="wind__color" type="button" data-wind-color title="Noise colour">Pink</button>
+  </div>
+  <div class="wind__snaps" role="group" aria-label="Snapshots">${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<button type="button" data-wind-snap="${s}" aria-pressed="false">${s}</button>`)}</div>
+</section>`;
+
+// Roomverb (src/js/roomverb.js): draw a room, hear it.
+const rvknob = (name, label, value, out) => html`<label class="rv__knob" data-rv-knob="${name}" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="${value}" data-default="${value}" aria-label="${label}">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="rv__rim" cx="24" cy="24" r="19"/><line class="rv__ptr" x1="24" y1="9" x2="24" y2="18" data-ac-pointer/></svg>
+      <output class="rv__val" data-rv-${out}></output><span class="rv__lbl">${label}</span>
+    </label>`;
+const roomverbSection = () => html`<section class="rv" data-roomverb aria-labelledby="rv-title">
+  <div class="rv__top">
+    <h2 class="rv__name" id="rv-title">Roomverb</h2>
+    <div class="rv__rooms" role="group" aria-label="Room">${["Studio", "Living room", "Bathroom", "L-shape", "Hall", "Cathedral", "Corridor"].map((r) => html`<button class="rv__btn" type="button" data-rv-room="${r}" aria-pressed="false">${r}</button>`)}</div>
+    <div class="rv__source">
+      <select class="rv__select" data-rv-source aria-label="Source"></select>
+      <button class="rv__btn rv__play" type="button" data-rv-play aria-pressed="false">Play</button>
+      <input type="file" accept="audio/*" data-rv-file hidden>
+    </div>
+  </div>
+  <div class="rv__main">
+    <canvas class="rv__plan" data-rv-plan aria-label="Floor plan: drag the corners, the speaker and the listener; double-click a wall to add a corner, right-click a corner to remove it"></canvas>
+    <div class="rv__side">
+      <div class="rv__knobs">${rvknob("height", "Height", 30, "height")}${rvknob("furn", "Furnishing", 40, "furn")}${rvknob("mix", "Mix", 45, "mix")}</div>
+      <label class="rv__mat"><span>Walls</span><select class="rv__select" data-rv-mat="walls"></select></label>
+      <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>
+      <label class="rv__mat"><span>Ceiling</span><select class="rv__select" data-rv-mat="ceiling"></select></label>
+      <dl class="rv__stats"><div><dt>Decay</dt><dd data-rv-rt></dd></div><div><dt>Volume</dt><dd data-rv-vol></dd></div><div><dt>Direct</dt><dd data-rv-echo></dd></div></dl>
+      <canvas class="rv__ir" data-rv-ir aria-label="Impulse response"></canvas>
+      <button class="rv__btn" type="button" data-rv-hear-ir title="Play the room's impulse response">Hear the room</button>
+    </div>
+  </div>
+  <p class="rv__status mono" data-rv-status aria-live="polite">Drag the corners, the speaker and the listener. Double-click a wall to add a corner.</p>
+</section>`;
+
 // Playable additive synth (src/js/additive.js, public/synth/).
 const CHORDS = [["Major"], ["Minor"], ["Fifth"], ["Sus4"], ["Maj7"], ["Min7"], ["Pentatonic"], ["Whole tone"], ["Octave"]];
 const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["armonica", "Armonica"], ["otamatone", "Otamatone"], ["throat-singing", "Throat"]];
@@ -265,6 +325,8 @@ export function musicItem(ctx, item) {
   ${item.subtitle ? html`<p class="item__sub mono">${item.subtitle}</p>` : ""}
   ${item.lede ? html`<p class="lede">${item.lede}</p>` : ""}
   ${item.synth ? synthSection() : ""}
+  ${item.wind ? windSection() : ""}
+  ${item.roomverb ? roomverbSection() : ""}
   <div class="item__grid">
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}
