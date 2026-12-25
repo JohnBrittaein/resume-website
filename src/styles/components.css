@@ -1308,3 +1308,7 @@
 .synth__meter { display: block; width: 100%; height: 6px; background: #050506; border-radius: 2px; }
 .synth__toggles { display: flex; flex-direction: column; gap: 0.3rem; align-self: center; }
 .synth__toggle[aria-pressed="mixed"] { color: var(--fg); }
+.synth__group--oct { flex: 0 0 auto; align-items: center; padding-left: 0.4rem; padding-right: 0.4rem; }
+.synth__group--oct .synth__oct { flex-direction: column; gap: 0.15rem; height: auto; }
+.synth__group--oct .synth__small { width: 1.9rem; padding: 0.1rem 0; line-height: 1.2; text-align: center; }
+.synth__group--oct .synth__num { font-size: 0.8rem; }
