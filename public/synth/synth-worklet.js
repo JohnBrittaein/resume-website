@@ -554,7 +554,8 @@ class Voice {
     const level = e1 > 0 ? Math.min(2, Math.sqrt(e0 / e1)) : 1;
     const ens = params.ens * 12;
 
-    const nyq = 0.45 * sampleRate;
+    const nyq = 0.45 * sampleRate, smA = 1 - Math.exp(-n / (0.012 * sampleRate));
+    if (!this.prevX) this.prevX = new Float32Array(P);
     for (let k = 0; k < P; k++) {
       let f = rat[k] * s.stretch[k] * this.ef;
       if (params.harm > 0 && f > 0) {
@@ -568,7 +569,15 @@ class Voice {
       if (f < 1) f = 0;
       const w = (2 * Math.PI * f) / sampleRate;
       const t = f > 0 ? this.tilt[k] * s.bright[k] * shp[k] * lev[k] * level : 0;
-      const x0 = a0[k] * t, x1 = a1[k] * t;
+      // after the attack, partials that appear or vanish mid-note fade over ~12 ms instead of
+      // stepping in one 10 ms frame, which plays as a high ping (a moving overtone, a noisy band)
+      let x0 = a0[k] * t, x1 = a1[k] * t;
+      if (this.age > 0.05 * sampleRate) {
+        const pv = this.prevX[k];
+        x0 = pv;
+        x1 = pv + (x1 - pv) * smA;
+      }
+      this.prevX[k] = x1;
       this.end[k] = k < lim ? x1 * envEnd : 0;
       if (k < lim && f < nyq && Math.max(x0, x1) > 1e-5) {
         let c = Math.cos(this.phase[k]), sn = Math.sin(this.phase[k]);
