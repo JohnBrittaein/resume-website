@@ -378,7 +378,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       for (let n = 12; n <= 108; n++) note.append(new Option(noteName(n), n));
       note.value = z.root;
       note.addEventListener("change", () => remap(z, +note.value));
-      if (settings.zones) { const c = zoneColor(custom.zones, z); note.style.color = `rgb(${c[0]} ${c[1]} ${c[2]})`; }
+      const dot = document.createElement("i");
+      dot.className = "synth__zone-dot";
+      if (settings.zones) { const c = zoneColor(custom.zones, z); dot.style.background = `rgb(${c[0]} ${c[1]} ${c[2]})`; } else dot.hidden = true;
       const name = document.createElement("span");
       name.className = "synth__zone-name";
       name.textContent = z.name;
@@ -409,7 +411,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
           if (mode === "yours") custom.zones.length ? use(custom) : select("cello");
         }),
       );
-      li.append(note, name, meta, btns);
+      const head = document.createElement("span");
+      head.className = "synth__zone-head";
+      head.append(dot, note);
+      li.append(head, name, meta, btns);
       return li;
     }));
     fillMorphOptions();
@@ -872,7 +877,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   keysEl.style.setProperty("--whites", whites);
   const zoneColor = (zones, z) => {
     const sorted = [...zones].sort((a, b) => a.root - b.root), i = sorted.indexOf(z);
-    return specAt(sorted.length > 1 ? (0.9 * i) / (sorted.length - 1) : 0.15);
+    // muted: half way from the spectrum colour toward the ivory of the keys
+    const c = specAt(sorted.length > 1 ? (0.9 * i) / (sorted.length - 1) : 0.15), iv = [232, 222, 196];
+    return c.map((v, j) => Math.round(0.5 * v + 0.5 * iv[j]));
   };
   function keyColor(zones, note) {
     const sorted = [...zones].sort((a, b) => a.root - b.root), col = (z) => zoneColor(zones, z);
