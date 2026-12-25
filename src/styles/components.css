@@ -1242,8 +1242,7 @@
   display: grid;
   grid-template-columns: repeat(var(--whites), 1fr);
   height: clamp(110px, 13vw, 150px);
-  padding-top: 6px;
-  border-top: 4px solid #050506;
+  padding-top: 4px;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
@@ -1264,7 +1263,7 @@
 .synth__key.is-down { background: linear-gradient(180deg, #f5d94a, #ffe36b); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.15); }
 .synth__key--black {
   position: absolute;
-  top: 6px;
+  top: 4px;
   z-index: 1;
   left: calc(var(--w) / var(--whites) * 100%);
   width: calc(100% / var(--whites) * 0.6);
@@ -1306,3 +1305,4 @@
   .knob__name { font-size: 0.55rem; letter-spacing: 0.04em; }
   .synth__toggle { padding: 0.35rem 0.45rem; }
 }
+.synth__meter { display: block; width: 100%; height: 6px; background: #050506; border-radius: 2px; }

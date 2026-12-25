@@ -147,6 +147,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <div class="synth__view" role="group" aria-label="View">
         <button class="synth__small" type="button" data-synth-view="partials" aria-pressed="true">Partials</button>
         <button class="synth__small" type="button" data-synth-view="spectrogram" aria-pressed="false">Spectrum</button>
+        <button class="synth__small" type="button" data-synth-view="scope" aria-pressed="false">Scope</button>
       </div>
       <canvas class="synth__map" data-synth-map aria-hidden="true"></canvas>
     </div>
@@ -155,9 +156,10 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100)])}
     ${group("Env", [knob("attack", "Attack", 0, 100, 0), knob("release", "Release", 0, 100, 35)])}
     ${group("Motion", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), html`<button class="synth__toggle" type="button" data-synth-freeze aria-pressed="false">Freeze</button>`])}
-    ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0)])}
+    ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0), knob("volume", "Vol", 0, 100, 80)])}
     ${group("Octave", html`<div class="synth__oct"><button class="synth__small" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button><output class="synth__num" data-synth-oct-out>C4</output><button class="synth__small" type="button" data-synth-oct="1" aria-label="Octave up">+</button></div>`)}
   </div>
+  <canvas class="synth__meter" data-synth-meter aria-hidden="true"></canvas>
   <div class="synth__keys" data-synth-keys></div>
   <p class="synth__status mono" data-synth-status aria-live="polite"></p>
   <noscript><p>The synth needs JavaScript.</p></noscript>

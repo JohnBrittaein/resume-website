@@ -45,8 +45,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   });
 
   // ---------- audio ----------
-  let ctx = null, node = null, ready = null;
-  const params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0 };
+  let ctx = null, node = null, ready = null, scopes = null;
+  const params = { volume: 0.8, attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0 };
   let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
@@ -58,6 +58,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     ready = ctx.audioWorklet.addModule(base + "synth-worklet.js").then(() => {
       node = new AudioWorkletNode(ctx, "additive-synth", { outputChannelCount: [2] });
       node.connect(ctx.destination);
+      const split = ctx.createChannelSplitter(2);
+      node.connect(split);
+      scopes = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 2048; split.connect(a, c); return a; });
       node.port.onmessage = onPort;
       for (const [name, value] of Object.entries(params)) post({ type: "param", name, value });
       post({ type: "morph", value: morphValue });
@@ -632,6 +635,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     stretch: { value: (v) => (v / 100) ** 2 * 0.004, show: (x, v) => String(v) },
     speed: { value: (v) => Math.pow(4, v / 100), show: (x) => `${x.toFixed(2)}\u00d7` },
     noise: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    volume: { value: (v) => v / 100, show: (x, v) => `${v}%` },
     width: { value: (v) => v / 100, show: (x, v) => `${v}%` },
     formant: { value: (v) => v / 100, show: (x, v) => `${v}%` },
     room: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
@@ -696,7 +700,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }));
 
   // ---------- on-screen keyboard ----------
-  const LETTERS = ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K"];
+  // Computer keyboard, the usual DAW layout by physical key: home row = white notes, row above = black.
+  const KEYCODES = ["KeyA", "KeyW", "KeyS", "KeyE", "KeyD", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK", "KeyO", "KeyL", "KeyP", "Semicolon", "Quote"];
+  const LETTERS = ["A", "W", "S", "E", "D", "F", "T", "G", "Y", "H", "U", "J", "K", "O", "L", "P", ";", "'"];
   const BLACK = new Set([1, 3, 6, 8, 10]);
   const keyEls = [];
   for (let i = 0; i <= 24; i++) {
@@ -754,14 +760,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== "range" && el.type !== "checkbox";
   document.addEventListener("keydown", (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
-    const key = e.key.toUpperCase();
-    if (key === "Z" || key === "X") { shiftOctave(key === "Z" ? -1 : 1); return; }
-    const i = LETTERS.indexOf(key);
+    if (e.code === "KeyZ" || e.code === "KeyX") { shiftOctave(e.code === "KeyZ" ? -1 : 1); return; }
+    const i = KEYCODES.indexOf(e.code);
     if (i < 0) return;
     e.preventDefault();
-    noteOn("k" + key, baseNote + i, 100);
+    noteOn("k" + e.code, baseNote + i, 100);
   });
-  document.addEventListener("keyup", (e) => noteOff("k" + e.key.toUpperCase()));
+  document.addEventListener("keyup", (e) => noteOff("k" + e.code));
   window.addEventListener("blur", () => [...held.keys()].forEach(noteOff));
 
   // ---------- displays ----------
@@ -855,8 +860,55 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     g.globalAlpha = 1;
     return off;
   }
+  // level meter (the strip above the keys) and the scope read the output through two analysers
+  const meterCanvas = $("[data-synth-meter]"), td = [new Float32Array(2048), new Float32Array(2048)];
+  const lvl = [0, 0], hold = [0, 0], holdT = [0, 0];
+  function drawMeter() {
+    fit(meterCanvas);
+    const g = meterCanvas.getContext("2d"), W = meterCanvas.width, H = meterCanvas.height;
+    g.clearRect(0, 0, W, H);
+    if (scopes) for (let c = 0; c < 2; c++) {
+      scopes[c].getFloatTimeDomainData(td[c]);
+      let pk = 0;
+      for (const v of td[c]) pk = Math.max(pk, Math.abs(v));
+      const db = 20 * Math.log10(pk + 1e-9), x = Math.max(0, Math.min(1, (db + 48) / 48));
+      lvl[c] = x > lvl[c] ? x : lvl[c] * 0.92 + x * 0.08;
+      if (x >= hold[c]) { hold[c] = x; holdT[c] = 45; } else if (--holdT[c] < 0) hold[c] *= 0.97;
+    }
+    const rowH = H / 2 - 1;
+    for (let c = 0; c < 2; c++) {
+      const y = c * (rowH + 2), grad = g.createLinearGradient(0, 0, W, 0);
+      grad.addColorStop(0, "#2ecc71"); grad.addColorStop(0.75, "#f1c40f"); grad.addColorStop(0.94, "#ff4d4d");
+      g.fillStyle = "rgba(255,255,255,0.06)"; g.fillRect(0, y, W, rowH);
+      g.fillStyle = grad; g.fillRect(0, y, lvl[c] * W, rowH);
+      if (hold[c] > 0.01) { g.fillStyle = hold[c] > 0.94 ? "#ff4d4d" : FG; g.fillRect(Math.min(W - 2, hold[c] * W), y, 2, rowH); }
+    }
+  }
+  function drawScope(m, MW, MH) {
+    if (!scopes) return;
+    const a = td[0], b = td[1], n = a.length;
+    // trigger on a rising zero crossing so the waveform stands still
+    let st = 0;
+    for (let i = 1; i < n / 2; i++) if (a[i - 1] + b[i - 1] <= 0 && a[i] + b[i] > 0) { st = i; break; }
+    const len = Math.min(n - st, 1024);
+    let pk = 0.05;
+    for (let i = 0; i < len; i++) pk = Math.max(pk, Math.abs(a[st + i] + b[st + i]) / 2);
+    const grad = m.createLinearGradient(0, 0, MW, 0);
+    for (let i = 0; i <= 6; i++) grad.addColorStop(i / 6, specCss(i / 6));
+    m.strokeStyle = grad;
+    m.lineWidth = Math.max(1.5, MW / 500);
+    m.beginPath();
+    for (let i = 0; i < len; i++) {
+      const x = (i / (len - 1)) * MW, y = MH / 2 - ((a[st + i] + b[st + i]) / 2 / pk) * MH * 0.42;
+      if (i) m.lineTo(x, y); else m.moveTo(x, y);
+    }
+    m.stroke();
+    m.fillStyle = "rgba(255,255,255,0.08)";
+    m.fillRect(0, MH / 2, MW, 1);
+  }
   function frame() {
     requestAnimationFrame(frame);
+    drawMeter();
     fit(barsCanvas);
     const b = barsCanvas.getContext("2d"), W = barsCanvas.width, H = barsCanvas.height;
     b.clearRect(0, 0, W, H);
@@ -876,6 +928,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     fit(mapCanvas);
     const m = mapCanvas.getContext("2d"), MW = mapCanvas.width, MH = mapCanvas.height;
     m.clearRect(0, 0, MW, MH);
+    if (view === "scope") { drawScope(m, MW, MH); return; }
     const zone = shownZone();
     if (zone !== mapFor || shownZoneB() !== mapForB) drawMap();
     if (!mapImage || !zone) return;
