@@ -116,7 +116,6 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       ${PRESETS.map(([id, name]) => html`<button class="filter" type="button" data-synth-preset="${id}" aria-pressed="false">${name}</button>`)}
       <span class="synth__saved" data-synth-saved></span>
       <button class="filter" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Custom</button>
-      <button class="filter" type="button" data-synth-preset="morph" aria-pressed="false">Morph</button>
       <label class="synth__add" title="Add samples">${icon("plus")}<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
       <button class="synth__small synth__iconbtn synth__edit" type="button" data-synth-edit aria-pressed="false" aria-label="Edit samples" title="Edit samples" hidden>${icon("wrench")}</button>
     </div>
@@ -140,7 +139,8 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <label><span>Input</span><select data-set="midiIn"></select></label>
       <label><span>Channel</span><select data-set="midiCh"></select></label>
       <label><span>Output</span><select data-set="midiOut"></select></label>
-      <label><span>Mod wheel</span><select data-set="wheel"><option value="vibrato">Vibrato</option><option value="scan">Scan</option><option value="filter">Filter</option></select></label>
+      <p class="synth__hint">Right-click a knob to link it to a MIDI control.</p>
+      <button class="synth__small" type="button" data-set-cc-clear>Clear links</button>
     </fieldset>
     <fieldset class="synth__set">
       <legend class="synth__glabel">Display</legend>
@@ -154,12 +154,6 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   </div>
   <div class="synth__progress" data-synth-progress hidden><i></i></div>
   <div class="synth__stage">
-  <div class="synth__morph" data-synth-morph-panel hidden>
-    <select class="synth__morph-a" data-synth-morph-a aria-label="Morph from"></select>
-    <canvas class="synth__morphpad" data-synth-morph-pad aria-hidden="true"></canvas>
-    <select class="synth__morph-b" data-synth-morph-b aria-label="Morph to"></select>
-    <label class="visually-hidden">Morph<input type="range" min="0" max="100" value="50" data-default="50" data-synth-param="morph"><output></output></label>
-  </div>
   <div class="synth__build" data-synth-build hidden>
     <div class="synth__build-head">
       <button class="synth__small synth__fold" type="button" data-synth-fold aria-expanded="true" aria-label="Show or hide the samples"><span aria-hidden="true">\u25be</span> <span data-synth-count></span></button>
@@ -208,13 +202,20 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100), knob("vowel", "Vowel", -100, 100, 0)])}
     ${group("Shape", [knob("oddeven", "Odd/Even", -100, 100, 0), knob("damp", "Damping", -100, 100, 0), knob("ens", "Spread", 0, 100, 0), knob("shift", "Shift", -100, 100, 0)])}
     ${group("Filter", [knob("cutoff", "Cutoff", 0, 100, 100), knob("res", "Res", 0, 100, 0)])}
+    <span class="synth__break"></span>
     ${group("Env", [knob("attack", "Attack", 0, 100, 0), knob("release", "Release", 0, 100, 35)])}
-    ${group("Motion", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), knob("scan", "Scan", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-oneshot aria-pressed="false" title="Each note plays its whole sample, even after the key is let go">One-shot</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
+    ${group("Playback", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), knob("scan", "Scan", 0, 100, 0), knob("vibrato", "Vibrato", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-oneshot aria-pressed="false" title="Each note plays its whole sample, even after the key is let go">One-shot</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
     ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0), knob("volume", "Vol", 0, 100, 80)])}
     <div class="synth__group synth__group--oct"><span class="synth__glabel">Oct</span><div class="synth__oct"><button class="synth__small" type="button" data-synth-oct="1" aria-label="Octave up">+</button><output class="synth__num" data-synth-oct-out>C4</output><button class="synth__small" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button></div></div>
   </div>
   <canvas class="synth__meter" data-synth-meter aria-hidden="true"></canvas>
   <div class="synth__keys" data-synth-keys></div>
+  <div class="synth__morph is-off" data-synth-morph-panel>
+    <button class="synth__morph-on" type="button" data-synth-morph-on aria-pressed="false" title="Blend the instrument above into another one">Morph</button>
+    <canvas class="synth__morphpad" data-synth-morph-pad aria-hidden="true"></canvas>
+    <select class="synth__morph-b" data-synth-morph-b aria-label="Morph into"></select>
+    <label class="visually-hidden">Morph amount<input type="range" min="0" max="100" value="50" data-default="50" data-synth-param="morph" aria-label="Morph amount"><output></output></label>
+  </div>
   <p class="synth__status mono" data-synth-status aria-live="polite"></p>
   <noscript><p>The synth needs JavaScript.</p></noscript>
 </section>`;
