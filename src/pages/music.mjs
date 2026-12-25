@@ -87,6 +87,7 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
 }
 
 // Playable additive synth (src/js/additive.js, public/synth/).
+const CHORDS = [["Major"], ["Minor"], ["Fifth"], ["Sus4"], ["Maj7"], ["Min7"], ["Pentatonic"], ["Whole tone"], ["Octave"]];
 const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["armonica", "Armonica"], ["otamatone", "Otamatone"], ["throat-singing", "Throat"]];
 // A rotary knob over a range input (the input stays for keyboard and screen readers).
 const knob = (name, label, min, max, value) => html`<label class="knob" data-knob>
@@ -104,6 +105,7 @@ const ICONS = {
   check: html`<path d="m3.5 8.5 3 3 6-7"/>`,
   close: html`<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>`,
   plus: html`<path d="M8 3.5v9M3.5 8h9"/>`,
+  brush: html`<path d="M13.5 2.5 7 9"/><path d="M7 9c-1.5-.3-3 .7-3.2 2.3-.2 1.3-.8 2-1.8 2.2 2.8 1 5.6.2 6-2.6z"/>`,
   wrench: html`<path d="M10.2 2.6a3.2 3.2 0 0 0-3.9 4.1L2.6 10.4a1.3 1.3 0 0 0 1.8 1.8l3.7-3.7a3.2 3.2 0 0 0 4.1-3.9l-1.9 1.9-1.6-.4-.4-1.6z"/>`,
 };
 const icon = (name) => html`<svg class="synth__icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -118,6 +120,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="filter" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Custom</button>
       <label class="synth__add" title="Add samples">${icon("plus")}<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
       <button class="synth__small synth__iconbtn synth__edit" type="button" data-synth-edit aria-pressed="false" aria-label="Edit samples" title="Edit samples" hidden>${icon("wrench")}</button>
+      <button class="synth__small synth__iconbtn" type="button" data-synth-paint aria-label="Paint a sound" title="Paint a sound">${icon("brush")}</button>
     </div>
     <div class="synth__io">
       <select class="synth__patch" data-synth-patch aria-label="Patch" title="Knob settings: built-in starting points and your own"></select>
@@ -140,7 +143,8 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <label><span>Input</span><select data-set="midiIn"></select></label>
       <label><span>Channel</span><select data-set="midiCh"></select></label>
       <label><span>Output</span><select data-set="midiOut"></select></label>
-      <p class="synth__hint">Right-click a knob to link it to a MIDI control.</p>
+      <label class="synth__chk" title="MIDI Polyphonic Expression: per-note bend, pressure and slide"><input type="checkbox" data-set="mpe"> MPE</label>
+      <p class="synth__hint">Right-click a knob to link it to a MIDI control or a modulator.</p>
       <button class="synth__small" type="button" data-set-cc-clear>Clear links</button>
     </fieldset>
     <fieldset class="synth__set">
@@ -200,20 +204,37 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
   </div>
   </div>
   <div class="synth__morph is-off" data-synth-morph-panel>
-    <button class="synth__morph-on" type="button" data-synth-morph-on aria-pressed="false" title="Blend the instrument above into another one">Morph</button>
+    <span class="synth__modes"><button class="synth__morph-on" type="button" data-synth-mode="morph" aria-pressed="false" title="Blend the instrument above into another one">Morph</button><button class="synth__morph-on" type="button" data-synth-mode="talk" aria-pressed="false" title="Give the instrument above the voice of another sound: its formants, moving over time">Talk</button></span>
     <canvas class="synth__morphpad" data-synth-morph-pad aria-hidden="true"></canvas>
     <select class="synth__morph-b" data-synth-morph-b aria-label="Morph into"></select>
     <label class="visually-hidden">Morph amount<input type="range" min="0" max="100" value="50" data-default="50" data-synth-param="morph" aria-label="Morph amount"><output></output></label>
+    <label class="visually-hidden">Talk amount<input type="range" min="0" max="100" value="100" data-default="100" data-synth-param="talk" aria-label="Talk amount"><output></output></label>
+  </div>
+  <div class="synth__paint" data-synth-paint-panel hidden>
+    <canvas class="synth__paintcv" data-synth-paint-canvas aria-label="Paint partials over time: drag to paint, right-drag or Alt-drag to erase"></canvas>
+    <div class="synth__trim-bar">
+      <span class="mono">Partials over time · low at the bottom · right-drag erases</span>
+      <span class="synth__trim-btns">
+        <button class="synth__small" type="button" data-paint-fill="saw" title="Every harmonic, falling off">Saw</button>
+        <button class="synth__small" type="button" data-paint-fill="odd" title="Odd harmonics only">Odd</button>
+        <button class="synth__small" type="button" data-paint-fill="clear">Clear</button>
+        <select class="synth__chord" data-paint-len aria-label="Length"><option value="1">1 s</option><option value="2" selected>2 s</option><option value="4">4 s</option></select>
+        <button class="synth__small" type="button" data-paint-make title="Add it to Custom as a sample on C4">Make</button>
+        ${iconBtn("data-paint-close", "close", "Close")}
+      </span>
+    </div>
   </div>
   <div class="synth__controls">
     <div class="synth__row">
     ${group("Tone", [knob("limit", "Partials", 1, 128, 128), knob("bright", "Bright", -100, 100, 0), knob("stretch", "Stretch", 0, 100, 0), knob("formant", "Formant", 0, 100, 100), knob("vowel", "Vowel", -100, 100, 0)])}
     ${group("Shape", [knob("oddeven", "Odd/Even", -100, 100, 0), knob("damp", "Damping", -100, 100, 0), knob("ens", "Spread", 0, 100, 0), knob("shift", "Shift", -100, 100, 0)])}
+    ${group("Tune", [knob("harm", "Harmonize", 0, 100, 0), html`<select class="synth__chord" data-synth-chord aria-label="Chord" title="Chord the partials are pulled toward">${CHORDS.map(([n]) => html`<option>${n}</option>`)}</select>`])}
     ${group("Filter", [knob("cutoff", "Cutoff", 0, 100, 100), knob("res", "Res", 0, 100, 0)])}
     </div>
     <div class="synth__row">
     ${group("Env", [knob("attack", "Attack", 0, 100, 0), knob("release", "Release", 0, 100, 35)])}
     ${group("Playback", [knob("speed", "Speed", -100, 100, 0), knob("glide", "Glide", 0, 100, 0), knob("scan", "Scan", 0, 100, 0), knob("vibrato", "Vibrato", 0, 100, 0), html`<span class="synth__toggles"><button class="synth__toggle" type="button" data-synth-oneshot aria-pressed="false" title="Each note plays its whole sample, even after the key is let go">One-shot</button><button class="synth__toggle" type="button" data-synth-loop aria-pressed="mixed" title="Loop while held: each sample's own setting, all on, or all off">Loop auto</button></span>`])}
+    ${group("Mod", [knob("lforate", "LFO rate", 0, 100, 40), knob("lfoamt", "LFO amt", 0, 100, 50), knob("envtime", "Env time", 0, 100, 40), knob("envamt", "Env amt", -100, 100, 50), html`<select class="synth__chord" data-synth-lfoshape aria-label="LFO shape"><option value="sine">Sine</option><option value="tri">Triangle</option><option value="saw">Saw</option><option value="square">Square</option><option value="random">Random</option></select>`])}
     ${group("Mix", [knob("noise", "Noise", 0, 200, 100), knob("width", "Width", 0, 200, 100), knob("room", "Room", 0, 100, 0), knob("volume", "Vol", 0, 100, 80)])}
     <div class="synth__group synth__group--oct"><span class="synth__glabel">Oct</span><div class="synth__oct"><button class="synth__small" type="button" data-synth-oct="1" aria-label="Octave up">+</button><output class="synth__num" data-synth-oct-out>C4</output><button class="synth__small" type="button" data-synth-oct="-1" aria-label="Octave down">\u2212</button></div></div>
     </div>

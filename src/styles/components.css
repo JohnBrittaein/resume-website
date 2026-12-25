@@ -1173,7 +1173,9 @@
 .synth__download { color: var(--signal); border-color: var(--signal); }
 
 /* morph: A, crossfader, B */
-.synth__morph { position: relative; display: grid; grid-template-columns: 6rem minmax(0, 1fr) 9rem; align-items: stretch; margin-top: 0.5rem; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--radius); background: #050506; overflow: hidden; }
+.synth__morph { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) 9rem; align-items: stretch; margin-top: 0.5rem; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: var(--radius); background: #050506; overflow: hidden; }
+.synth__modes { display: flex; }
+.synth__modes .synth__morph-on + .synth__morph-on { border-left: 0; }
 .synth__morph-on { padding: 0 0.6rem; border: 0; border-right: 1px solid rgba(255, 255, 255, 0.1); background: #0e0e11; color: var(--muted); font-family: var(--font-mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; }
 .synth__morph-on:hover { color: var(--fg); }
 .synth__morph-on[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-fg); }
@@ -1253,11 +1255,19 @@
 .knob.is-learning .knob__dial { animation: synth-learn 0.8s ease-in-out infinite alternate; }
 @keyframes synth-learn { from { box-shadow: 0 0 0 0 rgba(233, 223, 196, 0); } to { box-shadow: 0 0 0 4px rgba(233, 223, 196, 0.5); } }
 .synth__morph.is-learning { outline: 2px solid var(--sel-line); }
+.synth .synth__chord { width: auto; align-self: center; padding: 0.2rem 0.3rem; font-size: 0.68rem; }
+/* the chord and LFO shape pickers sit in their group label line */
+.synth__group .synth__knobs > .synth__chord { position: absolute; top: 0.2rem; right: 0.35rem; padding: 0 0.25rem; font-size: 0.62rem; line-height: 1.3; border-color: rgba(255, 255, 255, 0.12); }
+.knob__mod { fill: #8fd3ff; opacity: 0; }
+.knob.is-mod .knob__mod { opacity: 1; }
+.knob.is-mod .knob__name { color: #8fd3ff; }
+.synth__paint { position: absolute; z-index: 4; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem; border: 1px solid var(--sel-line); border-radius: var(--radius); background: #0b0b0e; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); }
+.synth__paintcv { flex: 1 1 0; min-height: 0; width: 100%; border-radius: 4px; cursor: crosshair; touch-action: none; }
 .synth__hint { margin: 0.2rem 0; font-size: 0.72rem; color: var(--muted); text-transform: none; }
 .synth__group { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; padding: 0.3rem 0.5rem 0.35rem; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.18); flex: 1 1 auto; }
 .synth__glabel { font-family: var(--font-mono); font-size: 0.58rem; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-.synth__knobs { display: flex; align-items: center; justify-content: space-around; gap: 0.6rem; }
-.knob { position: relative; display: grid; justify-items: center; gap: 0.1rem; width: 3.9rem; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
+.synth__knobs { display: flex; align-items: center; justify-content: space-around; gap: 0.35rem; }
+.knob { position: relative; display: grid; justify-items: center; gap: 0.1rem; width: 3.45rem; cursor: ns-resize; user-select: none; -webkit-user-select: none; }
 .knob__input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .knob__dial { width: 2.8rem; height: 2.8rem; touch-action: none; }
 .knob__dial::before { content: none; }
@@ -1339,7 +1349,7 @@
 
 @media (max-width: 860px) {
   .synth__display { grid-template-columns: 1fr; }
-  .synth__morph { grid-template-columns: 6rem 1fr; grid-template-rows: 2.25rem auto; }
+  .synth__morph { grid-template-columns: auto 1fr; grid-template-rows: 2.25rem auto; }
   .synth__morphpad { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid rgba(255, 255, 255, 0.1); }
   .synth__io { margin-left: 0; }
 }
@@ -1355,8 +1365,9 @@
   .knob { width: 3.2rem; }
   .synth__controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   .synth__group { grid-column: 1 / -1; }
-  .synth__group:has([data-synth-param="cutoff"]), .synth__group:has([data-synth-param="attack"]) { grid-column: auto; }
+  .synth__group:has([data-synth-param="cutoff"]), .synth__group:has([data-synth-param="attack"]), .synth__group:has([data-synth-param="harm"]), .synth .synth__group--oct { grid-column: auto; }
   .synth__row { display: contents; }
+  .synth__group:has([data-synth-param="speed"]), .synth__group:has([data-synth-param="lforate"]), .synth__group:has([data-synth-param="noise"]) { order: 2; }
   .synth .synth__group--oct { flex-direction: row; justify-content: center; gap: 0.75rem; }
   .synth .synth__group--oct .synth__oct { flex-direction: row; gap: 0.5rem; }
   .synth__group { padding: 0.35rem 0.4rem; min-width: 0; }

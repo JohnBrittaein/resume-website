@@ -196,6 +196,26 @@ function makeBank(zone, transpose) {
   return bank;
 }
 
+// A spectral envelope through partials: ascending frequencies (Hz) and log amplitudes.
+function envelopeOf(amps, freqs, P, xs, ys) {
+  let n = 0;
+  for (let k = 0; k < P; k++) {
+    const a = amps[k], x = freqs[k];
+    if (!(a > 1e-6) || !(x > 0)) continue;
+    let i = n++;
+    while (i > 0 && xs[i - 1] > x) { xs[i] = xs[i - 1]; ys[i] = ys[i - 1]; i--; }
+    xs[i] = x; ys[i] = Math.log(a);
+  }
+  return n;
+}
+function envAt(xs, ys, n, x) {
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[n - 1]) return ys[n - 1];
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xs[m] <= x) lo = m; else hi = m; }
+  return ys[lo] + ((ys[hi] - ys[lo]) * (x - xs[lo])) / (xs[hi] - xs[lo]);
+}
+
 class Voice {
   constructor(zones, weights, note, velocity, params, hz, live) {
     this.note = note;
@@ -325,7 +345,7 @@ class Voice {
     this.age += n;
     this.vibPh = (this.vibPh + (2 * Math.PI * 5.5 * n) / sampleRate) % (2 * Math.PI);
     const vib = params.vibrato > 0 ? params.vibrato * 40 * Math.min(1, this.age / (0.3 * sampleRate)) * Math.sin(this.vibPh) : 0;
-    this.ef = this.freq * Math.pow(2, params.bend / 12 + vib / 1200);
+    this.ef = this.freq * Math.pow(2, (params.bend + (this.bendN || 0)) / 12 + vib / 1200);
 
     // read every zone, blend by weight
     const a0 = this.a0, a1 = this.a1, rat = this.rat, sa = this.sa, sb = this.sb;
@@ -364,7 +384,7 @@ class Voice {
         }
         // formant preservation: read each partial's loudness from the sample's spectral envelope
         // (log amplitude vs frequency, from this row's partials) at its new frequency
-        const vs = params.vowel || 1, tr = this.ef / z.f0 / vs, F = r.rich ? (vs !== 1 ? Math.max(params.formant, 1) : params.formant) : 0;
+        const vs = (params.vowel || 1) * (this.slide === undefined ? 1 : Math.pow(2, this.slide - 0.5)), tr = this.ef / z.f0 / vs, F = r.rich ? (vs !== 1 ? Math.max(params.formant, 1) : params.formant) : 0;
         if (F > 0 && Math.abs(tr - 1) > 0.003) {
           r.formant(start, row, tr, F, s.fa);
           r.formant(end, row, tr, F, s.fb);
@@ -492,6 +512,34 @@ class Voice {
       }
       lev[k] = l;
     }
+    // pressure (aftertouch / MPE): louder and brighter as the key is pressed
+    if (this.press !== undefined) {
+      const pg = 0.55 + 0.6 * this.press;
+      for (let k = 0; k < P; k++) { lev[k] *= pg; shp[k] *= Math.pow(Math.max(1, rat[k]), 0.5 * this.press - 0.2); }
+    }
+    // Talk (cross-synthesis): the talker's spectral envelope, frame by frame, replaces this sound's
+    // own. Both are taken relative to their peaks, so loud vowels shape it at full level and the
+    // gaps between words go quiet.
+    if (params.talk > 0 && this.talkZ) {
+      const tz = this.talkZ, TP = tz.partials;
+      if (!this.frozenTalk) { this.talkPos += step; if (this.talkPos >= tz.rows - 1) this.talkPos = 0; }
+      const row = Math.floor(this.talkPos);
+      const ta = s.ta || (s.ta = new Float32Array(128)), tf = s.tf || (s.tf = new Float32Array(128));
+      for (let k = 0; k < TP; k++) { ta[k] = tz.amps[row * TP + k]; tf[k] = tz.ratios[row * TP + k] * tz.f0; }
+      const mx = s.mx || (s.mx = new Float64Array(128)), my = s.my || (s.my = new Float64Array(128));
+      const cx = s.cx || (s.cx = new Float64Array(128)), cy = s.cy || (s.cy = new Float64Array(128));
+      const cf = s.cf || (s.cf = new Float32Array(128));
+      for (let k = 0; k < P; k++) cf[k] = rat[k] * s.stretch[k] * this.ef;
+      const nm = envelopeOf(ta, tf, TP, mx, my), nc = envelopeOf(a1, cf, P, cx, cy);
+      let fpk = 1e-9; for (let k = 0; k < TP; k++) if (ta[k] > fpk) fpk = ta[k];
+      const x = params.talk, top = 0.5 * Math.log(tz.peak || 1) + 0.5 * Math.log(fpk);
+      let ctop = -Infinity; for (let i = 0; i < nc; i++) ctop = Math.max(ctop, cy[i]);
+      for (let k = 0; k < P; k++) {
+        if (!nc) break;
+        const em = nm ? envAt(mx, my, nm, cf[k]) - top : -12, ec = envAt(cx, cy, nc, cf[k]) - ctop;
+        lev[k] *= Math.exp(x * Math.min(3, em - ec));
+      }
+    }
     // brightness: tilt the partials, keeping the overall level
     let e0 = 0, e1 = 0;
     const lim = Math.min(P, params.limit);
@@ -509,6 +557,12 @@ class Voice {
     const nyq = 0.45 * sampleRate;
     for (let k = 0; k < P; k++) {
       let f = rat[k] * s.stretch[k] * this.ef;
+      if (params.harm > 0 && f > 0) {
+        const nn = 12 * Math.log2(f / this.ef), o = Math.floor(nn / 12), r = nn - 12 * o, ch = params.chord;
+        let best = ch[0] + 12, bd = Math.abs(r - best);
+        for (const c of ch) { const d = Math.abs(r - c); if (d < bd) { bd = d; best = c; } }
+        f *= Math.pow(2, (params.harm * (12 * o + best - nn)) / 12);
+      }
       if (ens > 0) { this.ensPh[k] = (this.ensPh[k] + this.ensRate[k] * n) % (2 * Math.PI); f *= Math.pow(2, (ens * Math.sin(this.ensPh[k])) / 1200); }
       f += params.shift;
       if (f < 1) f = 0;
@@ -593,7 +647,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.b = null;
     this.morph = 0;
     this.voices = [];
-    this.params = { attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0, oddeven: 0, damp: 0, ens: 0, shift: 0, vowel: 1, cutoff: 0, res: 0, scan: -1, draw: null };
+    this.params = { attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0, oddeven: 0, damp: 0, ens: 0, shift: 0, vowel: 1, cutoff: 0, res: 0, scan: -1, draw: null, talk: 0, harm: 0, chord: [0, 4, 7] };
     this.room = new Room();
     this.mixR = new Float32Array(128);
     this.brightAmt = 0;
@@ -704,6 +758,11 @@ class AdditiveSynth extends AudioWorkletProcessor {
     if (m.straight) v.straight = true; // play through without looping (A/B against the original)
     // one-shot: the whole sample plays through to its recorded ending, whatever the key does
     if (this.params.oneshot && !m.zone) { v.straight = true; v.oneshot = true; }
+    if (this.talk && this.talk.length && !m.zone) {
+      v.talkZ = this.talk.reduce((a, z) => (Math.abs(z.root - m.note) < Math.abs(a.root - m.note) ? z : a));
+      v.talkPos = 0;
+    }
+    if (this.expr && this.expr[m.note]) Object.assign(v, this.expr[m.note]);
     this.voices.push(v);
   }
   handle(m) {
@@ -714,6 +773,19 @@ class AdditiveSynth extends AudioWorkletProcessor {
         this.voices = [];
         break;
       case "on": this.start(m); break;
+      case "talk":
+        this.talk = m.zones ? m.zones.map((z) => { let p = 0; for (let i = 0; i < z.amps.length; i++) if (z.amps[i] > p) p = z.amps[i]; return { ...z, peak: p }; }) : null;
+        for (const v of this.voices) if (!v.audition) { v.talkZ = this.talk ? this.talk[0] : null; v.talkPos = 0; }
+        break;
+      case "expr": {
+        // per-note (MPE, poly aftertouch) or all notes (note -1: channel aftertouch)
+        const fields = {};
+        for (const k of ["bendN", "press", "slide"]) if (m[k] !== undefined) fields[k] = m[k];
+        if (m.note >= 0) { this.expr = this.expr || {}; this.expr[m.note] = { ...(this.expr[m.note] || {}), ...fields }; }
+        for (const v of this.voices) if (!v.audition && (m.note < 0 || v.note === m.note)) Object.assign(v, fields);
+        break;
+      }
+      case "exprClear": if (this.expr) delete this.expr[m.note]; break;
       case "audition": this.start({ ...m, note: -1 - Math.random() }); break;
       case "off": for (const v of this.voices) if (v.note === m.note && v.held && (!v.oneshot || this.params.scan >= 0)) v.held = false; break;
       case "panic": this.voices = []; break;

@@ -27,7 +27,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const say = (t) => { status.textContent = t; };
 
   // ---------- settings (remembered in this browser) ----------
-  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", cc: { 1: "vibrato" }, keys: true, screens: true, labels: true, qwerty: true, zones: false, meter: true };
+  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", cc: { 1: "vibrato" }, mpe: false, keys: true, screens: true, labels: true, qwerty: true, zones: false, meter: true };
   try { Object.assign(settings, JSON.parse(localStorage.getItem("resynth-settings") || "{}")); } catch {}
   const saveSettings = () => { try { localStorage.setItem("resynth-settings", JSON.stringify(settings)); } catch {} };
   const setPanel = $("[data-synth-settings-panel]"), setBtn = $("[data-synth-settings]");
@@ -58,7 +58,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   sel("midiCh").replaceChildren(opt("0", "All"), ...Array.from({ length: 16 }, (_, i) => opt(String(i + 1), String(i + 1))));
   sel("midiCh").value = String(settings.midiCh);
-  ["keys", "screens", "labels", "qwerty", "zones", "meter"].forEach((k) => { sel(k).checked = settings[k]; });
+  ["keys", "screens", "labels", "qwerty", "zones", "meter", "mpe"].forEach((k) => { sel(k).checked = !!settings[k]; });
   setBtn.addEventListener("click", async () => {
     const open = setPanel.hidden;
     setPanel.hidden = !open;
@@ -195,6 +195,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   };
   function noteOn(src, note, velocity = 100) {
     if (!inst || !inst.zones.length) return;
+    envT0 = performance.now();
     if (src[0] !== "m") midiSend([0x90 | Math.max(0, (settings.midiCh || 1) - 1), note, velocity]);
     wake().then(() => {
       if (!node || held.get(src) !== note) return;
@@ -268,12 +269,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
 
   // Morph blends whatever is selected into the instrument chosen in the morph strip
-  var baseInst = null, morphOn = false, morphTo = null;
+  var baseInst = null, morphOn = false, talkOn = false, morphTo = null;
   function use(next) {
     baseInst = next;
     const blend = morphOn && morphTo && morphTo.zones.length && next.zones.length;
     inst = blend ? { ...next, zonesB: morphTo.zones } : next;
-    if (blend) { mapZoneB = 0; morphProfiles = [profileOf(next.zones), profileOf(morphTo.zones)]; }
+    if (blend) mapZoneB = 0;
+    if ((morphOn || talkOn) && morphTo && morphTo.zones.length && next.zones.length) morphProfiles = [profileOf(next.zones), profileOf(morphTo.zones)];
     drawMorph();
     send();
     if (!inst.zones.length) { drawMap(); labelKeys(); return; }
@@ -394,15 +396,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     fillMorphOptions();
     try { morphTo = await getPreset(morphB.value); } catch { morphTo = null; }
   }
-  async function setMorphOn(on) {
-    morphOn = on;
-    morphOnBtn.setAttribute("aria-pressed", String(on));
-    morphPanel.classList.toggle("is-off", !on);
-    if (on) await loadMorphTo();
+  // the strip's two modes: Morph blends into the target, Talk gives the instrument the target's formants
+  async function setMode(mode) {
+    morphOn = mode === "morph"; talkOn = mode === "talk";
+    $$("[data-synth-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthMode === mode)));
+    morphPanel.classList.toggle("is-off", !morphOn && !talkOn);
+    if (morphOn || talkOn) await loadMorphTo();
+    post({ type: "talk", zones: talkOn && morphTo ? morphTo.zones.map(strip) : null });
     if (baseInst) use(baseInst);
   }
-  var morphOnBtn = $("[data-synth-morph-on]");
-  morphOnBtn.addEventListener("click", () => { wake(); setMorphOn(!morphOn); });
+  const modeNow = () => (morphOn ? "morph" : talkOn ? "talk" : "off");
+  $$("[data-synth-mode]").forEach((b) => b.addEventListener("click", () => { wake(); setMode(modeNow() === b.dataset.synthMode ? "off" : b.dataset.synthMode); }));
   var morphProfiles = null;
   // each partial's average level in the sample nearest middle C, as 0..1 of a 60 dB range
   function profileOf(zones) {
@@ -413,7 +417,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const mx = Math.max(...avg) || 1;
     return Array.from(avg, (v) => v / mx);
   }
-  morphB.addEventListener("change", () => loadMorphTo().then(() => morphOn && baseInst && use(baseInst)));
+  morphB.addEventListener("change", () => { if (morphOn || talkOn) setMode(modeNow()); else fillMorphOptions(); });
 
   // ---------- sample list ----------
   let playing = null;
@@ -1021,11 +1025,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     ["Giant", { vowel: -55 }],
     ["Chipmunk", { vowel: 55 }],
     ["Drone", { scan: 35, attack: 45, release: 70, ens: 35, room: 30 }],
+    ["Chord", { harm: 100, room: 30 }, { chord: "Major" }],
+    ["Gamelan", { harm: 100, damp: -40, room: 35 }, { chord: "Pentatonic" }],
+    ["Sweep", { cutoff: 55, res: 60, lforate: 30, lfoamt: 60 }, { mods: { lfo: ["cutoff"] } }],
+    ["Pluck filter", { cutoff: 35, res: 40, envtime: 35, envamt: 60 }, { mods: { env: ["cutoff"] } }],
   ];
   const patchSel = $("[data-synth-patch]");
   let userPatches = [];
   try { userPatches = JSON.parse(localStorage.getItem("resynth-patches") || "[]"); } catch {}
-  const patchable = () => $$("[data-synth-param]").filter((i) => !["morph", "volume"].includes(i.dataset.synthParam));
+  const patchable = () => $$("[data-synth-param]").filter((i) => !["morph", "talk", "volume"].includes(i.dataset.synthParam));
   function fillPatches(value) {
     const og = (label, items) => { const g = document.createElement("optgroup"); g.label = label; g.append(...items); return g; };
     patchSel.replaceChildren(
@@ -1042,6 +1050,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const want = p.loopMode || "auto", lb = $("[data-synth-loop]");
     while (loopMode !== want) lb.click();
     setDraw(p.draw || null);
+    setChord(p.chord || "Major");
+    lfoShape.value = p.lfoShape || "sine";
+    setMods(p.mods || null);
   }
   patchSel.addEventListener("change", () => {
     const v = patchSel.value, cur = patchSel.dataset.current;
@@ -1050,7 +1061,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       if (!name) { patchSel.value = cur; return; }
       const knobs = {};
       for (const i of patchable()) if (+i.value !== +i.dataset.default) knobs[i.dataset.synthParam] = +i.value;
-      const p = { name, knobs, oneshot: params.oneshot, loopMode, draw: drawGain ? Array.from(drawGain) : null };
+      const p = { name, knobs, oneshot: params.oneshot, loopMode, draw: drawGain ? Array.from(drawGain) : null, chord: chordSel.value, lfoShape: lfoShape.value, mods: { lfo: [...mods.lfo], env: [...mods.env] } };
       const at = userPatches.findIndex((x) => x.name === name);
       if (at >= 0) userPatches[at] = p; else userPatches.push(p);
       localStorage.setItem("resynth-patches", JSON.stringify(userPatches));
@@ -1066,11 +1077,69 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       fillPatches("f:Init");
       return;
     }
-    const p = v.startsWith("f:") ? { knobs: FACTORY.find(([n]) => n === v.slice(2))[1] } : userPatches.find((x) => x.name === v.slice(2));
+    const fp = v.startsWith("f:") && FACTORY.find(([n]) => n === v.slice(2));
+    const p = fp ? { knobs: fp[1], ...(fp[2] || {}) } : userPatches.find((x) => x.name === v.slice(2));
     if (p) applyPatch(p);
     fillPatches(v);
   });
   fillPatches("f:Init");
+
+  // ---------- Harmonize: the chord partials are pulled toward ----------
+  const CHORD_NOTES = { Major: [0, 4, 7], Minor: [0, 3, 7], Fifth: [0, 7], Sus4: [0, 5, 7], Maj7: [0, 4, 7, 11], Min7: [0, 3, 7, 10], Pentatonic: [0, 2, 4, 7, 9], "Whole tone": [0, 2, 4, 6, 8, 10], Octave: [0] };
+  const chordSel = $("[data-synth-chord]");
+  function setChord(name) { chordSel.value = CHORD_NOTES[name] ? name : "Major"; params.chord = CHORD_NOTES[chordSel.value]; post({ type: "param", name: "chord", value: params.chord }); }
+  chordSel.addEventListener("change", () => setChord(chordSel.value));
+  setChord("Major");
+
+  // ---------- modulators: an LFO and a note envelope, assignable to any knob ----------
+  const mods = { lfo: new Set(), env: new Set() };
+  const NOT_MODDABLE = new Set(["lforate", "lfoamt", "envtime", "envamt", "volume"]);
+  const lfoShape = $("[data-synth-lfoshape]");
+  let lfoPh = 0, lfoLast = 0, rnd = 0, envT0 = -1e9;
+  function modsChanged(name) {
+    const k = knobOf(name);
+    if (k) k.classList.toggle("is-mod", mods.lfo.has(name) || mods.env.has(name));
+    if (!mods.lfo.has(name) && !mods.env.has(name)) { const i = $(`[data-synth-param='${name}']`); if (i) i.dispatchEvent(new Event("input")); }
+  }
+  function setMods(m2) {
+    const before = [...mods.lfo, ...mods.env];
+    mods.lfo = new Set((m2 && m2.lfo) || []); mods.env = new Set((m2 && m2.env) || []);
+    new Set([...before, ...mods.lfo, ...mods.env]).forEach(modsChanged);
+  }
+  // send a value to the engine without moving the knob (the knob stays the centre of the modulation)
+  function sendLive(name, v) {
+    const c = CONTROLS[name], x = c.value(v);
+    if (name === "morph") { morphValue = x; post({ type: "morph", value: x }); drawMorph(); return; }
+    params[name] = x;
+    post({ type: "param", name, value: x });
+    if (name === "talk") drawMorph();
+  }
+  function runMods(now) {
+    if (!mods.lfo.size && !mods.env.size) return;
+    const dt = Math.min(0.1, (now - (lfoLast || now)) / 1000); lfoLast = now;
+    const prev = lfoPh;
+    lfoPh = (lfoPh + dt * CONTROLS.lforate.value(+$("[data-synth-param='lforate']").value)) % 1;
+    if (lfoPh < prev) rnd = Math.random() * 2 - 1;
+    const sh = lfoShape.value, p = lfoPh;
+    const lfo = sh === "tri" ? 1 - 4 * Math.abs(p - 0.5) : sh === "saw" ? 2 * p - 1 : sh === "square" ? (p < 0.5 ? 1 : -1) : sh === "random" ? rnd : Math.sin(2 * Math.PI * p);
+    const la = +$("[data-synth-param='lfoamt']").value / 100;
+    const et = (now - envT0) / 1000, T = CONTROLS.envtime.value(+$("[data-synth-param='envtime']").value);
+    const env = et < 0.005 ? et / 0.005 : Math.exp(-(et - 0.005) / T), ea = +$("[data-synth-param='envamt']").value / 100;
+    for (const name of new Set([...mods.lfo, ...mods.env])) {
+      const i = $(`[data-synth-param='${name}']`);
+      if (!i) continue;
+      const lo = +i.min, hi = +i.max, span = hi - lo;
+      let v = +i.value;
+      if (mods.lfo.has(name)) v += lfo * la * span * 0.5;
+      if (mods.env.has(name)) v += env * ea * span;
+      v = Math.max(lo, Math.min(hi, v));
+      sendLive(name, v);
+      const k = knobOf(name), dot = k && k.querySelector && k.querySelector(".knob__mod");
+      if (dot) { const a = A0 + ((v - lo) / span) * (A1 - A0); dot.setAttribute("cx", String(24 + 21 * Math.sin(a))); dot.setAttribute("cy", String(24 - 21 * Math.cos(a))); }
+    }
+  }
+  const modTick = (t) => { runMods(t); requestAnimationFrame(modTick); };
+  requestAnimationFrame(modTick);
 
   // ---------- MIDI learn: any CC can move any knob ----------
   var learn = null;
@@ -1119,21 +1188,50 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     row.className = "synth__keymenu-row";
     row.append(small("Learn", "Link to the next MIDI control you move", () => { ccMenu.hidden = true; startLearn(name); }));
     if (n) row.append(small("Unlink", "Remove the MIDI link", () => { delete settings.cc[n]; saveSettings(); markCC(); ccMenu.hidden = true; }));
-    ccMenu.replaceChildren(head, row);
+    const rows = [head, row];
+    if (!NOT_MODDABLE.has(name)) {
+      const mr = document.createElement("div");
+      mr.className = "synth__keymenu-row";
+      for (const [key, label] of [["lfo", "LFO"], ["env", "Env"]]) {
+        const bt = small(label, `Move this knob with the ${label === "LFO" ? "LFO" : "note envelope"} (Mod group)`, () => {
+          if (mods[key].has(name)) mods[key].delete(name); else mods[key].add(name);
+          bt.setAttribute("aria-pressed", String(mods[key].has(name)));
+          modsChanged(name);
+        });
+        bt.setAttribute("aria-pressed", String(mods[key].has(name)));
+        mr.append(bt);
+      }
+      rows.push(mr);
+    }
+    ccMenu.replaceChildren(...rows);
     ccMenu.hidden = false;
     const r = at.getBoundingClientRect(), rr = root.getBoundingClientRect();
     ccMenu.style.left = `${Math.max(8, Math.min(rr.width - ccMenu.offsetWidth - 8, r.left - rr.left + r.width / 2 - ccMenu.offsetWidth / 2))}px`;
     ccMenu.style.top = `${Math.max(8, r.top - rr.top - ccMenu.offsetHeight - 6)}px`;
   }
   $$("[data-knob]").forEach((k) => k.addEventListener("contextmenu", (e) => openCCMenu(k.querySelector("input").dataset.synthParam, k, e)));
-  morphPanel.addEventListener("contextmenu", (e) => openCCMenu("morph", morphPanel, e));
+  morphPanel.addEventListener("contextmenu", (e) => openCCMenu(talkOn ? "talk" : "morph", morphPanel, e));
   document.addEventListener("pointerdown", (e) => { if (!ccMenu.hidden && !ccMenu.contains(e.target)) ccMenu.hidden = true; });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { ccMenu.hidden = true; if (learn) { endLearn(); say(""); } } });
   $("[data-set-cc-clear]").addEventListener("click", () => { settings.cc = {}; saveSettings(); markCC(); say("MIDI links cleared"); });
   markCC();
+  // MPE: each note on its own channel (2-16) with its own bend, pressure and slide; channel 1 is global
+  const chNote = {}, chPend = {};
+  function expr(ch, fields) {
+    const note = chNote[ch];
+    if (note === undefined) { chPend[ch] = { ...(chPend[ch] || {}), ...fields }; return; }
+    post({ type: "expr", note, ...fields });
+  }
   function onMidi(e) {
-    const [st, d1, d2] = e.data, cmd = st & 0xf0;
-    if (settings.midiCh && (st & 0x0f) !== settings.midiCh - 1 && cmd >= 0x80 && cmd < 0xf0) return;
+    const [st, d1, d2] = e.data, cmd = st & 0xf0, ch = st & 0x0f, mpe = settings.mpe && ch > 0;
+    if (!settings.mpe && settings.midiCh && ch !== settings.midiCh - 1 && cmd >= 0x80 && cmd < 0xf0) return;
+    if (mpe && cmd === 0x90 && d2 > 0) { chNote[ch] = d1; post({ type: "expr", note: d1, ...(chPend[ch] || {}) }); delete chPend[ch]; }
+    if (mpe && (cmd === 0x80 || (cmd === 0x90 && d2 === 0))) { delete chNote[ch]; delete chPend[ch]; setTimeout(() => post({ type: "exprClear", note: d1 }), 0); }
+    if (mpe && cmd === 0xe0) { expr(ch, { bendN: ((((d2 << 7) | d1) - 8192) / 8192) * 48 }); return; }
+    if (mpe && cmd === 0xd0) { expr(ch, { press: d1 / 127 }); return; }
+    if (mpe && cmd === 0xb0 && d1 === 74) { expr(ch, { slide: d2 / 127 }); return; }
+    if (cmd === 0xd0) { post({ type: "expr", note: -1, press: d1 / 127 }); return; } // channel aftertouch: every note
+    if (cmd === 0xa0) { post({ type: "expr", note: d1, press: d2 / 127 }); return; } // poly aftertouch
     if (cmd === 0x90 && d2 > 0) {
       if ((!ctx || ctx.state !== "running") && !toldClick) { toldClick = true; say("Click the page once to turn on sound."); }
       noteOn("m" + d1, d1, d2);
@@ -1168,6 +1266,12 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     shift: { value: (v) => Math.sign(v) * (v / 100) ** 2 * 600, show: (x) => (x ? `${x > 0 ? "+" : ""}${Math.round(x)} Hz` : "Off") },
     cutoff: { value: (v) => (v >= 100 ? 0 : 60 * Math.pow(2, (v / 100) * 8.3)), show: (x) => (x ? (x < 1000 ? `${Math.round(x)} Hz` : `${(x / 1000).toFixed(1)} k`) : "Open") },
     res: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    talk: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    harm: { value: (v) => v / 100, show: (x, v) => (v ? `${v}%` : "Off") },
+    lforate: { value: (v) => 0.05 * Math.pow(400, v / 100), show: (x) => (x < 1 ? `${x.toFixed(2)} Hz` : `${x.toFixed(1)} Hz`) },
+    lfoamt: { value: (v) => v / 100, show: (x, v) => `${v}%` },
+    envtime: { value: (v) => 0.02 * Math.pow(250, v / 100), show: (x) => (x < 1 ? `${Math.round(x * 1000)} ms` : `${x.toFixed(1)} s`) },
+    envamt: { value: (v) => v / 100, show: (x, v) => `${v > 0 ? "+" : ""}${v}%` },
     vibrato: { value: (v) => v / 100, show: (x, v) => (v ? `${Math.round(v * 0.4)} ct` : "Off") },
     scan: { value: (v) => (v > 0 ? (v - 1) / 99 : -1), show: (x, v) => (v ? `${v}%` : "Off") },
   };
@@ -1180,6 +1284,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       params[name] = x;
       post({ type: "param", name, value: x });
       if (name === "limit") drawMap();
+      if (name === "talk") drawMorph();
     };
     input.addEventListener("input", apply);
     apply();
@@ -1210,6 +1315,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const input = k.querySelector("input"), svg = k.querySelector("svg"), lo = +input.min, hi = +input.max;
     const zero = lo < 0 ? 0 : lo; // bipolar knobs fill from the centre
     k.querySelector(".knob__track").setAttribute("d", arcPath(A0, A1));
+    { const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle"); dot.setAttribute("class", "knob__mod"); dot.setAttribute("r", "2.6"); dot.setAttribute("cx", "24"); dot.setAttribute("cy", "3"); svg.append(dot); }
     const draw = () => {
       const t = (+input.value - lo) / (hi - lo), a = A0 + t * (A1 - A0), az = A0 + ((zero - lo) / (hi - lo)) * (A1 - A0);
       k.querySelector(".knob__arc").setAttribute("d", Math.abs(a - az) < 0.01 ? "" : arcPath(Math.min(a, az), Math.max(a, az)));
@@ -1416,9 +1522,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   function drawMorph() {
     if (!morphPad) return;
     fit(morphPad);
-    if (!morphOn || !morphProfiles) { morphPad.getContext("2d").clearRect(0, 0, morphPad.width, morphPad.height); return; }
+    if ((!morphOn && !talkOn) || !morphProfiles) { morphPad.getContext("2d").clearRect(0, 0, morphPad.width, morphPad.height); return; }
     const g = morphPad.getContext("2d"), W = morphPad.width, H = morphPad.height, dpr = W / morphPad.clientWidth;
-    const [pa, pb] = morphProfiles, x = morphValue, N = 48, top = 6 * dpr, bot = H - 4 * dpr;
+    const [pa, pb] = morphProfiles, x = talkOn ? params.talk : morphValue, N = 48, top = 6 * dpr, bot = H - 4 * dpr;
     g.clearRect(0, 0, W, H);
     const db = (v) => Math.max(0, 1 + (20 * Math.log10(v + 1e-9)) / 60);
     const slot = W / N, bw = Math.max(1, slot * 0.62);
@@ -1444,15 +1550,16 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     g.fillStyle = "#efe6cd"; g.fillRect(hx - dpr, 0, 2 * dpr, H);
   }
   function setMorph(v) {
-    morphIn.value = String(Math.round(Math.max(0, Math.min(1, v)) * 100));
-    morphIn.dispatchEvent(new Event("input"));
+    const i = talkOn ? $("[data-synth-param='talk']") : morphIn;
+    i.value = String(Math.round(Math.max(0, Math.min(1, v)) * 100));
+    i.dispatchEvent(new Event("input"));
   }
   if (morphPad) {
     const at = (e) => { const r = morphPad.getBoundingClientRect(); return (e.clientX - r.left) / r.width; };
-    morphPad.addEventListener("pointerdown", (e) => { if (e.button === 2) return; if (!morphOn) setMorphOn(true); morphPad.setPointerCapture(e.pointerId); setMorph(at(e)); wake(); });
+    morphPad.addEventListener("pointerdown", (e) => { if (e.button === 2) return; if (!morphOn && !talkOn) setMode("morph"); morphPad.setPointerCapture(e.pointerId); setMorph(at(e)); wake(); });
     morphPad.addEventListener("pointermove", (e) => { if (morphPad.hasPointerCapture(e.pointerId)) setMorph(at(e)); });
-    morphPad.addEventListener("wheel", (e) => { e.preventDefault(); setMorph(morphValue + (e.deltaY + e.deltaX) / 1000); }, { passive: false });
-    morphPad.addEventListener("dblclick", () => setMorph(0.5));
+    morphPad.addEventListener("wheel", (e) => { e.preventDefault(); setMorph((talkOn ? params.talk : morphValue) + (e.deltaY + e.deltaX) / 1000); }, { passive: false });
+    morphPad.addEventListener("dblclick", () => setMorph(talkOn ? 1 : 0.5));
     new ResizeObserver(() => drawMorph()).observe(morphPad);
   }
   function fit(c) {
@@ -1576,6 +1683,87 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     m.fillStyle = "rgba(255,255,255,0.08)";
     m.fillRect(0, MH / 2, MW, 1);
   }
+  // ---------- paint a sound: partials over time, by hand ----------
+  {
+    const panel = $("[data-synth-paint-panel]"), cv = $("[data-synth-paint-canvas]"), lenSel = $("[data-paint-len]");
+    const PP = 64;
+    let rows = 200, grid = new Float32Array(rows * PP), painted = 0;
+    const resize = (n) => { const g = new Float32Array(n * PP); for (let r = 0; r < Math.min(n, rows); r++) g.set(grid.subarray(r * PP, r * PP + PP), r * PP); grid = g; rows = n; };
+    function place() {
+      const stage = $(".synth__stage"), ctl = $(".synth__controls");
+      panel.style.top = `${stage.offsetTop}px`;
+      panel.style.left = `${stage.offsetLeft}px`;
+      panel.style.width = `${stage.offsetWidth}px`;
+      panel.style.height = `${ctl.offsetTop + ctl.offsetHeight - stage.offsetTop}px`;
+    }
+    function drawPaint() {
+      fit(cv);
+      const g = cv.getContext("2d"), W = cv.width, H = cv.height;
+      g.fillStyle = "#050506"; g.fillRect(0, 0, W, H);
+      const cw = W / rows, ch = H / PP;
+      for (let k = 0; k < PP; k++) {
+        const [r0, g0, b0] = specAt(hueK(k, PP));
+        for (let r = 0; r < rows; r++) {
+          const v = grid[r * PP + k];
+          if (v <= 0.002) continue;
+          g.fillStyle = `rgba(${r0},${g0},${b0},${Math.min(1, v * 1.2)})`;
+          g.fillRect(r * cw, H - (k + 1) * ch, Math.ceil(cw), Math.ceil(ch));
+        }
+      }
+      // second marks
+      g.fillStyle = "rgba(255,255,255,0.12)";
+      for (let s = 1; s < rows / 100; s++) g.fillRect((s * 100 * W) / rows, 0, 1, H);
+    }
+    function fill(kind) {
+      grid.fill(0);
+      if (kind === "clear") { drawPaint(); return; }
+      for (let r = 0; r < rows; r++) {
+        const t = r / rows, envl = Math.min(1, r / 3) * (t > 0.85 ? (1 - t) / 0.15 : 1);
+        for (let k = 0; k < PP; k++) if (kind === "saw" || k % 2 === 0) grid[r * PP + k] = envl / (k + 1);
+      }
+      painted = 1; drawPaint();
+    }
+    let last = null, erase = false;
+    function paintAt(e) {
+      const b = cv.getBoundingClientRect(), r = ((e.clientX - b.left) / b.width) * rows, k = (1 - (e.clientY - b.top) / b.height) * PP;
+      const pts = last ? Math.ceil(Math.hypot(r - last[0], (k - last[1]) * 3)) + 1 : 1;
+      for (let i = 0; i < pts; i++) {
+        const t = pts > 1 ? i / (pts - 1) : 1, rr = last ? last[0] + (r - last[0]) * t : r, kk = last ? last[1] + (k - last[1]) * t : k;
+        for (let dr = -6; dr <= 6; dr++) for (let dk = -2; dk <= 2; dk++) {
+          const R = Math.round(rr + dr), K = Math.round(kk + dk);
+          if (R < 0 || R >= rows || K < 0 || K >= PP) continue;
+          const w = Math.exp(-(dr * dr) / 18 - (dk * dk) / 1.5) * 0.18, o = R * PP + K;
+          grid[o] = erase ? Math.max(0, grid[o] - w * 2) : Math.min(1, grid[o] + w * (1 - grid[o]));
+        }
+      }
+      last = [r, k]; painted = 1;
+      drawPaint();
+    }
+    cv.addEventListener("contextmenu", (e) => e.preventDefault());
+    cv.addEventListener("pointerdown", (e) => { e.preventDefault(); cv.setPointerCapture(e.pointerId); erase = e.button === 2 || e.altKey; last = null; paintAt(e); });
+    cv.addEventListener("pointermove", (e) => { if (cv.hasPointerCapture(e.pointerId)) paintAt(e); });
+    cv.addEventListener("pointerup", () => { last = null; });
+    $$("[data-paint-fill]").forEach((b) => b.addEventListener("click", () => fill(b.dataset.paintFill)));
+    lenSel.addEventListener("change", () => { resize(+lenSel.value * 100); drawPaint(); });
+    const open = () => { place(); panel.hidden = false; drawPaint(); };
+    $("[data-synth-paint]").addEventListener("click", () => (panel.hidden ? open() : (panel.hidden = true)));
+    $("[data-paint-close]").addEventListener("click", () => { panel.hidden = true; });
+    window.addEventListener("resize", () => { if (!panel.hidden) { place(); drawPaint(); } });
+    let made = 0;
+    $("[data-paint-make]").addEventListener("click", () => {
+      if (!painted || !grid.some((v) => v > 0.01)) { say("Paint something first."); return; }
+      const amps = new Float32Array(rows * PP), ratios = new Float32Array(rows * PP);
+      let e = 0;
+      for (let i = 0; i < amps.length; i++) { amps[i] = 0.3 * grid[i] * grid[i]; e += amps[i] * amps[i]; ratios[i] = (i % PP) + 1; }
+      // hold the middle of a sound that is still going at the end
+      let tail = 0; for (let k = 0; k < PP; k++) tail += grid[(rows - 1) * PP + k];
+      const zone = { name: `Painted ${++made}`, root: 60, f0: 261.6256, rows, rowMs: 10, partials: PP, amps, ratios, gain: 1, B: 0, model: 2, harmonic: true, lockRatios: Array.from({ length: PP }, (_, k) => k + 1), level: 10 * Math.log10(e / rows + 1e-12), loop: tail > 0.05 ? [Math.round(rows * 0.3), Math.round(rows * 0.8)] : null };
+      panel.hidden = true;
+      addZones([zone]);
+      say(`${zone.name} added to Custom on C4`);
+    });
+  }
+
   // ---------- draw ----------
   var drawGain = null, drawing = false;
   var drawBtn = $("[data-synth-draw]"), flatBtn = $("[data-synth-flat]");
