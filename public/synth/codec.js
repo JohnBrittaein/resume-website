@@ -2,7 +2,8 @@
 //   ADD1: one zone (written by scripts/convert-additive-presets.py from the Python .npz files)
 //   ADD2: any number of zones, optional noise layer and spectrogram (presets and exports)
 // Layout: magic, uint32 header length, JSON header (padded to 4 bytes), then the arrays.
-// amps: uint8, amp = (q / 255)^3   ratios: int16, ratio = k + q / 1000   noise: uint8, (q / 255)^3 * max
+// amps: uint8, amp = (q / 255)^3   ratios: int16, ratio = k + q / 1000
+// noise, resid, pnoise: uint8, (q / 255)^3 * max   transient: int16, q / 32767 * max
 (function (root) {
   "use strict";
   const te = new TextEncoder(), td = new TextDecoder();
@@ -32,10 +33,35 @@
         z.noiseEdges = m.noise.edges;
       }
       if (m.spec) z.spec = { ...m.spec, data: new Uint8Array(buf.slice(body + m.spec.off, body + m.spec.off + m.spec.cols * m.spec.rows)) };
+      if (m.resid) {
+        z.resid = cubed(new Uint8Array(buf, body + m.resid.off, m.rows * m.resid.bands), m.resid.max);
+        z.residBands = m.resid.bands;
+        z.residEdges = m.resid.edges;
+      }
+      if (m.pnoise) z.pnoise = cubed(new Uint8Array(buf, body + m.pnoise.off, m.rows * m.partials), m.pnoise.max);
+      if (m.pspread) z.pspread = Float32Array.from(m.pspread);
+      if (m.transient) {
+        const q = new Int16Array(buf.slice(body + m.transient.off, body + m.transient.off + m.transient.length * 2));
+        const data = new Float32Array(q.length);
+        for (let i = 0; i < q.length; i++) data[i] = (q[i] / 32767) * m.transient.max;
+        z.transient = { data, sr: m.transient.sr };
+      }
       return z;
     });
     return { name: head.name, zones };
   }
+  function cubed(q, max) {
+    const out = new Float32Array(q.length);
+    for (let i = 0; i < q.length; i++) { const a = q[i] / 255; out[i] = a * a * a * max; }
+    return out;
+  }
+  const qcubed = (v) => {
+    let max = 0;
+    for (const x of v) if (x > max) max = x;
+    const q = new Uint8Array(v.length);
+    for (let i = 0; i < q.length; i++) q[i] = max > 0 ? Math.round(Math.cbrt(Math.max(0, v[i]) / max) * 255) : 0;
+    return { q, max };
+  };
   function amps(q) {
     const out = new Float32Array(q.length);
     for (let i = 0; i < q.length; i++) { const a = q[i] / 255; out[i] = a * a * a; }
@@ -64,7 +90,7 @@
         qa[i] = Math.round(Math.cbrt(Math.min(1, Math.max(0, z.amps[i]))) * 255);
         qr[i] = Math.max(-32768, Math.min(32767, Math.round((z.ratios[i] - ((i % P) + 1)) * 1000)));
       }
-      const m = { name: z.name, f0: z.f0, root: z.root, gain: z.gain, loop: z.loop, rows: z.rows, partials: P, rowMs: z.rowMs, B: z.B || 0 };
+      const m = { name: z.name, f0: z.f0, root: z.root, gain: z.gain, loop: z.loop, rows: z.rows, partials: P, rowMs: z.rowMs, B: z.B || 0, model: z.model || 1, harmonic: z.harmonic !== false };
       m.amps = push(qa);
       m.ratios = push(qr);
       if (z.noise) {
@@ -77,6 +103,23 @@
       if (z.spec) {
         const { data, ...rest } = z.spec;
         m.spec = { ...rest, off: push(data) };
+      }
+      if (z.resid) {
+        const { q, max } = qcubed(z.resid);
+        m.resid = { bands: z.residBands, edges: z.residEdges, max, off: push(q) };
+      }
+      if (z.pnoise) {
+        const { q, max } = qcubed(z.pnoise);
+        m.pnoise = { max, off: push(q) };
+      }
+      if (z.pspread) m.pspread = Array.from(z.pspread, (v) => +v.toFixed(4));
+      if (z.transient) {
+        const d = z.transient.data;
+        let max = 0;
+        for (const x of d) max = Math.max(max, Math.abs(x));
+        const q = new Int16Array(d.length);
+        for (let i = 0; i < d.length; i++) q[i] = max > 0 ? Math.round((d[i] / max) * 32767) : 0;
+        m.transient = { sr: z.transient.sr, length: d.length, max, off: push(q) };
       }
       return m;
     });

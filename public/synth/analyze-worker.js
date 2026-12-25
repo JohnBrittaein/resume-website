@@ -1,7 +1,7 @@
 // Background work for the synth page: analysis, and reading/writing instrument files.
 importScripts("analyze.js", "codec.js");
 
-const arraysOf = (zones) => zones.flatMap((z) => [z.amps, z.ratios, z.noise, z.spec && z.spec.data].filter(Boolean).map((a) => a.buffer));
+const arraysOf = (zones) => zones.flatMap((z) => [z.amps, z.ratios, z.noise, z.resid, z.pnoise, z.transient && z.transient.data, z.spec && z.spec.data].filter(Boolean).map((a) => a.buffer));
 
 self.onmessage = async (e) => {
   const { id, op } = e.data;
@@ -9,6 +9,7 @@ self.onmessage = async (e) => {
     if (op === "analyze") {
       const r = self.AdditiveAnalyzer.analyze(e.data.samples, e.data.sr, (msg) => self.postMessage({ id, progress: msg }));
       delete r.diag;
+      delete r.residual;
       self.postMessage({ id, result: r }, arraysOf([r]));
     } else if (op === "decode") {
       const inst = self.AdditiveCodec.decode(e.data.buffer);

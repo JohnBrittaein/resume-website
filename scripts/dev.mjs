@@ -34,13 +34,18 @@ build();
 
 let timer = null;
 let building = false;
+// The build hard-links public/ into dist/, which fires change events on public/ itself
+// (on macOS); events that arrive during or just after a build are ignored, or it loops.
+let quietUntil = Date.now() + 1000;
 const onChange = () => {
+  if (building || Date.now() < quietUntil) return;
   clearTimeout(timer);
   timer = setTimeout(() => {
     if (building) return;
     building = true;
     build();
     building = false;
+    quietUntil = Date.now() + 1000;
   }, 150);
 };
 // OneDrive sync can make Windows file watchers error out; log it and re-arm

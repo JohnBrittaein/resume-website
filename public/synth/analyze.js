@@ -109,15 +109,18 @@
     const scale = 2 / wsum;
     const fft = makeFFT(N_FFT);
     const re = new Float64Array(N_FFT), im = new Float64Array(N_FFT);
-    const mag = new Float32Array(frames * BINS);
+    const mag = new Float32Array(frames * BINS), phase = new Float32Array(frames * BINS);
     for (let f = 0; f < frames; f++) {
       const start = f * HOP - N_FFT / 2;
       for (let i = 0; i < N_FFT; i++) { const n = start + i; re[i] = n >= 0 && n < x.length ? x[n] * win[i] : 0; im[i] = 0; }
       fft(re, im);
       const o = f * BINS;
-      for (let b = 0; b < BINS; b++) mag[o + b] = Math.hypot(re[b], im[b]) * scale;
+      for (let b = 0; b < BINS; b++) {
+        mag[o + b] = Math.hypot(re[b], im[b]) * scale;
+        phase[o + b] = Math.atan2(im[b], re[b]) + Math.PI * (b & 1);
+      }
     }
-    return { mag, frames, length: x.length };
+    return { mag, phase, frames, length: x.length };
   }
 
   // ---------- 2. fundamental (YIN) ----------
@@ -186,11 +189,11 @@
     }
     const vals = [];
     for (let f = 0; f < frames; f++) if (voiced[f]) vals.push(raw[f]);
-    if (!vals.length) throw new Error("Couldn't find a pitch. Try a single sustained note.");
+    if (!vals.length) return null;
     const f0 = median(vals);
     const okIdx = [];
     for (let f = 0; f < frames; f++) if (voiced[f] && Math.abs(Math.log2(raw[f] / f0)) < 0.5) okIdx.push(f);
-    if (!okIdx.length) throw new Error("Couldn't find a steady pitch.");
+    if (!okIdx.length) return null;
     // np.interp over the good frames (ends held)
     const track = new Float64Array(frames);
     let j = 0;
@@ -256,9 +259,11 @@
   }
 
   // Returns frame_amps and frame_freqs, each frames x PARTIALS (Float64Array).
-  function trackHarmonics(mag, frames, binHz, f0, track, ratios) {
+  function trackHarmonics(mag, frames, binHz, f0, track, ratios, phase) {
     const P = PARTIALS, nyq = binHz * (BINS - 1);
     const amps = new Float64Array(frames * P), pf = new Float64Array(frames * P);
+    const peak = new Float64Array(frames * P), ph = new Float64Array(frames * P);
+    const band = new Float64Array(BINS);
     const cum = new Float64Array(BINS);
     for (let t = 0; t < frames; t++) {
       const base = t * BINS;
@@ -287,9 +292,23 @@
         const energy = cum[Math.min(bHi, BINS - 1)] - cum[Math.max(bLo - 1, 0)];
         amps[o] = Math.sqrt(Math.max(energy, 0) * HANN_POWER);
         pf[o] = fbin * binHz;
+        if (phase) {
+          // a real partial stands well above the median of its band; otherwise there is no sine here
+          let n = 0;
+          for (let b = bLo; b <= bHi; b++) band[n++] = mag[base + b];
+          const med = median(band.subarray(0, n));
+          if (mag[base + local] > 3 * med) { peak[o] = localAmp(mag, base, local); ph[o] = phase[base + local]; }
+        }
       }
     }
-    return { amps, freqs: pf };
+    return { amps, freqs: pf, peak, phase: ph };
+  }
+
+  // Sine amplitude from the energy within +/-3 bins of a peak (the Hann main lobe).
+  function localAmp(mag, base, c) {
+    let e = 0;
+    for (let b = Math.max(1, c - 3); b <= Math.min(BINS - 1, c + 3); b++) e += mag[base + b] * mag[base + b];
+    return Math.sqrt(e * HANN_POWER);
   }
 
   function refineTrack(fa, ff, ratios, track, frames) {
@@ -349,42 +368,214 @@
     return out;
   }
 
-  // ---------- noise layer ----------
-  // What's left after the partials, as RMS amplitude in NOISE_BANDS log-spaced bands per
-  // STFT frame. Bins near a tracked partial are skipped; the median of the remaining bins
-  // (/ ln 2, the median of an exponential distribution) keeps partial skirts out.
-  // With this STFT's scaling, white noise of power p spreads 3p over the positive bins.
-  const NOISE_BANDS = 24, NOISE_LO = 60, NOISE_HI = 16000;
-  function noiseEdges(sr) {
-    const hi = Math.min(NOISE_HI, 0.45 * sr);
-    return Array.from({ length: NOISE_BANDS + 1 }, (_, i) => NOISE_LO * Math.pow(hi / NOISE_LO, i / NOISE_BANDS));
-  }
-  function measureNoise(mag, frames, binHz, sr, fa, ff, audible) {
-    const edges = noiseEdges(sr), P = PARTIALS;
-    const out = new Float64Array(frames * NOISE_BANDS);
-    const skip = new Uint8Array(BINS), vals = new Float64Array(BINS);
-    const band = edges.map((e) => Math.round(e / binHz));
-    for (let t = 0; t < frames; t++) {
-      if (!audible[t]) continue;
-      skip.fill(0);
-      let loud = 0;
-      for (let k = 0; k < P; k++) loud = Math.max(loud, fa[t * P + k]);
-      for (let k = 0; k < P; k++) {
-        if (fa[t * P + k] < loud * 1e-3) continue;
-        const c = Math.round(ff[t * P + k] / binHz);
-        for (let b = Math.max(0, c - 4); b <= Math.min(BINS - 1, c + 4); b++) skip[b] = 1;
-      }
-      const base = t * BINS;
-      for (let i = 0; i < NOISE_BANDS; i++) {
-        const lo = Math.max(1, band[i]), hi = Math.min(BINS - 1, Math.max(lo + 1, band[i + 1]));
-        let n = 0;
-        for (let b = lo; b < hi; b++) if (!skip[b]) vals[n++] = mag[base + b] * mag[base + b];
-        if (!n) continue;
-        const med = median(vals.subarray(0, n)) / Math.LN2;
-        out[t * NOISE_BANDS + i] = Math.sqrt((med * (hi - lo)) / 3);
+  // ---------- harmonic or not ----------
+  // Share of the prominent spectral peaks (12 dB above their surroundings) that sit on the
+  // harmonic series. Returns { harmonic share, prominent energy share }.
+  function harmonicity(mag, binHz, f0, B, frames) {
+    const spec = new Float64Array(BINS);
+    for (const f of frames) for (let b = 0; b < BINS; b++) spec[b] += mag[f * BINS + b] ** 2;
+    let total = 0, top = 0;
+    for (let b = 1; b < BINS; b++) { total += spec[b]; top = Math.max(top, spec[b]); }
+    const maxBin = Math.min(BINS - 12, Math.floor(16000 / binHz));
+    const win = new Float64Array(21);
+    let prom = 0, harm = 0;
+    for (let b = 3; b < maxBin; b++) {
+      const v = spec[b];
+      if (!(v > spec[b - 1] && v >= spec[b + 1] && v > top * 1e-6)) continue;
+      for (let i = -10; i <= 10; i++) win[i + 10] = spec[Math.max(1, b + i)];
+      if (v < 16 * median(win)) continue;
+      const e = spec[b - 1] + v + spec[b + 1];
+      prom += e;
+      if (f0) {
+        const f = b * binHz;
+        const k = Math.max(1, Math.round(f / f0));
+        let best = Infinity;
+        for (let j = Math.max(1, k - 1); j <= k + 1; j++) best = Math.min(best, Math.abs(f - modelRatios(j, B)[j - 1] * f0));
+        if (best < 0.1 * f0 + binHz) harm += e;
       }
     }
-    return { values: out, edges };
+    return { harmonic: prom > 0 ? harm / prom : 1, prominent: total > 0 ? prom / total : 0 };
+  }
+
+  // ---------- general partial tracking (McAulay-Quatieri style) ----------
+  // Peaks in every frame are joined into tracks by nearest frequency; tracks are born and die
+  // over time. The 64 strongest tracks become the partials, ordered by frequency.
+  function trackPeaks(mag, phase, frames, binHz, audible) {
+    let gmax = 0;
+    for (let i = 0; i < mag.length; i++) if (mag[i] > gmax) gmax = mag[i];
+    const thr = gmax * 3e-4; // -70 dB
+    const maxBin = Math.min(BINS - 4, Math.floor(MAX_FREQ / binHz));
+    const tracks = [];
+    let active = [];
+    const win = new Float64Array(17);
+    for (let t = 0; t < frames; t++) {
+      const peaks = [];
+      if (audible[t]) {
+        const base = t * BINS;
+        for (let b = 3; b < maxBin; b++) {
+          const m = mag[base + b];
+          if (!(m > thr && m > mag[base + b - 1] && m >= mag[base + b + 1] && m > mag[base + b - 2] && m >= mag[base + b + 2])) continue;
+          for (let i = -8; i <= 8; i++) win[i + 8] = mag[base + Math.max(1, Math.min(BINS - 1, b + i))];
+          if (m < 3 * median(win)) continue;
+          const [fbin] = parabolicPeak(mag, base, b);
+          peaks.push({ f: fbin * binHz, a: localAmp(mag, base, b), p: phase[base + b] });
+        }
+        peaks.sort((x, y) => y.a - x.a);
+        peaks.length = Math.min(peaks.length, 100);
+      }
+      const pairs = [];
+      active.forEach((tr, i) => peaks.forEach((pk, j) => {
+        const d = Math.abs(tr.f - pk.f);
+        if (d < Math.max(2 * binHz, 0.03 * pk.f)) pairs.push([d, i, j]);
+      }));
+      pairs.sort((x, y) => x[0] - y[0]);
+      const usedT = new Set(), usedP = new Set();
+      for (const [, i, j] of pairs) {
+        if (usedT.has(i) || usedP.has(j)) continue;
+        usedT.add(i); usedP.add(j);
+        const tr = active[i], pk = peaks[j];
+        tr.points.push({ t, ...pk });
+        tr.f = pk.f; tr.miss = 0;
+      }
+      active.forEach((tr, i) => { if (!usedT.has(i)) tr.miss++; });
+      active = active.filter((tr) => tr.miss <= 2);
+      peaks.forEach((pk, j) => {
+        if (usedP.has(j)) return;
+        const tr = { f: pk.f, miss: 0, points: [{ t, ...pk }] };
+        active.push(tr);
+        tracks.push(tr);
+      });
+    }
+    const kept = tracks.filter((tr) => tr.points.length >= 3)
+      .map((tr) => ({ ...tr, score: tr.points.reduce((s, p) => s + p.a * p.a, 0), mf: median(tr.points.map((p) => p.f)) }))
+      .sort((x, y) => y.score - x.score).slice(0, PARTIALS)
+      .sort((x, y) => x.mf - y.mf);
+    const P = PARTIALS;
+    const fa = new Float64Array(frames * P), ff = new Float64Array(frames * P), fp = new Float64Array(frames * P);
+    kept.forEach((tr, s) => {
+      for (const pt of tr.points) { fa[pt.t * P + s] = pt.a; ff[pt.t * P + s] = pt.f; fp[pt.t * P + s] = pt.p; }
+      // hold the nearest known frequency where the track is silent
+      let last = tr.points[0].f;
+      for (let t = 0; t < frames; t++) { if (fa[t * P + s] > 0) last = ff[t * P + s]; else ff[t * P + s] = last; }
+    });
+    const strongest = kept.reduce((b, tr) => (tr.score > b.score ? tr : b), { score: -1, mf: 0 });
+    return { amps: fa, freqs: ff, phase: fp, tracks: kept.length, strongest: strongest.mf, lowest: kept.length ? kept[0].mf : 0 };
+  }
+
+  // ---------- sines with exact phase (McAulay-Quatieri cubic phase interpolation) ----------
+  // Frame t is centred on sample t*HOP. Between frames each partial's phase is a cubic that
+  // matches the measured frequency and phase at both ends; amplitude is linear.
+  function synthSines(len, frames, fa, ff, fp, sr) {
+    const P = PARTIALS, H = HOP, out = new Float32Array(len);
+    for (let s = 0; s < P; s++) {
+      for (let t = 0; t < frames - 1; t++) {
+        const a0 = fa[t * P + s], a1 = fa[(t + 1) * P + s];
+        if (a0 === 0 && a1 === 0) continue;
+        const n0 = t * H;
+        if (n0 >= len) break;
+        let w0 = (2 * Math.PI * ff[t * P + s]) / sr, w1 = (2 * Math.PI * ff[(t + 1) * P + s]) / sr;
+        let p0 = fp[t * P + s], p1 = fp[(t + 1) * P + s];
+        if (a0 === 0) { w0 = w1; p0 = p1 - w1 * H; }
+        if (a1 === 0) { w1 = w0; p1 = p0 + w0 * H; }
+        const M = Math.round((p0 + w0 * H - p1 + ((w1 - w0) * H) / 2) / (2 * Math.PI));
+        const d = p1 - p0 - w0 * H + 2 * Math.PI * M;
+        const al = (3 / (H * H)) * d - (w1 - w0) / H;
+        const be = (-2 / (H * H * H)) * d + (w1 - w0) / (H * H);
+        const end = Math.min(H, len - n0);
+        for (let i = 0; i < end; i++) out[n0 + i] += (a0 + ((a1 - a0) * i) / H) * Math.cos(p0 + w0 * i + al * i * i + be * i * i * i);
+      }
+    }
+    return out;
+  }
+
+  // ---------- residual model ----------
+  // The residual (original minus sines) is measured every 10 ms with a 2048-point FFT and split
+  // into a noise floor in RES_BANDS ERB-spaced bands, and noise riding on each partial (the
+  // energy within +/-0.3 f0 of it, above the floor), as in bandwidth-enhanced additive synthesis.
+  // With this STFT's scaling, noise of power p spreads 3p over the positive-frequency bins.
+  const RES_BANDS = 64, RES_N = 2048;
+  function resEdges(sr) {
+    const hi = Math.min(20000, 0.45 * sr), erb = (f) => 21.4 * Math.log10(1 + 0.00437 * f);
+    const inv = (e) => (Math.pow(10, e / 21.4) - 1) / 0.00437, e0 = erb(40), e1 = erb(hi);
+    return Array.from({ length: RES_BANDS + 1 }, (_, i) => inv(e0 + ((e1 - e0) * i) / RES_BANDS));
+  }
+  function residualModel(res, sr, rows, amps, ratios, f0, harmonic) {
+    const P = PARTIALS, N = RES_N, half = N / 2 + 1, hop = (ROW_MS / 1000) * sr, binHz = sr / N;
+    const edges = resEdges(sr);
+    const win = new Float64Array(N);
+    let wsum = 0;
+    for (let i = 0; i < N; i++) { win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / N); wsum += win[i]; }
+    const scale2 = (2 / wsum) ** 2;
+    const bandOf = new Int16Array(half).fill(-1);
+    for (let b = 1; b < half; b++) {
+      const f = b * binHz;
+      for (let i = 0; i < RES_BANDS; i++) if (f >= edges[i] && f < edges[i + 1]) { bandOf[b] = i; break; }
+    }
+    const fft = makeFFT(N), re = new Float64Array(N), im = new Float64Array(N), pw = new Float64Array(half);
+    const owner = new Int16Array(half);
+    const floor = new Float32Array(rows * RES_BANDS), pnoise = new Float32Array(rows * P);
+    const sum = new Float64Array(RES_BANDS), cnt = new Int32Array(RES_BANDS), all = new Int32Array(RES_BANDS);
+    for (let b = 1; b < half; b++) if (bandOf[b] >= 0) all[bandOf[b]]++;
+    const psd = new Float64Array(RES_BANDS);
+    // how far each partial's noise spreads around it (power-weighted RMS distance, as a fraction of f0)
+    const spreadNum = new Float64Array(P), spreadDen = new Float64Array(P), centre = new Float64Array(P);
+    for (let r = 0; r < rows; r++) {
+      const start = Math.round((r + 0.5) * hop - N / 2);
+      for (let i = 0; i < N; i++) { const n = start + i; re[i] = n >= 0 && n < res.length ? res[n] * win[i] : 0; im[i] = 0; }
+      fft(re, im);
+      for (let b = 0; b < half; b++) pw[b] = (re[b] * re[b] + im[b] * im[b]) * scale2;
+      // bins near a sounding partial belong to it
+      owner.fill(-1);
+      for (let k = 0; k < P; k++) {
+        if (amps[r * P + k] <= 0) continue;
+        const fk = ratios[r * P + k] * f0, w = harmonic ? 0.3 * f0 : Math.max(30, 0.02 * fk);
+        centre[k] = fk;
+        for (let b = Math.max(1, Math.ceil((fk - w) / binHz)); b <= Math.min(half - 1, Math.floor((fk + w) / binHz)); b++) owner[b] = k;
+      }
+      sum.fill(0); cnt.fill(0);
+      for (let b = 1; b < half; b++) if (owner[b] < 0 && bandOf[b] >= 0) { sum[bandOf[b]] += pw[b]; cnt[bandOf[b]]++; }
+      // floor power density per band (bands with no free bins borrow from the nearest that has one)
+      for (let i = 0; i < RES_BANDS; i++) psd[i] = cnt[i] ? sum[i] / cnt[i] / 3 / binHz : -1;
+      for (let i = 0; i < RES_BANDS; i++) if (psd[i] < 0) {
+        let d = 1;
+        while (d < RES_BANDS && !((i - d >= 0 && psd[i - d] >= 0) || (i + d < RES_BANDS && psd[i + d] >= 0))) d++;
+        psd[i] = i - d >= 0 && psd[i - d] >= 0 ? psd[i - d] : i + d < RES_BANDS && psd[i + d] >= 0 ? psd[i + d] : 0;
+      }
+      for (let i = 0; i < RES_BANDS; i++) floor[r * RES_BANDS + i] = Math.sqrt(psd[i] * (edges[i + 1] - edges[i]));
+      // noise on each partial: its bins' power above the floor
+      for (let k = 0; k < P; k++) {
+        if (amps[r * P + k] <= 0) continue;
+        let e = 0, n = 0, bi = -1;
+        for (let b = 1; b < half; b++) if (owner[b] === k) { e += pw[b] / 3; n++; if (bi < 0) bi = bandOf[b]; }
+        const flo = bi >= 0 ? psd[bi] * n * binHz : 0;
+        pnoise[r * P + k] = Math.sqrt(Math.max(0, e - flo));
+        if (bi >= 0) for (let b = 1; b < half; b++) if (owner[b] === k) {
+          const ex = Math.max(0, pw[b] / 3 - psd[bi] * binHz), d = b * binHz - centre[k];
+          spreadNum[k] += ex * d * d; spreadDen[k] += ex;
+        }
+      }
+    }
+    const spread = new Float32Array(P);
+    for (let k = 0; k < P; k++) spread[k] = spreadDen[k] > 0 ? Math.sqrt(spreadNum[k] / spreadDen[k]) / f0 : 0.1;
+    return { floor, pnoise, edges, spread };
+  }
+
+  // ---------- attack ----------
+  // The first part of the residual when it is much louder than the steady residual: kept as a
+  // short clip (15-120 ms) and played at the start of each note.
+  function detectTransient(res, sr) {
+    const w = Math.round(0.005 * sr), n = Math.floor(res.length / w);
+    if (n < 8) return 0;
+    const env = new Float64Array(n);
+    for (let j = 0; j < n; j++) { let s = 0; for (let i = j * w; i < (j + 1) * w; i++) s += res[i] * res[i]; env[j] = Math.sqrt(s / w); }
+    const after = Math.min(n - 1, Math.round(0.2 / 0.005));
+    const steady = median(env.subarray(after < n - 4 ? after : 0)) || 1e-9;
+    let pk = 0;
+    for (let j = 1; j < Math.min(n, 30); j++) if (env[j] > env[pk]) pk = j;
+    if (env[pk] < 4 * steady) return 0;
+    let end = pk;
+    while (end < n && end < 24 && env[end] > 2 * steady) end++;
+    return Math.max(3, end) * w;
   }
 
   // Spectrogram for display: up to 400 columns x 160 rows, 0..maxHz, 70 dB range -> 0..255.
@@ -436,44 +627,79 @@
     y = trimLeading(y);
     if (y.length < sr * 0.1) throw new Error("That sound is too short. Try at least half a second.");
     progress("Running the FFT");
-    const { mag, frames } = stft(y);
+    const { mag, phase, frames } = stft(y);
     const binHz = sr / N_FFT;
     const audible = audibleFrames(y, frames);
     progress("Finding the pitch");
-    let { f0, track } = estimatePitch(y, sr, frames, audible);
+    const pitch = estimatePitch(y, sr, frames, audible);
     const steady = steadyFrames(audible, sr);
-    progress("Measuring the stretch");
-    const early = steady.slice(0, Math.max(4, Math.floor((0.5 * sr) / HOP)));
-    const inh = estimateInharmonicity(mag, binHz, f0, early);
-    const f0Initial = f0;
-    let B = inh.B;
-    if (B >= 0.01) B = 0;
-    const model = modelRatios(PARTIALS + 1, B);
-    progress("Tracking 64 partials");
-    let h = trackHarmonics(mag, frames, binHz, f0, track, model);
-    const refined = refineTrack(h.amps, h.freqs, model, track, frames);
-    const aud = [];
-    for (let t = 0; t < frames; t++) if (audible[t]) aud.push(t);
-    track = refined;
-    if (aud.length) f0 = median(aud.map((t) => track[t]));
-    progress("Tracking 64 partials (second pass)");
-    h = trackHarmonics(mag, frames, binHz, f0, track, model);
     const P = PARTIALS;
+    let f0, track, B = 0, model, h = null, harmonic = false;
+    if (pitch) {
+      ({ f0, track } = pitch);
+      progress("Measuring the stretch");
+      const early = steady.slice(0, Math.max(4, Math.floor((0.5 * sr) / HOP)));
+      B = estimateInharmonicity(mag, binHz, f0, early).B;
+      if (B >= 0.01) B = 0;
+      model = modelRatios(P + 1, B);
+      const hm = harmonicity(mag, binHz, f0, B, steady);
+      // harmonic unless the clear peaks mostly miss the harmonic series (bells, glass)
+      harmonic = hm.harmonic >= 0.97 || hm.prominent < 0.2;
+    }
+    if (harmonic) {
+      progress("Tracking 64 partials");
+      h = trackHarmonics(mag, frames, binHz, f0, track, model, null);
+      const refined = refineTrack(h.amps, h.freqs, model, track, frames);
+      const aud = [];
+      for (let t = 0; t < frames; t++) if (audible[t]) aud.push(t);
+      track = refined;
+      if (aud.length) f0 = median(aud.map((t) => track[t]));
+      progress("Tracking 64 partials (second pass)");
+      h = trackHarmonics(mag, frames, binHz, f0, track, model, phase);
+      h = { amps: h.peak, freqs: h.freqs, phase: h.phase };
+    } else {
+      progress("Tracking partials");
+      h = trackPeaks(mag, phase, frames, binHz, audible);
+      if (!h.tracks) throw new Error("Couldn't find any partials in that sound.");
+      // reference pitch: the detected pitch if there is one, else the strongest partial
+      f0 = pitch ? pitch.f0 : h.strongest;
+      B = 0;
+    }
     for (let t = 0; t < frames; t++) if (!audible[t]) for (let k = 0; k < P; k++) h.amps[t * P + k] = 0;
 
-    // static ratios (fallback for rows where a partial is too quiet)
-    const statAmp = new Float64Array(P), statRatio = new Float64Array(P), wsum = new Float64Array(P);
-    for (const t of steady) for (let k = 0; k < P; k++) {
-      const a = h.amps[t * P + k];
-      statAmp[k] += a; wsum[k] += a; statRatio[k] += (h.freqs[t * P + k] / track[t]) * a;
+    progress("Subtracting the sines");
+    let sines = synthSines(y.length, frames, h.amps, h.freqs, h.phase, sr);
+    let res = new Float32Array(y.length);
+    for (let i = 0; i < y.length; i++) res[i] = y[i] - sines[i];
+    if (harmonic) {
+      // Steady peaks left in the residual that aren't harmonics (a second string, a body
+      // resonance) take the partial slots nothing else uses, then the sines are subtracted again.
+      progress("Looking for extra partials");
+      const rs = stft(res);
+      const ex = trackPeaks(rs.mag, rs.phase, frames, binHz, audible);
+      const colE = (a, k) => { let e = 0, n = 0; for (let t = 0; t < frames; t++) { const v = a[t * P + k]; e += v * v; if (v > 0) n++; } return [e, n]; };
+      let total = 0;
+      for (let k = 0; k < P; k++) total += colE(h.amps, k)[0];
+      const free = [];
+      for (let k = P - 1; k >= 0; k--) if (colE(h.amps, k)[0] < 1e-6 * total) free.push(k);
+      const extras = [];
+      for (let j = 0; j < ex.tracks; j++) { const [e, n] = colE(ex.amps, j); if (n >= 15 && e > 0.005 * total) extras.push([e, j]); }
+      extras.sort((a, b) => b[0] - a[0]);
+      let added = 0;
+      for (const [, j] of extras) {
+        const k = free.shift();
+        if (k === undefined) break;
+        for (let t = 0; t < frames; t++) { h.amps[t * P + k] = ex.amps[t * P + j]; h.freqs[t * P + k] = ex.freqs[t * P + j]; h.phase[t * P + k] = ex.phase[t * P + j]; }
+        added++;
+      }
+      if (added) {
+        sines = synthSines(y.length, frames, h.amps, h.freqs, h.phase, sr);
+        for (let i = 0; i < y.length; i++) res[i] = y[i] - sines[i];
+      }
+      h.extra = added;
     }
-    let peak = 0;
-    for (let k = 0; k < P; k++) { statAmp[k] /= steady.length; if (statAmp[k] > peak) peak = statAmp[k]; }
-    for (let k = 0; k < P; k++) {
-      const heard = wsum[k] > 0 && statAmp[k] / (peak || 1) >= 1e-3;
-      statRatio[k] = heard ? statRatio[k] / wsum[k] : model[k];
-      if (model[k] * f0 > MAX_FREQ) statRatio[k] = k + 1;
-    }
+    let ey = 0, er = 0;
+    for (let i = 0; i < y.length; i++) { ey += y[i] * y[i]; er += res[i] * res[i]; }
 
     progress("Building the instrument");
     const rows = Math.ceil(((y.length / sr) * 1000) / ROW_MS);
@@ -481,24 +707,47 @@
     const table = downsample(h.amps, frames, rows, perRow);
     let tmax = 0;
     for (let i = 0; i < table.length; i++) if (table[i] > tmax) tmax = table[i];
+    if (!(tmax > 0)) tmax = 1;
     const amps = new Float32Array(rows * P);
-    for (let i = 0; i < table.length; i++) amps[i] = tmax > 0 ? table[i] / tmax : 0;
+    for (let i = 0; i < table.length; i++) amps[i] = table[i] / tmax;
+    // frequency ratios to f0, loudness-weighted; quiet cells take the partial's typical ratio
     const wf = new Float64Array(frames * P);
     for (let i = 0; i < wf.length; i++) wf[i] = (h.freqs[i] / f0) * h.amps[i];
     const weighted = downsample(wf, frames, rows, perRow);
-    let wmax = 0;
-    for (let i = 0; i < table.length; i++) if (table[i] > wmax) wmax = table[i];
+    const typical = new Float64Array(P);
+    for (let k = 0; k < P; k++) {
+      let s = 0, w = 0;
+      for (let t = 0; t < frames; t++) { const a = h.amps[t * P + k]; s += (h.freqs[t * P + k] / f0) * a; w += a; }
+      typical[k] = w > 0 ? s / w : harmonic ? model[k] : (h.freqs[k] || (k + 1) * f0) / f0;
+    }
     const ratios = new Float32Array(rows * P);
     for (let r = 0; r < rows; r++) for (let k = 0; k < P; k++) {
       const i = r * P + k;
-      ratios[i] = table[i] > 1e-3 * wmax ? weighted[i] / table[i] : statRatio[k];
+      ratios[i] = table[i] > 1e-4 * tmax ? weighted[i] / table[i] : typical[k];
     }
-    progress("Measuring the noise");
-    const nz = measureNoise(mag, frames, binHz, sr, h.amps, h.freqs, audible);
-    const nTable = downsample(nz.values, frames, rows, perRow, NOISE_BANDS);
-    const noise = new Float32Array(rows * NOISE_BANDS);
-    for (let i = 0; i < noise.length; i++) noise[i] = tmax > 0 ? nTable[i] / tmax : 0;
-    const spec = spectrogram(mag, frames, binHz, f0);
+
+    progress("Measuring the residual");
+    const tLen = detectTransient(res, sr);
+    const rm = residualModel(res, sr, rows, amps, ratios, f0, harmonic);
+    // during the attack clip the residual model fades in, so the two don't overlap
+    const fadeRows = 2, clipRows = tLen / ((ROW_MS / 1000) * sr);
+    for (let r = 0; r < rows && r < clipRows; r++) {
+      const g = Math.max(0, Math.min(1, (r - (clipRows - fadeRows)) / fadeRows));
+      for (let i = 0; i < RES_BANDS; i++) rm.floor[r * RES_BANDS + i] *= g;
+      for (let k = 0; k < P; k++) rm.pnoise[r * P + k] *= g;
+    }
+    for (let i = 0; i < rm.floor.length; i++) rm.floor[i] /= tmax;
+    for (let i = 0; i < rm.pnoise.length; i++) rm.pnoise[i] /= tmax;
+    let transient = null;
+    if (tLen) {
+      const data = new Float32Array(tLen), fade = Math.min(tLen >> 1, Math.round(0.008 * sr));
+      for (let i = 0; i < tLen; i++) {
+        const g = i >= tLen - fade ? 0.5 + 0.5 * Math.cos((Math.PI * (i - (tLen - fade))) / fade) : 1;
+        data[i] = (res[i] / tmax) * g;
+      }
+      transient = { data, sr };
+    }
+
     let peakRms = 0;
     for (let r = 0; r < rows; r++) {
       let s = 0;
@@ -507,15 +756,18 @@
     }
     const root = Math.round(69 + 12 * Math.log2(f0 / 440));
     return {
-      f0, root, B, rows, partials: P, rowMs: ROW_MS,
-      diag: { trimmedLength: y.length, steady0: steady[0], steadyN: steady.length, earlyN: early.length, f0Initial, stretchFrom: inh.used, ks: inh.ks, fk: inh.fs.map((v, i) => v / inh.ks[i]) },
+      model: 2, harmonic, f0, root, B, rows, partials: P, rowMs: ROW_MS,
       gain: 0.25 / Math.max(peakRms, 1e-9),
       loop: findLoop(amps, rows),
       amps, ratios,
-      noise, noiseBands: NOISE_BANDS, noiseEdges: nz.edges,
-      spec,
+      resid: rm.floor, residBands: RES_BANDS, residEdges: rm.edges, pnoise: rm.pnoise, pspread: rm.spread,
+      transient,
+      spec: spectrogram(mag, frames, binHz, f0),
+      sineShare: ey > 0 ? 1 - er / ey : 0,
+      extraPartials: h.extra || 0,
+      residual: res,
     };
   }
 
-  root.AdditiveAnalyzer = { analyze, N_FFT, HOP, PARTIALS, ROW_MS, NOISE_BANDS };
+  root.AdditiveAnalyzer = { analyze, synthSines, N_FFT, HOP, PARTIALS, ROW_MS, RES_BANDS };
 })(typeof self !== "undefined" ? self : globalThis);

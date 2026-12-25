@@ -67,7 +67,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   const wake = () => audio().then(() => ctx.state === "suspended" && ctx.resume()).catch(() => {});
   const post = (m) => node && node.port.postMessage(m);
-  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges });
+  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: z.loop, root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, transient: z.transient, harmonic: z.harmonic !== false });
   const send = () => inst && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
 
   // ---------- notes ----------
@@ -143,7 +143,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (inst.zonesB) info.textContent = `Morph \u00b7 ${inst.labelA} to ${inst.labelB}`;
     else if (inst.zones.length === 1) {
       const z = inst.zones[0];
-      info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.noise ? "" : " \u00b7 no noise layer"}`;
+      info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.harmonic === false ? " \u00b7 inharmonic" : ""}`;
     } else {
       const notes = inst.zones.map((z) => noteName(z.root));
       info.textContent = `${inst.label} \u00b7 ${inst.zones.length} samples \u00b7 ${notes.length > 5 ? `${notes[0]} to ${notes[notes.length - 1]}` : notes.join(", ")}`;

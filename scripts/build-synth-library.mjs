@@ -4,7 +4,8 @@
 //
 //   node scripts/build-synth-library.mjs public/synth/presets/armonica.bin "Armonica" samples/*.wav
 //
-// File names must contain the note, e.g. WineGlass_D5_Norm_01.wav or Otamatone_Straight_F4_p12.wav.
+// File names may contain the note, e.g. WineGlass_D5_Norm_01.wav or Otamatone_Straight_F4_p12.wav;
+// takes without one are used at their measured pitch. Env: MAX_SECONDS (default 4), FULL_SPEC=1.
 // WAV only (16/24-bit PCM or 32-bit float). Takes are cut to MAX_SECONDS (default 4) with a short fade.
 import fs from "node:fs";
 import vm from "node:vm";
@@ -62,17 +63,18 @@ function shrinkSpec(s, cols = 200, rows = 96) {
 // Cut a zone to maxRows, fading the last 40 rows; loops past the cut are pulled inside it.
 function cap(z, maxRows) {
   if (z.rows <= maxRows) return z;
-  const P = z.partials, B = z.noiseBands, fade = 40;
-  const amps = z.amps.slice(0, maxRows * P), ratios = z.ratios.slice(0, maxRows * P), noise = z.noise.slice(0, maxRows * B);
+  const P = z.partials, B = z.residBands, fade = 40;
+  const amps = z.amps.slice(0, maxRows * P), ratios = z.ratios.slice(0, maxRows * P);
+  const resid = z.resid.slice(0, maxRows * B), pnoise = z.pnoise.slice(0, maxRows * P);
   for (let r = maxRows - fade; r < maxRows; r++) {
     const g = (maxRows - r) / fade;
-    for (let k = 0; k < P; k++) amps[r * P + k] *= g;
-    for (let k = 0; k < B; k++) noise[r * B + k] *= g;
+    for (let k = 0; k < P; k++) { amps[r * P + k] *= g; pnoise[r * P + k] *= g; }
+    for (let k = 0; k < B; k++) resid[r * B + k] *= g;
   }
   let loop = z.loop;
   if (loop && loop[1] >= maxRows - fade) loop = loop[0] < maxRows - fade - 30 ? [loop[0], maxRows - fade - 1] : null;
   const spec = { ...z.spec, seconds: z.spec.seconds };
-  return { ...z, rows: maxRows, amps, ratios, noise, loop, spec };
+  return { ...z, rows: maxRows, amps, ratios, resid, pnoise, loop, spec };
 }
 
 const [out, name, ...files] = process.argv.slice(2);
@@ -80,18 +82,19 @@ const maxRows = Math.round(Number(process.env.MAX_SECONDS || 4) * 100);
 const byNote = new Map();
 for (const file of files) {
   const label = labelOf(file);
-  if (label === null) { console.log(`skip (no note in name): ${path.basename(file)}`); continue; }
   const { y, sr } = readWav(file);
   let z;
   try { z = analyze(y, sr); } catch (err) { console.log(`skip (${err.message}): ${path.basename(file)}`); continue; }
-  const cents = 1200 * Math.log2(z.f0 / (440 * Math.pow(2, (label - 69) / 12)));
+  const cents = label === null ? 0 : 1200 * Math.log2(z.f0 / (440 * Math.pow(2, (label - 69) / 12)));
   if (Math.abs(cents) > 100) { console.log(`skip (measured ${z.f0.toFixed(1)} Hz, ${cents.toFixed(0)} cents from its label): ${path.basename(file)}`); continue; }
   delete z.diag;
+  delete z.residual;
   z.name = path.basename(file, path.extname(file));
-  z.spec = shrinkSpec(z.spec);
+  if (!process.env.FULL_SPEC) z.spec = shrinkSpec(z.spec);
   const full = z.rows;
-  const prev = byNote.get(label);
-  if (!prev || full > prev.full) byNote.set(label, { ...cap(z, maxRows), full });
+  const key = label === null ? z.root : label;
+  const prev = byNote.get(key);
+  if (!prev || full > prev.full) byNote.set(key, { ...cap(z, maxRows), full });
 }
 const zones = [...byNote.entries()].sort((a, b) => a[0] - b[0]).map(([, { full, ...z }]) => z);
 const buf = Buffer.from(encode({ name, zones }));
