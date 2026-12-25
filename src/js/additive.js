@@ -470,13 +470,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
           return b;
         })(),
         ...(z.raw ? [small("Trim", `Trim ${z.name}`, () => openTrim(z))] : []),
-        small("\u00d7", `Remove ${z.name}`, () => {
-          if (editing && editing.zone === z) closeTrim();
-          snapshot();
-          custom.zones.splice(i, 1);
-          changed();
-          if (mode === "yours" || mode.startsWith("saved:")) custom.zones.length ? use(custom) : select("cello");
-        }),
+        small("\u00d7", `Remove ${z.name}`, () => removeZone(z)),
       );
       const head = document.createElement("span");
       head.className = "synth__zone-head";
@@ -485,6 +479,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       return li;
     }));
     fillMorphOptions();
+  }
+  function removeZone(z) {
+    const i = custom.zones.indexOf(z);
+    if (i < 0) return;
+    if (editing && editing.zone === z) closeTrim();
+    snapshot();
+    custom.zones.splice(i, 1);
+    changed();
+    if (mode === "yours" || mode.startsWith("saved:")) custom.zones.length ? use(custom) : select("cello");
   }
   // Put a sample on another key: that key now plays it at its recorded pitch. Ratios and f0 are
   // rescaled together, so the sound, noise placement and formant reading are unchanged.
@@ -1138,9 +1141,69 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const k = e.target.closest(".synth__key");
     if (!k) return;
     e.preventDefault();
+    if (e.button === 2) return;
+    closeKeyMenu();
     keysEl.setPointerCapture(e.pointerId);
-    noteOn("p" + e.pointerId, baseNote + +k.dataset.offset, velocityAt(k, e.clientY));
+    const note = baseNote + +k.dataset.offset;
+    noteOn("p" + e.pointerId, note, velocityAt(k, e.clientY));
+    // long press on a touch screen opens the menu
+    if (e.pointerType === "touch") {
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => { if (held.get("p" + e.pointerId) === note && openKeyMenu(note, k)) noteOff("p" + e.pointerId); }, 550);
+    }
   });
+  let pressTimer = 0;
+  keysEl.addEventListener("pointerup", () => clearTimeout(pressTimer));
+  keysEl.addEventListener("contextmenu", (e) => {
+    const k = e.target.closest(".synth__key");
+    if (!k) return;
+    e.preventDefault();
+    openKeyMenu(baseNote + +k.dataset.offset, k);
+  });
+  // ---------- key menu: the samples on a key ----------
+  const keyMenu = document.createElement("div");
+  keyMenu.className = "synth__keymenu";
+  keyMenu.hidden = true;
+  keyMenu.setAttribute("role", "dialog");
+  root.append(keyMenu);
+  function openKeyMenu(note, k) {
+    if (!(mode === "yours" || mode.startsWith("saved:"))) return false;
+    const zs = custom.zones.filter((z) => z.root === note);
+    if (!zs.length) return false;
+    keyMenu.setAttribute("aria-label", `Samples on ${noteName(note)}`);
+    const head = document.createElement("div");
+    head.className = "synth__keymenu-head mono";
+    head.textContent = noteName(note);
+    keyMenu.replaceChildren(head, ...zs.map((z) => {
+      const row = document.createElement("div");
+      row.className = "synth__keymenu-row";
+      const name = document.createElement("span");
+      name.className = "synth__keymenu-name";
+      name.textContent = z.name;
+      const sel = document.createElement("select");
+      sel.setAttribute("aria-label", `Note for ${z.name}`);
+      for (let n = 12; n <= 108; n++) sel.append(new Option(noteName(n), n));
+      sel.value = z.root;
+      sel.addEventListener("change", () => { closeKeyMenu(); remap(z, +sel.value); });
+      row.append(name, sel);
+      if (z.raw) row.append(small("Trim", `Trim ${z.name}`, () => { closeKeyMenu(); if (foldBtn.getAttribute("aria-expanded") !== "true") setFold(true); openTrim(z); }));
+      const del = small("", `Delete ${z.name}`, () => { closeKeyMenu(); removeZone(z); });
+      del.classList.add("synth__iconbtn");
+      del.innerHTML = '<svg class="synth__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
+      row.append(del);
+      return row;
+    }));
+    keyMenu.hidden = false;
+    const r = k.getBoundingClientRect(), rr = root.getBoundingClientRect();
+    const w = keyMenu.offsetWidth, h = keyMenu.offsetHeight;
+    keyMenu.style.left = `${Math.max(8, Math.min(rr.width - w - 8, r.left - rr.left + r.width / 2 - w / 2))}px`;
+    keyMenu.style.top = `${Math.max(8, r.top - rr.top - h - 6)}px`;
+    keyMenu.querySelector("select").focus();
+    return true;
+  }
+  function closeKeyMenu() { keyMenu.hidden = true; }
+  document.addEventListener("pointerdown", (e) => { if (!keyMenu.hidden && !keyMenu.contains(e.target)) closeKeyMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !keyMenu.hidden) closeKeyMenu(); });
   keysEl.addEventListener("pointermove", (e) => {
     const src = "p" + e.pointerId;
     if (!held.has(src)) return;

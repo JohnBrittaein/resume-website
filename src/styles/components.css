@@ -1169,9 +1169,9 @@
 .synth__download { color: var(--signal); border-color: var(--signal); }
 
 /* morph: A, crossfader, B */
-.synth__morph { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 9rem; gap: 0.6rem; align-items: center; margin-top: 0.75rem; }
+.synth__morph { display: grid; grid-template-columns: 11.5rem minmax(0, 1fr) 11.5rem; gap: 0.6rem; align-items: stretch; margin-top: 0.75rem; }
 .synth__morphpad { display: block; width: 100%; height: 3.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: #050506; cursor: ew-resize; touch-action: none; }
-.synth .synth__morph select { padding: 0.2rem 0.4rem; font-size: 0.72rem; }
+.synth .synth__morph select { height: 100%; padding: 0 0.75rem; font-size: 0.9rem; background-color: #0b0b0d; }
 .synth__morph:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 .synth select, .synth__namein {
   width: 100%;
@@ -1258,6 +1258,12 @@
   -webkit-user-select: none;
   touch-action: none;
 }
+.synth__keymenu { position: absolute; z-index: 5; min-width: 14rem; max-width: calc(100% - 16px); padding: 0.45rem; border: 1px solid var(--sel-line); border-radius: var(--radius); background: #111114; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); }
+.synth__keymenu-head { margin-bottom: 0.35rem; color: var(--sel-fg); font-size: var(--fs-mono); letter-spacing: 0.06em; }
+.synth__keymenu-row { display: flex; align-items: center; gap: 0.35rem; }
+.synth__keymenu-row + .synth__keymenu-row { margin-top: 0.3rem; }
+.synth__keymenu-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; }
+.synth .synth__keymenu select { width: auto; padding: 0.15rem 0.3rem; font-size: 0.72rem; }
 .synth__key {
   position: relative;
   display: flex;
