@@ -1293,8 +1293,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     glow.addColorStop(0, "rgba(233,223,196,0)"); glow.addColorStop(0.5, "rgba(233,223,196,0.16)"); glow.addColorStop(1, "rgba(233,223,196,0)");
     g.fillStyle = glow; g.fillRect(hx - 24 * dpr, 0, 48 * dpr, H);
     g.fillStyle = "#efe6cd"; g.fillRect(hx - dpr, 0, 2 * dpr, H);
-    g.font = `${11 * dpr}px ui-monospace, monospace`; g.textAlign = "center"; g.fillStyle = "#efe6cd";
-    g.textAlign = x > 0.85 ? "right" : "left"; g.fillText(`${Math.round(x * 100)}%`, hx + (x > 0.85 ? -6 : 6) * dpr, 14 * dpr);
   }
   function setMorph(v) {
     morphIn.value = String(Math.round(Math.max(0, Math.min(1, v)) * 100));
