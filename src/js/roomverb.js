@@ -75,7 +75,7 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     // two convolvers, so a new room crossfades in instead of clicking
     const conv = [ctx.createConvolver(), ctx.createConvolver()], cg = [ctx.createGain(), ctx.createGain()];
     conv.forEach((c, i) => { c.normalize = true; input.connect(c); c.connect(cg[i]).connect(wet); cg[i].gain.value = i ? 0 : 1; });
-    input.connect(dry).connect(out); wet.connect(out); out.connect(ctx.destination);
+    input.connect(dry).connect(out); wet.connect(out); out.connect(AudioCore.master());
     A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null };
     AudioCore.publish("Roomverb", out);
     setMix();

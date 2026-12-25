@@ -115,7 +115,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   });
 
   // ---------- audio ----------
-  let ctx = null, node = null, ready = null, scopes = null;
+  let ctx = null, node = null, ready = null, scopes = null, outNode = null;
   const params = { volume: 0.8, attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0, oddeven: 0, damp: 0, ens: 0, shift: 0, vowel: 1, cutoff: 0, res: 0, scan: -1 };
   let morphValue = 0.5;
   function audio() {
@@ -124,10 +124,15 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       say("This browser can't run the synth. It needs Web Audio worklets (recent Chrome, Firefox or Safari).");
       return (ready = Promise.reject(new Error("no worklet")));
     }
-    ctx = new AudioContext({ latencyHint: "interactive" });
+    // the page's shared AudioContext (src/js/audio-core.js): Resynth's output is published as a
+    // source for the other instruments and the patch bay, and plays into the shared master
+    ctx = AudioCore.ctx();
     ready = ctx.audioWorklet.addModule(base + "synth-worklet.js").then(() => {
       node = new AudioWorkletNode(ctx, "additive-synth", { outputChannelCount: [2] });
-      node.connect(ctx.destination);
+      outNode = ctx.createGain();
+      node.connect(outNode);
+      outNode.connect(AudioCore.master());
+      AudioCore.publish("Resynth", outNode);
       const split = ctx.createChannelSplitter(2);
       node.connect(split);
       scopes = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 2048; split.connect(a, c); return a; });
@@ -459,7 +464,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       buf.copyToChannel(z.audio, 0);
       playing = ctx.createBufferSource();
       playing.buffer = buf;
-      playing.connect(ctx.destination);
+      playing.connect(AudioCore.master());
       playing.start();
     });
   }
@@ -805,7 +810,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     await wake();
     let decoded;
     try {
-      decoded = await (ctx || new AudioContext()).decodeAudioData(arrayBuf);
+      decoded = await AudioCore.ctx().decodeAudioData(arrayBuf);
     } catch {
       say(`Couldn't read ${name}. Use a WAV, MP3, M4A or OGG of a single note.`);
       return;
@@ -891,7 +896,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (playing) try { playing.stop(); } catch {}
     playing = ctx.createBufferSource();
     playing.buffer = buf;
-    playing.connect(ctx.destination);
+    playing.connect(AudioCore.master());
     playing.start();
     editing.play = { t0: ctx.currentTime, s, e };
     const tick = () => { if (!editing || !editing.play) { drawWave(); return; } drawWave(); requestAnimationFrame(tick); };

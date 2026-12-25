@@ -2,13 +2,18 @@
 // one AudioContext for the page, a knob that works on any range input, and a small registry
 // so one instrument can offer its output as a source for another.
 const AudioCore = (() => {
-  let ctx = null;
+  let ctx = null, master = null;
   const outputs = new Map(), listeners = new Set();
   return {
     // the page's AudioContext, created on first use
     ctx() {
       if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
       return ctx;
+    },
+    // everything plays into one master output; the patch bay reroutes instruments away from it
+    master() {
+      if (!master) { const c = this.ctx(); master = c.createGain(); master.connect(c.destination); }
+      return master;
     },
     async wake() {
       const c = this.ctx();
