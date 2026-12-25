@@ -699,7 +699,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       return;
     }
     // left and right go to the analyzer separately (it works on mid and side)
-    const sr = decoded.sampleRate, max = 30 * sr;
+    const sr = decoded.sampleRate, max = 600 * sr; // up to 10 minutes; long takes can be split into notes
     const raw = { sr, left: decoded.getChannelData(0).slice(0, max), right: decoded.numberOfChannels > 1 ? decoded.getChannelData(1).slice(0, max) : null };
     const mono = monoOf(raw), [s, e] = autoTrim(mono, sr);
     await analyzeTake(raw, s, e, name, null);
@@ -852,7 +852,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const tick = () => {
       const s = (Date.now() - t0) / 1000;
       recBtn.textContent = `Stop ${s.toFixed(1)}`;
-      if (s >= 15 && rec) rec.stop();
     };
     tick();
     recTimer = setInterval(tick, 100);
