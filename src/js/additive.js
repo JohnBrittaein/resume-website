@@ -13,7 +13,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const keysEl = $("[data-synth-keys]");
   const fileIn = $("[data-synth-file]");
   const recBtn = $("[data-synth-record]");
-  const midiBtn = $("[data-synth-midi]");
+  const midiBtn = $("[data-set-midi]");
   const takeBtn = $("[data-synth-take]");
   const takeLink = $("[data-synth-download]");
   const yoursBtn = $("[data-synth-preset='yours']");
@@ -52,7 +52,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   function fillMidiSelects() {
     const ins = midi ? [...midi.inputs.values()] : [], outs = midi ? [...midi.outputs.values()] : [];
-    sel("midiIn").replaceChildren(opt("all", midi ? "All inputs" : "Press MIDI first"), ...ins.map((d) => opt(d.id, d.name)));
+    sel("midiIn").replaceChildren(opt("all", midi ? "All inputs" : "Not connected"), ...ins.map((d) => opt(d.id, d.name)));
     sel("midiOut").replaceChildren(opt("", "None"), ...outs.map((d) => opt(d.id, d.name)));
     sel("midiIn").value = settings.midiIn; if (sel("midiIn").value !== settings.midiIn) sel("midiIn").value = "all";
     sel("midiOut").value = settings.midiOut; if (sel("midiOut").value !== settings.midiOut) sel("midiOut").value = "";
@@ -923,14 +923,14 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- MIDI ----------
   let midi = null;
-  async function connectMidi() {
+  async function connectMidi(e) {
     if (midi) return midi;
     if (!navigator.requestMIDIAccess) { say("This browser doesn't support MIDI. Chrome and Edge do."); return null; }
     try {
       midi = await navigator.requestMIDIAccess();
       midi.onstatechange = hookMidi;
       hookMidi();
-      wake();
+      if (e) wake();
       return midi;
     } catch {
       say("MIDI access was blocked.");
@@ -945,11 +945,19 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       input.onmidimessage = on ? onMidi : null;
       if (on) names.push(input.name);
     });
-    midiBtn.textContent = names.length ? "MIDI \u2713" : "MIDI \u2013";
-    midiBtn.title = names.length ? names.join(", ") : "No MIDI device";
+    midiBtn.hidden = true;
     fillMidiSelects();
   }
   midiBtn.addEventListener("click", connectMidi);
+  // reconnect on later visits once the browser has allowed MIDI
+  if (navigator.permissions && navigator.requestMIDIAccess) {
+    navigator.permissions.query({ name: "midi" }).then((p) => { if (p.state === "granted") connectMidi(); }).catch(() => {});
+  }
+  // browsers only start audio after a click or key press, and MIDI notes don't count
+  const unlock = () => { if (midi) { wake(); document.removeEventListener("pointerdown", unlock); document.removeEventListener("keydown", unlock); } };
+  document.addEventListener("pointerdown", unlock);
+  document.addEventListener("keydown", unlock);
+  let toldClick = false;
   // notes played here (keys, mouse, computer keyboard) also go to the MIDI output, if one is chosen
   function midiSend(bytes) {
     if (!midi || !settings.midiOut) return;
@@ -959,7 +967,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   function onMidi(e) {
     const [st, d1, d2] = e.data, cmd = st & 0xf0;
     if (settings.midiCh && (st & 0x0f) !== settings.midiCh - 1 && cmd >= 0x80 && cmd < 0xf0) return;
-    if (cmd === 0x90 && d2 > 0) noteOn("m" + d1, d1, d2);
+    if (cmd === 0x90 && d2 > 0) {
+      if ((!ctx || ctx.state !== "running") && !toldClick) { toldClick = true; say("Click the page once to turn on sound."); }
+      noteOn("m" + d1, d1, d2);
+    }
     else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff("m" + d1);
     else if (cmd === 0xb0 && d1 === 64) setPedal(d2 >= 64);
     else if (cmd === 0xe0) { params.bend = (((d2 << 7) | d1) - 8192) / 8192 * 2; post({ type: "param", name: "bend", value: params.bend }); }

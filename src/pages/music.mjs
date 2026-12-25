@@ -119,11 +119,10 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <label class="synth__add" title="Add samples">${icon("plus")}<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
     </div>
     <div class="synth__io">
-      <button class="synth__small" type="button" data-synth-midi title="Connect a MIDI keyboard">MIDI</button>
+      <button class="synth__small synth__rec synth__recbtn" type="button" data-synth-record aria-label="Record a sample" title="Record a sample"></button>
       <button class="synth__small synth__rec" type="button" data-synth-take title="Record what you play">Bounce</button>
       <a class="synth__small synth__download" data-synth-download download="resynth.wav" hidden>WAV</a>
       <button class="synth__small" type="button" data-synth-settings aria-expanded="false" aria-label="Settings" title="Settings">⚙</button>
-      <button class="synth__small synth__rec synth__recbtn" type="button" data-synth-record aria-label="Record a sample" title="Record a sample"></button>
     </div>
   </div>
   <div class="synth__settings" data-synth-settings-panel hidden>
@@ -135,6 +134,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
     </fieldset>
     <fieldset class="synth__set">
       <legend class="synth__glabel">MIDI</legend>
+      <button class="synth__small" type="button" data-set-midi>Connect</button>
       <label><span>Input</span><select data-set="midiIn"></select></label>
       <label><span>Channel</span><select data-set="midiCh"></select></label>
       <label><span>Output</span><select data-set="midiOut"></select></label>
