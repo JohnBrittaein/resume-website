@@ -19,8 +19,13 @@ function track(item, n, site) {
     </li>`;
   }
   const a = item.audio[0];
-  return html`<li class="track" data-cat="${cat}">
+  // instruments show a picture of their interface
+  const thumb = cat === "instruments"
+    ? html`<a class="track__thumb" href="${url(item.url)}" tabindex="-1" aria-hidden="true">${item.cover ? picture(item.cover, { sizes: "160px", alt: "" }) : html`<span class="track__glyph">\u266a</span>`}</a>`
+    : "";
+  return html`<li class="track${thumb ? " track--thumb" : ""}" data-cat="${cat}">
     <span class="track__n mono">${String(n).padStart(2, "0")}</span>
+    ${thumb}
     <span class="track__main">
       <a class="track__title" href="${url(item.url)}">${item.title}</a>
       ${item.summary ? html`<span class="track__sub">${item.summary}</span>` : ""}
