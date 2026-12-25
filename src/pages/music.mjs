@@ -133,6 +133,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <label class="synth__chk"><input type="checkbox" data-set="screens"> Screens</label>
       <label class="synth__chk"><input type="checkbox" data-set="labels"> Key letters</label>
       <label class="synth__chk"><input type="checkbox" data-set="qwerty"> Computer keys</label>
+      <label class="synth__chk"><input type="checkbox" data-set="zones"> Sample colors</label>
     </fieldset>
   </div>
   <div class="synth__morph" data-synth-morph-panel hidden>

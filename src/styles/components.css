@@ -1327,3 +1327,5 @@
 .synth.no-keys .synth__keys, .synth.no-keys .synth__meter { display: none; }
 .synth.no-screens .synth__display { display: none; }
 .synth.no-labels .synth__key-label { visibility: hidden; }
+.synth.zone-colors .synth__key:not(.is-down) { background: linear-gradient(180deg, rgb(var(--zc, 255 255 255) / 0.28) 0%, rgb(var(--zc, 255 255 255) / 0.62) 100%), linear-gradient(180deg, #f3ecd9 0%, #fbf6e8 70%, #e8dfc6 100%); }
+.synth.zone-colors .synth__key--black:not(.is-down) { background: linear-gradient(180deg, rgb(var(--zc, 0 0 0) / 0.35) 0%, rgb(var(--zc, 0 0 0) / 0.7) 100%), linear-gradient(180deg, #1b1a1d 0%, #0c0b0d 85%, #2a282c 100%); }

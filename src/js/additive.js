@@ -28,7 +28,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const say = (t) => { status.textContent = t; };
 
   // ---------- settings (remembered in this browser) ----------
-  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", keys: true, screens: true, labels: true, qwerty: true };
+  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", keys: true, screens: true, labels: true, qwerty: true, zones: false };
   try { Object.assign(settings, JSON.parse(localStorage.getItem("resynth-settings") || "{}")); } catch {}
   const saveSettings = () => { try { localStorage.setItem("resynth-settings", JSON.stringify(settings)); } catch {} };
   const setPanel = $("[data-synth-settings-panel]"), setBtn = $("[data-synth-settings]");
@@ -58,7 +58,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   sel("midiCh").replaceChildren(opt("0", "All"), ...Array.from({ length: 16 }, (_, i) => opt(String(i + 1), String(i + 1))));
   sel("midiCh").value = String(settings.midiCh);
-  ["keys", "screens", "labels", "qwerty"].forEach((k) => { sel(k).checked = settings[k]; });
+  ["keys", "screens", "labels", "qwerty", "zones"].forEach((k) => { sel(k).checked = settings[k]; });
   setBtn.addEventListener("click", async () => {
     const open = setPanel.hidden;
     setPanel.hidden = !open;
@@ -79,12 +79,14 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (k === "out") await applyOutput();
     if (k === "midiIn") hookMidi();
     if (["keys", "screens", "labels"].includes(k)) applyDisplay();
+    if (k === "zones") { root.classList.toggle("zone-colors", settings.zones); labelKeys(); renderZones(); }
   });
   async function applyOutput() {
     if (!ctx || !ctx.setSinkId) return;
     try { await ctx.setSinkId(settings.out || ""); } catch { say("Couldn't switch the output."); }
   }
   applyDisplay();
+  root.classList.toggle("zone-colors", settings.zones);
 
   // ---------- background worker (analysis, instrument files) ----------
   const worker = new Worker(base + "analyze-worker.js");
@@ -376,6 +378,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       for (let n = 12; n <= 108; n++) note.append(new Option(noteName(n), n));
       note.value = z.root;
       note.addEventListener("change", () => remap(z, +note.value));
+      if (settings.zones) { const c = zoneColor(custom.zones, z); note.style.color = `rgb(${c[0]} ${c[1]} ${c[2]})`; }
       const name = document.createElement("span");
       name.className = "synth__zone-name";
       name.textContent = z.name;
@@ -867,9 +870,30 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (!BLACK.has(i % 12)) whites++;
   });
   keysEl.style.setProperty("--whites", whites);
+  const zoneColor = (zones, z) => {
+    const sorted = [...zones].sort((a, b) => a.root - b.root), i = sorted.indexOf(z);
+    return specAt(sorted.length > 1 ? (0.9 * i) / (sorted.length - 1) : 0.15);
+  };
+  function keyColor(zones, note) {
+    const sorted = [...zones].sort((a, b) => a.root - b.root), col = (z) => zoneColor(zones, z);
+    let mix;
+    if (note <= sorted[0].root) mix = [[sorted[0], 1]];
+    else if (note >= sorted[sorted.length - 1].root) mix = [[sorted[sorted.length - 1], 1]];
+    else {
+      let i = 0;
+      while (sorted[i + 1].root < note) i++;
+      const lo = sorted[i], hi = sorted[i + 1], x = (note - lo.root) / (hi.root - lo.root);
+      mix = [[lo, 1 - x], [hi, x]];
+    }
+    const c = [0, 0, 0];
+    for (const [z, w] of mix) { const zc = col(z); for (let j = 0; j < 3; j++) c[j] += zc[j] * w; }
+    return c.map(Math.round).join(" ");
+  }
   function labelKeys() {
+    const zs = settings.zones && inst && inst.zones.length ? inst.zones : null;
     keyEls.forEach((k, i) => {
       const note = baseNote + i;
+      if (zs) k.style.setProperty("--zc", keyColor(zs, note)); else k.style.removeProperty("--zc");
       const isRoot = !!inst && !inst.zonesB && inst.zones.length > 1 && inst.zones.some((z) => z.root === note);
       k.setAttribute("aria-label", noteName(note) + (isRoot ? " (sample)" : ""));
       k.classList.toggle("is-root", isRoot);
