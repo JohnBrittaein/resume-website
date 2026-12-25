@@ -903,6 +903,7 @@
     return {
       model: 2, harmonic, f0, root, B, rows, partials: P, rowMs: ROW_MS,
       gain: 0.25 / Math.max(peakRms, 1e-9),
+      level: +(20 * Math.log10(Math.max(peakRms * tmax, 1e-9))).toFixed(2),
       loop,
       amps, ratios,
       resid: rm.floor, residBands: RES_BANDS, residEdges: rm.edges, pnoise: rm.pnoise, pspread: rm.spread,

@@ -110,7 +110,7 @@
         qa[i] = Math.round(Math.cbrt(Math.min(1, Math.max(0, z.amps[i]))) * 255);
         qr[i] = Math.max(-32768, Math.min(32767, Math.round((z.ratios[i] - ((i % P) + 1)) * 1000)));
       }
-      const m = { name: z.name, f0: z.f0, root: z.root, gain: z.gain, loop: z.loop, rows: z.rows, partials: P, rowMs: z.rowMs, B: z.B || 0, model: z.model || 1, harmonic: z.harmonic !== false };
+      const m = { name: z.name, f0: z.f0, root: z.root, gain: z.gain, loop: z.loop, rows: z.rows, partials: P, rowMs: z.rowMs, B: z.B || 0, model: z.model || 1, harmonic: z.harmonic !== false, level: z.level };
       m.amps = push(qa);
       m.ratios = push(qr);
       if (z.noise) {

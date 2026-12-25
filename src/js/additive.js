@@ -28,7 +28,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   const say = (t) => { status.textContent = t; };
 
   // ---------- settings (remembered in this browser) ----------
-  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", keys: true, screens: true, labels: true, qwerty: true, zones: false };
+  const settings = { out: "", in: "", midiIn: "all", midiCh: 0, midiOut: "", keys: true, screens: true, labels: true, qwerty: true, zones: false, meter: true };
   try { Object.assign(settings, JSON.parse(localStorage.getItem("resynth-settings") || "{}")); } catch {}
   const saveSettings = () => { try { localStorage.setItem("resynth-settings", JSON.stringify(settings)); } catch {} };
   const setPanel = $("[data-synth-settings-panel]"), setBtn = $("[data-synth-settings]");
@@ -37,6 +37,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     root.classList.toggle("no-keys", !settings.keys);
     root.classList.toggle("no-screens", !settings.screens);
     root.classList.toggle("no-labels", !settings.labels);
+    root.classList.toggle("no-meter", !settings.meter);
   }
   const opt = (v, t) => new Option(t, v);
   async function fillAudioSelects() {
@@ -58,7 +59,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   sel("midiCh").replaceChildren(opt("0", "All"), ...Array.from({ length: 16 }, (_, i) => opt(String(i + 1), String(i + 1))));
   sel("midiCh").value = String(settings.midiCh);
-  ["keys", "screens", "labels", "qwerty", "zones"].forEach((k) => { sel(k).checked = settings[k]; });
+  ["keys", "screens", "labels", "qwerty", "zones", "meter"].forEach((k) => { sel(k).checked = settings[k]; });
   setBtn.addEventListener("click", async () => {
     const open = setPanel.hidden;
     setPanel.hidden = !open;
@@ -78,7 +79,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     saveSettings();
     if (k === "out") await applyOutput();
     if (k === "midiIn") hookMidi();
-    if (["keys", "screens", "labels"].includes(k)) applyDisplay();
+    if (["keys", "screens", "labels", "meter"].includes(k)) applyDisplay();
     if (k === "zones") { root.classList.toggle("zone-colors", settings.zones); labelKeys(); renderZones(); }
   });
   async function applyOutput() {
@@ -152,8 +153,31 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const on = loopMode === "on" || (z.loopOn === undefined ? !!z.loop : z.loopOn);
     return on ? z.loop || fallbackLoop(z) : null;
   }
-  const strip = (z) => ({ amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, gain: z.gain, loop: loopOf(z), root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, stereo: z.stereo, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
-  const send = () => inst && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
+  // Takes on the same note are organised automatically: sorted by how loud they were, a take
+  // more than 4 dB louder than the softest of its group starts a new velocity layer; takes within
+  // a layer are round robins. Layers keep their real difference in level.
+  function organize(zones) {
+    const info = new Map(), byRoot = new Map();
+    for (const z of zones) { if (!byRoot.has(z.root)) byRoot.set(z.root, []); byRoot.get(z.root).push(z); }
+    for (const group of byRoot.values()) {
+      const known = group.every((z) => Number.isFinite(z.level));
+      const sorted = known ? [...group].sort((a, b) => a.level - b.level) : group;
+      const layers = [];
+      for (const z of sorted) {
+        const L = layers[layers.length - 1];
+        if (!L || (known && z.level - L[0].level > 4)) layers.push([z]); else L.push(z);
+      }
+      const top = known ? Math.max(...group.map((z) => z.level)) : 0;
+      layers.forEach((L, li) => L.forEach((z, ri) => info.set(z, {
+        layer: li, layers: layers.length, take: ri, takes: L.length,
+        lvl: layers.length > 1 ? Math.pow(10, (z.level - top) / 20) : 1,
+      })));
+    }
+    return info;
+  }
+  let org = new Map();
+  const strip = (z) => ({ ...(() => { const o = org.get(z) || { layer: 0, layers: 1, lvl: 1 }; return { layer: o.layer, layers: o.layers, gain: z.gain * o.lvl }; })(), amps: z.amps, ratios: z.ratios, rows: z.rows, partials: z.partials, rowMs: z.rowMs, loop: loopOf(z), root: z.root, f0: z.f0, noise: z.noise, noiseBands: z.noiseBands, noiseEdges: z.noiseEdges, resid: z.resid, residBands: z.residBands, residEdges: z.residEdges, pnoise: z.pnoise, pspread: z.pspread, align: z.align, pulse: z.pulse, stereo: z.stereo, extraSlots: z.extraSlots, lockRatios: z.lockRatios, B: z.B, model: z.model, transient: z.transient, harmonic: z.harmonic !== false });
+  const send = () => inst && (org = organize([...inst.zones, ...(inst.zonesB || [])])) && post({ type: "instrument", a: inst.zones.map(strip), b: inst.zonesB ? inst.zonesB.map(strip) : null });
 
   // ---------- notes ----------
   let inst = null, baseNote = 60, mapZone = 0;
@@ -254,6 +278,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         if (!it) return;
         custom.zones = it.zones.slice();
         savedName = it.name;
+        undoStack.length = 0; undoBtn.disabled = true;
+        // its knob settings, loop mode and freeze
+        if (it.knobs) $$("[data-synth-param]").forEach((i) => { const v = it.knobs[i.dataset.synthParam]; if (v !== undefined) { i.value = v; i.dispatchEvent(new Event("input")); } });
+        if (it.loopMode && it.loopMode !== loopMode) { const lb = $("[data-synth-loop]"); while (loopMode !== it.loopMode) lb.click(); }
+        if (it.freeze !== undefined && it.freeze !== params.freeze) $("[data-synth-freeze]").click();
         nameIn.value = it.name;
         renderZones();
         $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
@@ -291,7 +320,9 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (!custom.zones.length) return;
     const name = nameIn.value.trim() || `Instrument ${saved.length + 1}`;
     nameIn.value = name;
-    const it = { name, zones: custom.zones.slice() }, at = saved.findIndex((x) => x.name === name);
+    const knobs = {};
+    $$("[data-synth-param]").forEach((i) => { if (i.dataset.synthParam !== "morph") knobs[i.dataset.synthParam] = +i.value; });
+    const it = { name, zones: custom.zones.slice(), knobs, loopMode, freeze: params.freeze }, at = saved.findIndex((x) => x.name === name);
     if (at >= 0) saved[at] = it; else saved.push(it);
     savedName = name;
     persistSaved();
@@ -386,7 +417,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       name.textContent = z.name;
       const meta = document.createElement("span");
       meta.className = "synth__zone-meta mono";
-      meta.textContent = `${((z.rows * z.rowMs) / 1000).toFixed(1)} s`;
+      const o = organize(custom.zones).get(z);
+      meta.textContent = `${((z.rows * z.rowMs) / 1000).toFixed(1)} s${o && o.layers > 1 ? ` \u00b7 ${o.layer === 0 ? "soft" : o.layer === o.layers - 1 ? "loud" : "mid"}` : ""}${o && o.takes > 1 ? ` \u00b7 take ${o.take + 1}/${o.takes}` : ""}`;
       const btns = document.createElement("span");
       btns.className = "synth__zone-btns";
       if (z.audio) btns.append(small("Orig", `Play the original ${z.name}`, () => playOriginal(z)));
@@ -394,6 +426,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         small("Synth", `Play ${z.name} resynthesized`, () => playResynth(z)),
         (() => {
           const b = small("Loop", `Loop ${z.name} while held`, () => {
+            snapshot();
             z.loopOn = !loopOf(z);
             changed();
             send();
@@ -406,6 +439,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         ...(z.raw ? [small("Trim", `Trim ${z.name}`, () => openTrim(z))] : []),
         small("\u00d7", `Remove ${z.name}`, () => {
           if (editing && editing.zone === z) closeTrim();
+          snapshot();
           custom.zones.splice(i, 1);
           changed();
           if (mode === "yours") custom.zones.length ? use(custom) : select("cello");
@@ -423,17 +457,38 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // rescaled together, so the sound, noise placement and formant reading are unchanged.
   function remap(z, root) {
     const nf = (n) => 440 * Math.pow(2, (n - 69) / 12), s = nf(z.root) / nf(root);
+    snapshot();
     const nz = { ...z, root, f0: z.f0 / s, ratios: z.ratios.map((r) => r * s), _fb: undefined };
     custom.zones[custom.zones.indexOf(z)] = nz;
     custom.zones.sort((a, b) => a.root - b.root || a.f0 - b.f0);
     changed();
     if (mode === "yours" || mode.startsWith("saved:")) use(custom);
   }
+  // Undo: a snapshot of the sample list (shallow copies, so per-sample settings come back too)
+  const undoStack = [], undoBtn = $("[data-synth-undo]");
+  function snapshot() {
+    undoStack.push(custom.zones.map((z) => ({ ...z })));
+    if (undoStack.length > 30) undoStack.shift();
+    undoBtn.disabled = false;
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    custom.zones = undoStack.pop();
+    undoBtn.disabled = !undoStack.length;
+    changed();
+    if (mode === "yours" || mode.startsWith("saved:")) custom.zones.length ? use(custom) : select("cello");
+    say("Undone");
+  }
+  undoBtn.addEventListener("click", undo);
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing(e.target) && undoStack.length) { e.preventDefault(); undo(); }
+  });
   function changed() {
     renderZones();
     save();
   }
   function addZones(zones) {
+    snapshot();
     custom.zones.push(...zones);
     custom.zones.sort((a, b) => a.f0 - b.f0);
     changed();
@@ -491,8 +546,11 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   });
 
   // ---------- adding samples: audio files, instrument files, recordings ----------
-  let queue = Promise.resolve(), recordings = 0;
-  const enqueue = (job) => { queue = queue.then(job).catch((err) => say(err.message)); };
+  let queue = Promise.resolve(), recordings = 0, queued = 0, done = 0;
+  const enqueue = (job) => {
+    queued++;
+    queue = queue.then(job).catch((err) => say(err.message)).finally(() => { queued--; done = queued ? done + 1 : 0; });
+  };
 
   // ---------- trimming ----------
   // Where the sound starts and ends: a 5 ms loudness envelope against the background noise (the
@@ -526,11 +584,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const left = cut(raw.left, s, e, raw.sr), right = raw.right ? cut(raw.right, s, e, raw.sr) : null;
     const audio = right ? left.map((v, i) => 0.5 * (v + right[i])) : left.slice();
     root.classList.add("is-busy");
-    say("Analyzing\u2026");
+    say(queued > 1 ? `Analyzing ${done + 1} of ${done + queued}\u2026` : "Analyzing\u2026");
+    progress(0.02);
     try {
-      const z = await call("analyze", { samples: left, right, sr: raw.sr }, right ? [left.buffer, right.buffer] : [left.buffer]);
+      const z = await call("analyze", { samples: left, right, sr: raw.sr }, right ? [left.buffer, right.buffer] : [left.buffer], (msg) => progress(stepOf(msg)));
       const zone = { ...z, name, audio, sr: raw.sr, raw, trim: [s, e] };
       if (replace && custom.zones.includes(replace)) {
+        snapshot();
         custom.zones.splice(custom.zones.indexOf(replace), 1, zone);
         custom.zones.sort((a, b) => a.f0 - b.f0);
         changed();
@@ -541,7 +601,17 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       say(`${name}: ${err.message}`);
     } finally {
       root.classList.remove("is-busy");
+      progress(-1);
     }
+  }
+  // analysis progress: the analyzer's steps mapped to how far along they are
+  const STEP = [["Trimming", 0.05], ["FFT", 0.1], ["pitch", 0.2], ["stretch", 0.3], ["second pass", 0.55], ["Tracking", 0.4], ["Subtracting", 0.65], ["extra", 0.72], ["Building", 0.8], ["residual", 0.88], ["stereo", 0.95]];
+  const stepOf = (msg) => { const s = STEP.find(([w]) => msg.includes(w)); return s ? s[1] : null; };
+  const progEl = $("[data-synth-progress]");
+  function progress(x) {
+    if (x === null) return;
+    progEl.hidden = x < 0;
+    if (x >= 0) progEl.firstElementChild.style.width = `${Math.round(x * 100)}%`;
   }
 
   async function addAudio(arrayBuf, name) {
@@ -876,13 +946,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   });
   keysEl.style.setProperty("--whites", whites);
   const zoneColor = (zones, z) => {
-    const sorted = [...zones].sort((a, b) => a.root - b.root), i = sorted.indexOf(z);
+    const sorted = [...new Set(zones.map((x) => x.root))].sort((a, b) => a - b), i = sorted.indexOf(z.root);
     // muted: half way from the spectrum colour toward the ivory of the keys
     const c = specAt(sorted.length > 1 ? (0.9 * i) / (sorted.length - 1) : 0.15), iv = [232, 222, 196];
     return c.map((v, j) => Math.round(0.5 * v + 0.5 * iv[j]));
   };
   function keyColor(zones, note) {
-    const sorted = [...zones].sort((a, b) => a.root - b.root), col = (z) => zoneColor(zones, z);
+    const seen = new Set(), sorted = [...zones].sort((a, b) => a.root - b.root).filter((z) => !seen.has(z.root) && seen.add(z.root)), col = (z) => zoneColor(zones, z);
     let mix;
     if (note <= sorted[0].root) mix = [[sorted[0], 1]];
     else if (note >= sorted[sorted.length - 1].root) mix = [[sorted[sorted.length - 1], 1]];
@@ -1040,6 +1110,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // level meter (the strip above the keys) and the scope read the output through two analysers
   const meterCanvas = $("[data-synth-meter]"), td = [new Float32Array(2048), new Float32Array(2048)];
   const lvl = [0, 0], hold = [0, 0], holdT = [0, 0];
+  const volArc = $("[data-synth-param='volume']").parentElement.querySelector(".knob__arc");
   function drawMeter() {
     fit(meterCanvas);
     const g = meterCanvas.getContext("2d"), W = meterCanvas.width, H = meterCanvas.height;
@@ -1052,6 +1123,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       lvl[c] = x > lvl[c] ? x : lvl[c] * 0.92 + x * 0.08;
       if (x >= hold[c]) { hold[c] = x; holdT[c] = 45; } else if (--holdT[c] < 0) hold[c] *= 0.97;
     }
+    // the Vol knob's ring shows the output level: green, yellow as it gets hot, red near the limiter
+    const lv = Math.max(lvl[0], lvl[1]), pk = Math.max(hold[0], hold[1]);
+    volArc.style.stroke = lv < 0.04 ? "" : pk > 0.94 ? "#ff4d4d" : lv < 0.75 ? "#2ecc71" : "#f1c40f";
+    volArc.style.filter = lv < 0.04 ? "" : `drop-shadow(0 0 ${(2 + 4 * lv).toFixed(1)}px ${volArc.style.stroke})`;
     const rowH = H / 2 - 1;
     for (let c = 0; c < 2; c++) {
       const y = c * (rowH + 2), grad = g.createLinearGradient(0, 0, W, 0);

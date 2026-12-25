@@ -197,16 +197,22 @@ function makeBank(zone, transpose) {
 }
 
 class Voice {
-  constructor(zones, weights, note, velocity, params, hz) {
+  constructor(zones, weights, note, velocity, params, hz, live) {
     this.note = note;
     this.freq = hz || 440 * Math.pow(2, (note - 69) / 12);
+    // Played notes that have just one take get a little life: up to +/-4 cents and +/-0.8 dB.
+    const single = live && zones.every((z) => (z.layers || 1) === 1) && zones.length <= 2;
+    const jit = single ? Math.pow(10, ((Math.random() - 0.5) * 1.6) / 20) : 1;
+    if (single) this.freq *= Math.pow(2, ((Math.random() - 0.5) * 8) / 1200);
     this.readers = zones.map((z) => new Reader(z, this.freq));
     this.weights = weights;
     const P = Math.max(...zones.map((z) => z.partials)), v = velocity / 127;
     this.P = P;
     this.tilt = new Float32Array(P);
-    for (let k = 1; k <= P; k++) this.tilt[k - 1] = Math.pow(v, 1.5) * Math.pow(k, -(1 - v) * 0.7);
-    this.vel = Math.pow(v, 1.5);
+    // With velocity layers the recordings carry the dynamics, so velocity only shades the level.
+    const layered = zones.some((z) => (z.layers || 1) > 1);
+    for (let k = 1; k <= P; k++) this.tilt[k - 1] = jit * (layered ? Math.pow(v, 0.5) : Math.pow(v, 1.5) * Math.pow(k, -(1 - v) * 0.7));
+    this.vel = jit * (layered ? Math.pow(v, 0.5) : Math.pow(v, 1.5));
     this.phase = new Float64Array(P);
     // Line the partials up as in the recording (phase relative to ratio x the lowest partial's),
     // with a random overall offset; the synth uses sin, the analysis cos, hence + pi/2.
@@ -590,6 +596,41 @@ class AdditiveSynth extends AudioWorkletProcessor {
     const x = (note - lo.root) / (hi.root - lo.root);
     return [[lo, 1 - x], [hi, x]];
   }
+  // Notes from samples: the sample groups on either side of the note (by pitch), within each the
+  // velocity layer(s) for this velocity, and within a layer the next take in rotation.
+  groups(zones) {
+    if (zones._g) return zones._g;
+    const by = new Map();
+    for (const z of zones) {
+      if (!by.has(z.root)) by.set(z.root, { root: z.root, layers: [], rr: [] });
+      const g = by.get(z.root), li = z.layer || 0;
+      (g.layers[li] = g.layers[li] || []).push(z);
+    }
+    const list = [...by.values()].map((g) => ({ ...g, layers: g.layers.filter(Boolean) })).sort((a, b) => a.root - b.root);
+    Object.defineProperty(zones, "_g", { value: list });
+    return list;
+  }
+  pick(zones, note, vel) {
+    const gs = this.groups(zones), out = [];
+    let pitch;
+    if (note <= gs[0].root) pitch = [[gs[0], 1]];
+    else if (note >= gs[gs.length - 1].root) pitch = [[gs[gs.length - 1], 1]];
+    else {
+      let i = 0;
+      while (gs[i + 1].root < note) i++;
+      const lo = gs[i], hi = gs[i + 1];
+      pitch = hi.root === note ? [[hi, 1]] : [[lo, 1 - (note - lo.root) / (hi.root - lo.root)], [hi, (note - lo.root) / (hi.root - lo.root)]];
+    }
+    const take = (g, li) => { const L = g.layers[li]; g.rr[li] = ((g.rr[li] ?? -1) + 1) % L.length; return L[g.rr[li]]; };
+    for (const [g, wp] of pitch) {
+      const n = g.layers.length;
+      if (n === 1) { out.push([take(g, 0), wp]); continue; }
+      const x = (vel / 127) * (n - 1), i0 = Math.min(n - 1, Math.floor(x)), f = x - i0;
+      out.push([take(g, i0), wp * (1 - f)]);
+      if (f > 0.001 && i0 + 1 < n) out.push([take(g, i0 + 1), wp * f]);
+    }
+    return out;
+  }
   start(m) {
     // legato: with glide on, a new note while one is held slides that voice instead
     if (!m.zone && this.params.glide > 0) {
@@ -610,11 +651,12 @@ class AdditiveSynth extends AudioWorkletProcessor {
     if (m.zone) { zones = [m.zone]; base = [1]; side = ["x"]; }
     else {
       if (!this.a.length) return;
-      for (const [z, w] of this.between(this.a, m.note)) { zones.push(z); base.push(w); side.push("a"); }
-      if (this.b && this.b.length) for (const [z, w] of this.between(this.b, m.note)) { zones.push(z); base.push(w); side.push("b"); }
+      const vel = m.velocity || 100;
+      for (const [z, w] of this.pick(this.a, m.note, vel)) { zones.push(z); base.push(w); side.push("a"); }
+      if (this.b && this.b.length) for (const [z, w] of this.pick(this.b, m.note, vel)) { zones.push(z); base.push(w); side.push("b"); }
     }
     const mix = (b, sd) => b.map((w, i) => w * (sd[i] === "a" ? 1 - (this.b ? this.morph : 0) : sd[i] === "b" ? this.morph : 1));
-    const v = new Voice(zones, mix(base, side), m.note, m.velocity || 100, this.params, m.hz);
+    const v = new Voice(zones, mix(base, side), m.note, m.velocity || 100, this.params, m.hz, !m.zone);
     v.base = base; v.side = side; v.mix = mix;
     v.audition = !!m.zone;
     v.morphing = !m.zone && !!this.b;

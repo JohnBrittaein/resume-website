@@ -134,8 +134,10 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <label class="synth__chk"><input type="checkbox" data-set="labels"> Key letters</label>
       <label class="synth__chk"><input type="checkbox" data-set="qwerty"> Computer keys</label>
       <label class="synth__chk"><input type="checkbox" data-set="zones"> Sample colors</label>
+      <label class="synth__chk"><input type="checkbox" data-set="meter"> Level meter</label>
     </fieldset>
   </div>
+  <div class="synth__progress" data-synth-progress hidden><i></i></div>
   <div class="synth__morph" data-synth-morph-panel hidden>
     <select data-synth-morph-a aria-label="Morph from"></select>
     <label class="synth__fader"><input type="range" min="0" max="100" value="50" data-default="50" data-synth-param="morph" aria-label="Morph"><output></output></label>
@@ -148,6 +150,7 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="synth__small" type="button" data-synth-save>Save</button>
       <button class="synth__small" type="button" data-synth-delete hidden>Delete</button>
       <button class="synth__small" type="button" data-synth-export>Export</button>
+      <button class="synth__small" type="button" data-synth-undo disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
     </div>
     <ul class="synth__zones" data-synth-zones></ul>
     <div class="synth__trim" data-synth-trim hidden>

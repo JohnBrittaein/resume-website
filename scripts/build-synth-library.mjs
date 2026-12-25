@@ -86,10 +86,12 @@ for (const file of files) {
   if (!process.env.FULL_SPEC) z.spec = shrinkSpec(z.spec);
   const full = z.rows;
   const key = label === null ? z.root : label;
-  const prev = byNote.get(key);
-  if (!prev || full > prev.full) byNote.set(key, { ...cap(z, maxRows), full });
+  if (!byNote.has(key)) byNote.set(key, []);
+  byNote.get(key).push({ ...cap(z, maxRows), full });
 }
-const zones = [...byNote.entries()].sort((a, b) => a[0] - b[0]).map(([, { full, ...z }]) => z);
+// longest takes first, up to MAX_TAKES per note (alternate takes become round robins or velocity layers)
+const maxTakes = Number(process.env.MAX_TAKES || 1);
+const zones = [...byNote.entries()].sort((a, b) => a[0] - b[0]).flatMap(([note, list]) => list.sort((a, b) => b.full - a.full).slice(0, maxTakes).map(({ full, ...z }) => ({ ...z, root: note })));
 const buf = Buffer.from(encode({ name, zones }));
 fs.writeFileSync(out, buf);
-console.log(`${name}: ${zones.length} zones (${zones.map((z) => NAMES[z.root % 12] + (Math.floor(z.root / 12) - 1)).join(" ")}), ${(buf.length / 1024).toFixed(0)} KB`);
+console.log(`${name}: ${zones.length} takes (${zones.map((z) => NAMES[z.root % 12] + (Math.floor(z.root / 12) - 1)).join(" ")}), ${(buf.length / 1024).toFixed(0)} KB`);
