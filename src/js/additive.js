@@ -144,7 +144,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     else if (inst.zones.length === 1) {
       const z = inst.zones[0];
       info.textContent = `${inst.label} \u00b7 ${noteName(z.root)} \u00b7 ${zoneText(z)}${z.B ? ` \u00b7 stretch B ${z.B.toExponential(1)}` : ""}${z.noise ? "" : " \u00b7 no noise layer"}`;
-    } else info.textContent = `${inst.label} \u00b7 ${inst.zones.length} samples \u00b7 ${inst.zones.map((z) => noteName(z.root)).join(", ")}`;
+    } else {
+      const notes = inst.zones.map((z) => noteName(z.root));
+      info.textContent = `${inst.label} \u00b7 ${inst.zones.length} samples \u00b7 ${notes.length > 5 ? `${notes[0]} to ${notes[notes.length - 1]}` : notes.join(", ")}`;
+    }
   }
 
   async function select(id) {

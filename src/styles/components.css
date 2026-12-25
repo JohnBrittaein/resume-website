@@ -1069,15 +1069,44 @@
 }
 
 /* ---------- Playable additive synth (music/additive-resynthesis) ---------- */
+/* Black hardware panel with walnut end cheeks. */
 .synth {
+  --bg: #0c0c0e;
+  --fg: #ececec;
+  --muted: #8d8d94;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.55);
+  --cheek: 16px;
+  position: relative;
   margin: clamp(1.75rem, 4vw, 2.75rem) 0 clamp(2.5rem, 6vw, 4rem);
-  padding: clamp(1.25rem, 3vw, 2rem);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.025);
-  transition: border-color 0.2s, background-color 0.2s;
+  padding: clamp(1.25rem, 3vw, 2rem) calc(var(--cheek) + clamp(1.25rem, 3vw, 2rem));
+  border: 1px solid #000;
+  border-radius: 6px;
+  color: var(--fg);
+  background:
+    repeating-linear-gradient(176deg, #6b4428 0 3px, #5a3820 3px 5px, #73492b 5px 9px, #4f311c 9px 11px) left / var(--cheek) 100% no-repeat,
+    repeating-linear-gradient(184deg, #6b4428 0 3px, #5a3820 3px 5px, #73492b 5px 9px, #4f311c 9px 11px) right / var(--cheek) 100% no-repeat,
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #1c1c20 0%, #111114 55%, #0a0a0c 100%);
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  text-shadow: none;
+  transition: box-shadow 0.2s;
 }
-.synth.is-drop { border-color: var(--signal); background: rgba(255, 217, 0, 0.06); }
+.synth::before, .synth::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+.synth::before { left: var(--cheek); }
+.synth::after { right: var(--cheek); }
+.synth.is-drop { box-shadow: 0 0 0 2px var(--signal), 0 24px 50px rgba(0, 0, 0, 0.5); }
+.synth .filter { border-color: rgba(255, 255, 255, 0.16); color: var(--fg); background: rgba(255, 255, 255, 0.03); }
+.synth .btn:not(.btn--solid) { border-color: rgba(255, 255, 255, 0.3); color: var(--fg); }
+.synth .btn:not(.btn--solid):hover { background: var(--fg); color: var(--bg); }
 .synth .mono { font-size: var(--fs-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .synth__head { margin-bottom: 1.25rem; }
 .synth__title { margin: 0; }
@@ -1143,7 +1172,7 @@
 .synth__info { min-height: 1.4em; margin: 1rem 0 0.75rem; }
 .synth__display { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .synth__panel { position: relative; }
-.synth__panel canvas { display: block; width: 100%; height: clamp(130px, 18vw, 200px); border: 1px solid var(--line); border-radius: var(--radius); background: rgba(0, 0, 0, 0.35); }
+.synth__panel canvas { display: block; width: 100%; height: clamp(130px, 18vw, 200px); border: 1px solid #000; border-radius: 4px; background: radial-gradient(ellipse at 50% 0%, #121216 0%, #050506 75%); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.06); }
 .synth__view { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 1; display: flex; gap: 0.3rem; }
 .synth__view .synth__small { background: rgba(0, 0, 0, 0.55); padding: 0.2rem 0.5rem; }
 .synth__view .synth__small[aria-pressed="true"] { background: var(--fg); }
@@ -1223,6 +1252,7 @@
   .synth__morph { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
+  .synth { --cheek: 9px; }
   .synth__keys { --whites: 8 !important; }
   .synth__key--hi { display: none; }
   .synth__key-label { display: none; }

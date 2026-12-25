@@ -87,11 +87,11 @@ ${ctx.musicBanner ? html`<figure class="music-banner">${picture(ctx.musicBanner,
 }
 
 // Playable additive synth (src/js/additive.js, public/synth/).
-const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["otamatone", "Otamatone"], ["throat-singing", "Throat singing"]];
+const PRESETS = [["piano", "Piano"], ["cello", "Cello"], ["flute", "Flute"], ["armonica", "Armonica"], ["otamatone", "Otamatone"], ["otamatone-squeeze", "Otamatone squeeze"], ["throat-singing", "Throat singing"]];
 const slider = (name, label, min, max, value) => html`<label class="synth__ctl"><span class="mono">${label}</span><input type="range" min="${min}" max="${max}" value="${value}" data-synth-param="${name}"><output></output></label>`;
 const synthSection = () => html`<section class="synth" data-synth="${url("/synth/")}" aria-labelledby="synth-title">
   <div class="synth__head">
-    <h2 class="section-title synth__title" id="synth-title">Browser synth</h2>
+    <h2 class="section-title synth__title" id="synth-title">Additive Resynthesizer</h2>
   </div>
   <div class="synth__bar">
     <div class="synth__presets" role="group" aria-label="Instrument">

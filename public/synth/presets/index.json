@@ -1,5 +1,9 @@
 [
  {
+  "id": "piano",
+  "name": "Piano"
+ },
+ {
   "id": "cello",
   "name": "Cello"
  },
@@ -8,12 +12,16 @@
   "name": "Flute"
  },
  {
+  "id": "armonica",
+  "name": "Armonica"
+ },
+ {
   "id": "otamatone",
   "name": "Otamatone"
  },
  {
-  "id": "piano",
-  "name": "Piano"
+  "id": "otamatone-squeeze",
+  "name": "Otamatone squeeze"
  },
  {
   "id": "throat-singing",
