@@ -219,7 +219,7 @@ class Voice {
       const start = r.last || r.ampsAt(r.pos, new Float32Array(z.partials), z.amps, z.partials);
       const row = Math.min(Math.floor(r.pos), z.rows - 1);
       const nStart = z.noise ? r.lastNoise || r.ampsAt(r.pos, new Float32Array(z.noiseBands), z.noise, z.noiseBands) : null;
-      if (!frozen) r.advance(step, this.held, true);
+      if (!frozen) r.advance(step, this.held, !this.straight);
       const end = r.ampsAt(r.pos, s.tmp.subarray(0, z.partials), z.amps, z.partials);
       const nEnd = z.noise ? r.ampsAt(r.pos, s.ntmp.subarray(0, z.noiseBands), z.noise, z.noiseBands) : null;
       if (!r.done) allDone = false;
@@ -386,6 +386,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
     v.morphing = !m.zone && !!this.b;
     v.zoneIndex = m.zone ? -1 : this.a.indexOf(zones[0]);
     if (m.duration) v.autoOff = m.duration * sampleRate;
+    if (m.straight) v.straight = true; // play through without looping (A/B against the original)
     this.voices.push(v);
   }
   handle(m) {

@@ -199,7 +199,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     });
   }
   function playResynth(z) {
-    wake().then(() => post({ type: "audition", zone: strip(z), hz: z.f0, velocity: 110, duration: (z.rows * z.rowMs) / 1000 }));
+    wake().then(() => post({ type: "audition", zone: strip(z), hz: z.f0, velocity: 127, duration: (z.rows * z.rowMs) / 1000, straight: true }));
   }
   const small = (text, label, fn) => {
     const b = document.createElement("button");
