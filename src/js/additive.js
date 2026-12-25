@@ -108,7 +108,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
 
   // ---------- audio ----------
   let ctx = null, node = null, ready = null, scopes = null;
-  const params = { volume: 0.8, attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0 };
+  const params = { volume: 0.8, attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 128, bright: 0, stretch: 0, glide: 0, width: 1, room: 0, formant: 1, vibrato: 0, bend: 0 };
   let morphValue = 0.5;
   function audio() {
     if (ready) return ready;
@@ -301,10 +301,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
         if (!it) return;
         if (!drafts.has(it.name)) drafts.set(it.name, { label: it.name, name: it.name, zones: it.zones.slice() });
         editTarget(drafts.get(it.name));
-        // its knob settings, loop mode and freeze
+        // its knob settings, loop mode and one-shot
         if (it.knobs) $$("[data-synth-param]").forEach((i) => { const v = it.knobs[i.dataset.synthParam]; if (v !== undefined) { i.value = v; i.dispatchEvent(new Event("input")); } });
         if (it.loopMode && it.loopMode !== loopMode) { const lb = $("[data-synth-loop]"); while (loopMode !== it.loopMode) lb.click(); }
-        if (it.freeze !== undefined && it.freeze !== params.freeze) $("[data-synth-freeze]").click();
+        if (!!it.oneshot !== params.oneshot) $("[data-synth-oneshot]").click();
         renderZones();
         $$("[data-synth-preset]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.synthPreset === id)));
         mapZone = 0;
@@ -343,7 +343,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const wasScratch = custom === scratch;
     const knobs = {};
     $$("[data-synth-param]").forEach((i) => { if (i.dataset.synthParam !== "morph") knobs[i.dataset.synthParam] = +i.value; });
-    const it = { name, zones: custom.zones.slice(), knobs, loopMode, freeze: params.freeze }, at = saved.findIndex((x) => x.name === name);
+    const it = { name, zones: custom.zones.slice(), knobs, loopMode, oneshot: params.oneshot }, at = saved.findIndex((x) => x.name === name);
     if (at >= 0) saved[at] = it; else saved.push(it);
     persistSaved();
     // the saved instrument is now edited as its own draft; Custom starts over empty
@@ -1056,10 +1056,10 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     renderZones();
     drawMap();
   });
-  $("[data-synth-freeze]").addEventListener("click", (e) => {
-    params.freeze = !params.freeze;
-    e.currentTarget.setAttribute("aria-pressed", String(params.freeze));
-    post({ type: "param", name: "freeze", value: params.freeze });
+  $("[data-synth-oneshot]").addEventListener("click", (e) => {
+    params.oneshot = !params.oneshot;
+    e.currentTarget.setAttribute("aria-pressed", String(params.oneshot));
+    post({ type: "param", name: "oneshot", value: params.oneshot });
   });
 
   // ---------- knobs ----------

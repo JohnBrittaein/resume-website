@@ -329,14 +329,13 @@ class Voice {
     a0.fill(0); a1.fill(0); rat.fill(0); sa.fill(0); sb.fill(0);
     let wsum = 0;
     const step = (n * 1000 * params.speed) / (this.readers[0].zone.rowMs * sampleRate);
-    const frozen = params.freeze && this.held;
     let allDone = true;
     this.readers.forEach((r, i) => {
       const z = r.zone, w = this.weights[i];
       let start = r.last || r.ampsAt(r.pos, new Float32Array(z.partials), z.amps, z.partials), endF;
       const row = Math.min(Math.floor(r.pos), z.rows - 1);
       const nStart = z.noise ? r.lastNoise || r.ampsAt(r.pos, new Float32Array(z.noiseBands), z.noise, z.noiseBands) : null;
-      if (!frozen) r.advance(step, this.held, !this.straight);
+      r.advance(step, this.held, !this.straight);
       const end = r.ampsAt(r.pos, s.tmp.subarray(0, z.partials), z.amps, z.partials);
       const nEnd = z.noise ? r.ampsAt(r.pos, s.ntmp.subarray(0, z.noiseBands), z.noise, z.noiseBands) : null;
       if (!r.done) allDone = false;
@@ -555,7 +554,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.b = null;
     this.morph = 0;
     this.voices = [];
-    this.params = { attack: 0.003, release: 0.25, speed: 1, freeze: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0 };
+    this.params = { attack: 0.003, release: 0.25, speed: 1, oneshot: false, noise: 1, limit: 64, volume: 0.8, glide: 0, width: 1, room: 0, formant: 1, bend: 0, vibrato: 0 };
     this.room = new Room();
     this.mixR = new Float32Array(128);
     this.brightAmt = 0;
@@ -664,6 +663,8 @@ class AdditiveSynth extends AudioWorkletProcessor {
     v.zoneIndex = m.zone ? -1 : this.a.indexOf(zones[lead]);
     if (m.duration) v.autoOff = m.duration * sampleRate;
     if (m.straight) v.straight = true; // play through without looping (A/B against the original)
+    // one-shot: the whole sample plays through to its recorded ending, whatever the key does
+    if (this.params.oneshot && !m.zone) { v.straight = true; v.oneshot = true; }
     this.voices.push(v);
   }
   handle(m) {
@@ -675,7 +676,7 @@ class AdditiveSynth extends AudioWorkletProcessor {
         break;
       case "on": this.start(m); break;
       case "audition": this.start({ ...m, note: -1 - Math.random() }); break;
-      case "off": for (const v of this.voices) if (v.note === m.note && v.held) v.held = false; break;
+      case "off": for (const v of this.voices) if (v.note === m.note && v.held && !v.oneshot) v.held = false; break;
       case "panic": this.voices = []; break;
       case "morph":
         this.morph = m.value;
