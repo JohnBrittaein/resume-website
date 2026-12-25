@@ -833,31 +833,31 @@
     }
 
     // ---------- stereo image ----------
-    // Each partial's side component as a complex ratio to its mid component (side/mid at the
-    // partial's bin, averaged over the note): left = mid + side, right = mid - side. What the
-    // partials don't explain in the side channel becomes side noise, modelled like the residual.
+    // Each partial gets an in-phase left/right balance from its average level in each channel
+    // (left = (1 + a) mid, right = (1 - a) mid). Everything else in the side channel, including
+    // phase differences that shift as strings beat and the room responds, becomes side noise
+    // (regenerated with random phase), so width never turns into a frozen out-of-phase partial.
     let stereo = null;
     if (side) {
       progress("Measuring the stereo image");
       const ss = stft(side);
-      const cre = new Float64Array(P), cim = new Float64Array(P), cden = new Float64Array(P);
+      const eL = new Float64Array(P), eR = new Float64Array(P);
       for (let t = 0; t < frames; t++) for (let k = 0; k < P; k++) {
         if (!h.amps[t * P + k]) continue;
         const b = Math.round(h.freqs[t * P + k] / binHz);
         if (b < 1 || b >= BINS) continue;
-        const o = t * BINS + b, Mm = mag[o], Sm = ss.mag[o], d = ss.phase[o] - phase[o];
-        cre[k] += Sm * Mm * Math.cos(d); cim[k] += Sm * Mm * Math.sin(d); cden[k] += Mm * Mm;
+        const o = t * BINS + b, mr = mag[o] * Math.cos(phase[o]), mi = mag[o] * Math.sin(phase[o]);
+        const sr2 = ss.mag[o] * Math.cos(ss.phase[o]), si = ss.mag[o] * Math.sin(ss.phase[o]);
+        eL[k] += (mr + sr2) ** 2 + (mi + si) ** 2; eR[k] += (mr - sr2) ** 2 + (mi - si) ** 2;
       }
       const c = new Array(2 * P).fill(0);
       const sAmps = new Float64Array(frames * P), sPhase = new Float64Array(frames * P);
       for (let k = 0; k < P; k++) {
-        if (!(cden[k] > 0)) continue;
-        let a = cre[k] / cden[k], b = cim[k] / cden[k];
-        const m = Math.hypot(a, b);
-        if (m > 1) { a /= m; b /= m; }
-        c[k] = +a.toFixed(4); c[P + k] = +b.toFixed(4);
-        const mag2 = Math.hypot(a, b), arg = Math.atan2(b, a);
-        for (let t = 0; t < frames; t++) { sAmps[t * P + k] = h.amps[t * P + k] * mag2; sPhase[t * P + k] = h.phase[t * P + k] + arg; }
+        if (!(eL[k] + eR[k] > 0)) continue;
+        const l = Math.sqrt(eL[k]), r = Math.sqrt(eR[k]);
+        const a = Math.max(-0.9, Math.min(0.9, (l - r) / (l + r)));
+        c[k] = +a.toFixed(4);
+        for (let t = 0; t < frames; t++) { sAmps[t * P + k] = h.amps[t * P + k] * Math.abs(a); sPhase[t * P + k] = h.phase[t * P + k] + (a < 0 ? Math.PI : 0); }
       }
       const sSines = synthSines(side.length, frames, sAmps, h.freqs, sPhase, sr);
       const sres = new Float32Array(side.length);
