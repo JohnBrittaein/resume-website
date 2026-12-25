@@ -28,7 +28,7 @@ import { contactPage, photoInquiryPage, notFoundPage } from "../src/pages/contac
 
 // Load order matters: later files override earlier ones.
 const CSS_FILES = ["tokens.css", "base.css", "layout.css", "components.css", "pages.css"];
-const JS_FILES = ["nav.js", "lightbox.js", "filters.js", "video.js", "audio.js", "forms.js", "banner.js", "wackah-mole.js", "audio-core.js", "additive.js", "wind.js", "roomverb.js", "patchbay.js"];
+const JS_FILES = ["nav.js", "lightbox.js", "filters.js", "video.js", "audio.js", "forms.js", "banner.js", "wackah-mole.js", "audio-core.js", "additive.js", "wind.js", "roomverb.js", "seq.js", "avcolor.js", "patchbay.js"];
 
 export async function build({ drafts = process.argv.includes("--drafts"), quiet = false } = {}) {
   const t0 = Date.now();

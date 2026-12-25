@@ -1,13 +1,18 @@
-// Shared pieces for the browser instruments (Resynth, Wind Generator, Roomverb, the patch bay's
-// utilities): one AudioContext for the page, a knob that works on any range input, and a routing
-// layer. Each module registers its output (and input, if it takes one) under a name. Normally
-// every output plays into the master; on the patch bay page, cables decide where each output goes.
+// Shared pieces for the browser instruments (Resynth, Wind Generator, Roomverb, the sequencer,
+// the color studio, the patch bay's utilities): one AudioContext for the page, a knob that works
+// on any range input, a routing layer and a shared transport.
+//
+// Each module registers under a name: { out, in } audio nodes and/or { midiIn(msg), midiOut: true }.
+// Normally every audio output plays into the master and MIDI goes nowhere; on the patch bay page,
+// cables decide where audio and MIDI go. MIDI messages are { type: "on", note, vel } and
+// { type: "off", note }.
 const AudioCore = (() => {
-  let ctx = null, master = null, cables = null;
-  const mods = new Map(), listeners = new Set();
+  let ctx = null, master = null, cables = null, midiCables = [];
+  const mods = new Map(), listeners = new Set(), tListeners = new Set();
   const notify = () => listeners.forEach((f) => f());
+  // transport: tempo and play state shared by everything that steps in time
+  const transport = { bpm: 110, playing: false, start: 0 };
   return {
-    // the page's AudioContext, created on first use
     ctx() {
       if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
       return ctx;
@@ -21,15 +26,18 @@ const AudioCore = (() => {
       if (c.state === "suspended") await c.resume();
       return c;
     },
-    // A module: { out: AudioNode, in?: AudioNode }. The core owns the out node's connections.
-    register(name, mod) { mods.set(name, mod); this.route(); notify(); },
+    register(name, mod) { mods.set(name, { ...(mods.get(name) || {}), ...mod }); this.route(); notify(); },
     publish(name, node) { this.register(name, { out: node }); },
-    modules() { return [...mods.keys()]; },
+    modules() { return [...mods.keys()].filter((n) => mods.get(n).out || mods.get(n).in || mods.get(n).midiIn || mods.get(n).midiOut); },
     module(name) { return mods.get(name) || null; },
     onChange(f) { listeners.add(f); },
-    // cables: null (everything to the master) or a list of [from, to] module names ("Output" is the master)
-    setCables(list) { cables = list ? list.map((c) => c.slice()) : null; this.route(); notify(); },
+    setCables(list, midi) {
+      cables = list ? list.map((c) => c.slice()) : null;
+      if (midi) midiCables = midi.map((c) => c.slice());
+      this.route(); notify();
+    },
     cables() { return cables; },
+    midiCables() { return midiCables; },
     route() {
       for (const [name, m] of mods) {
         if (!m.out) continue;
@@ -42,8 +50,25 @@ const AudioCore = (() => {
         }
       }
     },
+    // send a MIDI message from a module along its MIDI cables
+    midi(from, msg) {
+      for (const [f, to] of midiCables) {
+        if (f !== from) continue;
+        const m = mods.get(to);
+        if (m && m.midiIn) m.midiIn(msg);
+      }
+    },
+    // ---------- transport ----------
+    transport() { return transport; },
+    onTransport(f) { tListeners.add(f); },
+    play(on = !transport.playing) {
+      if (on && !transport.playing) transport.start = performance.now() + 60;
+      transport.playing = on;
+      if (!on) for (const m of mods.values()) if (m.midiIn) m.midiIn({ type: "panic" });
+      tListeners.forEach((f) => f(transport));
+    },
+    setBpm(b) { const now = performance.now(), beats = transport.playing ? ((now - transport.start) / 60000) * transport.bpm : 0; transport.bpm = Math.max(30, Math.min(300, b)); if (transport.playing) transport.start = now - (beats / transport.bpm) * 60000; tListeners.forEach((f) => f(transport)); },
     // A rotary knob over a range input: drag up/down (shift for fine), wheel, double-click resets.
-    // Markup: <label data-ac-knob><input type="range" ...><svg viewBox="0 0 48 48">... [data-ac-pointer] ...</svg></label>
     knob(el, onInput) {
       const input = el.querySelector("input"), svg = el.querySelector("svg"), lo = +input.min, hi = +input.max;
       const pointer = el.querySelector("[data-ac-pointer]");
@@ -61,6 +86,21 @@ const AudioCore = (() => {
       svg.addEventListener("wheel", (e) => { e.preventDefault(); set(+input.value - Math.sign(e.deltaY) * Math.max(1, (hi - lo) / 50)); }, { passive: false });
       draw();
       return { set, get: () => +input.value };
+    },
+    // Schedules something on every step of the transport (steps per beat), with a short lookahead.
+    // cb(stepIndex, whenMs) runs a little ahead; use setTimeout(whenMs - now) to fire on time.
+    stepper(stepsPerBeat, cb) {
+      let next = 0;
+      const tick = () => {
+        if (!transport.playing) { next = 0; return; }
+        const now = performance.now(), stepMs = 60000 / transport.bpm / stepsPerBeat;
+        if (!next) next = 0;
+        let idx = Math.floor((now - transport.start) / stepMs);
+        if (next <= idx) next = Math.max(idx, 0);
+        while (transport.start + next * stepMs < now + 100) { cb(next, transport.start + next * stepMs, stepMs); next++; }
+      };
+      setInterval(tick, 25);
+      tListeners.add((t) => { if (t.playing) { next = 0; tick(); } });
     },
   };
 })();

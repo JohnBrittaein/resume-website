@@ -1922,5 +1922,13 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   fillMorphOptions();
   restore();
   select("cello");
+  // MIDI from other modules (the patch bay's sequencer and color studio)
+  AudioCore.register("Resynth", {
+    midiIn(m) {
+      if (m.type === "on") noteOn("q" + m.note, m.note, m.vel || 100);
+      else if (m.type === "off") noteOff("q" + m.note);
+      else if (m.type === "panic") { [...held.keys()].filter((s) => s[0] === "q").forEach(noteOff); }
+    },
+  });
   root.classList.add("is-ready");
 });

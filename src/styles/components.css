@@ -1529,7 +1529,7 @@
 .pb__hint { color: #8d8d94; font-size: var(--fs-mono); text-transform: none; }
 .pb__rack { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem 3.5rem; padding: 0.4rem 0.6rem; }
 .pb__cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
-.pb__cable { fill: none; stroke-width: 3.5; stroke-linecap: round; opacity: 0.9; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); }
+.pb__cable { fill: none; stroke-width: 3; stroke-linecap: round; opacity: 0.78; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); }
 .pb__cable--temp { stroke-dasharray: 6 5; }
 .pb__cable-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
 .pb__col { display: flex; flex-direction: column; gap: 0.6rem; }
@@ -1559,3 +1559,42 @@
 .pb__panel > .synth, .pb__panel > .rv, .pb__panel > .wind { margin-top: 0.4rem; }
 @media (max-width: 860px) { .pb__rack { grid-template-columns: 1fr; gap: 0.8rem; } }
 .pb { --rv-line: rgba(140, 180, 255, 0.16); --rv-fg: #e6ecf5; --rv-muted: #8a97ad; --rv-ivory: #efe6cd; }
+
+/* ---------- Patch bay workspace ---------- */
+.pb { margin-bottom: 0.8rem; padding: 0.6rem 0.9rem; }
+.pb__bar { margin-bottom: 0.3rem; }
+.pb__hint { margin: 0; }
+.pb__grow { flex: 1 1 auto; }
+.pb__legend { display: inline-flex; align-items: center; gap: 0.35rem; color: #8d8d94; font-size: var(--fs-mono); }
+.pb__key { display: inline-block; width: 1.4rem; height: 3px; border-radius: 2px; margin-left: 0.4rem; }
+.pb__key--audio { background: #ffb070; }
+.pb__key--midi { background: #c792ff; }
+.pb__space { position: relative; min-height: 40rem; margin-bottom: 2rem; }
+.pb__space > .pb__cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1000; overflow: visible; }
+.pb__cable--midi { stroke-dasharray: 2 6; stroke-width: 3; }
+.pb__win { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; border: 1px solid #000; border-radius: 6px; background: #121216; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); }
+.pb__win-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.5rem; padding: 0.3rem 0.45rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px 6px 0 0; background: linear-gradient(180deg, #24242b, #1a1a1f); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.pb__win-head:active { cursor: grabbing; }
+.pb__win-name { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: #efe6cd; text-align: center; }
+.pb__ports { display: flex; gap: 0.35rem; min-width: 1.1rem; }
+.pb__win-body { padding: 0.5rem; }
+.pb__win-body > .synth, .pb__win-body > .rv, .pb__win-body > .wind { margin: 0 auto; box-shadow: none; }
+.pb__win-body > .wind + .wind__snaps { margin: 0.4rem auto 0; }
+.pb__jack--midi { border-color: #c792ff; border-style: dashed; }
+.pb__jack--midi.pb__jack--out { background: radial-gradient(circle, #c792ff 30%, #2a2a30 36%); }
+.pb__win .pb__knobs { min-height: 4.2rem; }
+.pb__win .pb__rec { padding: 0.3rem; }
+/* sequencer and color studio */
+.seq, .avc { display: flex; flex-direction: column; gap: 0.4rem; color: #e6e6ea; --rv-line: rgba(140, 180, 255, 0.16); --rv-fg: #e6ecf5; --rv-muted: #8a97ad; --rv-ivory: #efe6cd; }
+.seq__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.seq__bar .rv__select { padding: 0.2rem 0.3rem; font-size: 0.72rem; }
+.seq__bpm { display: inline-flex; align-items: center; gap: 0.25rem; color: #8d8d94; font-size: 0.68rem; }
+.seq__bpm input { width: 3.6rem; }
+.seq__oct { font-size: 0.68rem; color: #c8c8ce; min-width: 2.8rem; text-align: center; }
+.seq__play[aria-pressed="true"] { background: #8fd3ff; color: #08101c; border-color: #8fd3ff; }
+.seq__grid { width: 100%; height: 13rem; border-radius: 4px; display: block; touch-action: none; cursor: crosshair; }
+.avc__canvas { width: 100%; height: 13rem; border-radius: 4px; display: block; touch-action: none; cursor: crosshair; }
+.avc__tools, .avc__swatches { display: inline-flex; gap: 0.2rem; }
+.avc__tool { min-width: 1.8rem; font-size: 0.8rem; padding: 0.15rem 0.3rem; }
+.avc__swatch { width: 1.3rem; height: 1.3rem; padding: 0; border: 2px solid transparent; border-radius: 3px; cursor: pointer; }
+.avc__swatch[aria-pressed="true"] { border-color: #fff; }
