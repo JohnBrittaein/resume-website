@@ -863,7 +863,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       clearInterval(recTimer);
       stream.getTracks().forEach((t) => t.stop());
       rec = null;
-      recBtn.textContent = "Rec";
+      recBtn.textContent = "";
       recBtn.classList.remove("is-rec");
       const blob = new Blob(chunks, { type: chunks[0] ? chunks[0].type : "audio/webm" });
       const name = `Recording ${++recordings}`;
@@ -874,7 +874,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     recBtn.classList.add("is-rec");
     const tick = () => {
       const s = (Date.now() - t0) / 1000;
-      recBtn.textContent = `Stop ${s.toFixed(1)}`;
+      recBtn.textContent = `${s.toFixed(1)}s`;
     };
     tick();
     recTimer = setInterval(tick, 100);

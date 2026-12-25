@@ -96,6 +96,18 @@ const knob = (name, label, min, max, value) => html`<label class="knob" data-kno
       <span class="knob__name">${label}</span>
     </label>`;
 const group = (label, body) => html`<div class="synth__group"><span class="synth__glabel">${label}</span><div class="synth__knobs">${body}</div></div>`;
+const ICONS = {
+  undo: html`<path d="M4 7h6.5a3.5 3.5 0 0 1 0 7H8"/><path d="M6.5 4.5 4 7l2.5 2.5"/>`,
+  export: html`<path d="M8 2.5v8M5 7.5l3 3 3-3M3.5 13.5h9"/>`,
+  trash: html`<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>`,
+  play: html`<path d="M5 3.5v9l7-4.5z" fill="currentColor"/>`,
+  check: html`<path d="m3.5 8.5 3 3 6-7"/>`,
+  close: html`<path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/>`,
+  plus: html`<path d="M8 3.5v9M3.5 8h9"/>`,
+};
+const icon = (name) => html`<svg class="synth__icon" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name]}</svg>`;
+const iconBtn = (attr, name, label) => html`<button class="synth__small synth__iconbtn" type="button" ${attr} aria-label="${label}" title="${label}">${icon(name)}</button>`;
+
 const synthSection = () => html`<section class="synth" data-synth="${url("/synth/")}" aria-labelledby="synth-title">
   <div class="synth__top">
     <h2 class="synth__name" id="synth-title">Resynth</h2>
@@ -104,14 +116,14 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <span class="synth__saved" data-synth-saved></span>
       <button class="filter" type="button" data-synth-preset="yours" aria-pressed="false" hidden>Custom</button>
       <button class="filter" type="button" data-synth-preset="morph" aria-pressed="false">Morph</button>
-      <label class="synth__add" title="Add samples">+<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
-      <button class="synth__small synth__rec" type="button" data-synth-record title="Record a sample">Rec</button>
+      <label class="synth__add" title="Add samples">${icon("plus")}<input type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.aif,.aiff,.ogg,.flac,.additive" data-synth-file aria-label="Add samples"></label>
     </div>
     <div class="synth__io">
       <button class="synth__small" type="button" data-synth-midi title="Connect a MIDI keyboard">MIDI</button>
       <button class="synth__small synth__rec" type="button" data-synth-take title="Record what you play">Bounce</button>
       <a class="synth__small synth__download" data-synth-download download="resynth.wav" hidden>WAV</a>
       <button class="synth__small" type="button" data-synth-settings aria-expanded="false" aria-label="Settings" title="Settings">⚙</button>
+      <button class="synth__small synth__rec synth__recbtn" type="button" data-synth-record aria-label="Record a sample" title="Record a sample"></button>
     </div>
   </div>
   <div class="synth__settings" data-synth-settings-panel hidden>
@@ -148,9 +160,9 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
       <button class="synth__small synth__fold" type="button" data-synth-fold aria-expanded="true" aria-label="Show or hide the samples"><span aria-hidden="true">\u25be</span> <span data-synth-count></span></button>
       <input class="synth__namein" type="text" maxlength="40" placeholder="Name" data-synth-name aria-label="Instrument name">
       <button class="synth__small" type="button" data-synth-save>Save</button>
-      <button class="synth__small" type="button" data-synth-delete hidden>Delete</button>
-      <button class="synth__small" type="button" data-synth-export>Export</button>
-      <button class="synth__small" type="button" data-synth-undo disabled title="Undo (Cmd/Ctrl+Z)">Undo</button>
+      <button class="synth__small synth__iconbtn" type="button" data-synth-delete hidden aria-label="Delete" title="Delete">${icon("trash")}</button>
+      ${iconBtn("data-synth-export", "export", "Export")}
+      <button class="synth__small synth__iconbtn" type="button" data-synth-undo disabled aria-label="Undo" title="Undo (Cmd/Ctrl+Z)">${icon("undo")}</button>
       <button class="synth__small" type="button" data-synth-new hidden title="Start a new instrument">New</button>
     </div>
     <ul class="synth__zones" data-synth-zones></ul>
@@ -160,10 +172,10 @@ const synthSection = () => html`<section class="synth" data-synth="${url("/synth
         <span class="mono" data-synth-trim-info></span>
         <span class="synth__trim-btns">
           <button class="synth__small" type="button" data-synth-trim-auto>Auto</button>
-          <button class="synth__small" type="button" data-synth-trim-play>Play</button>
+          ${iconBtn("data-synth-trim-play", "play", "Play")}
           <button class="synth__small" type="button" data-synth-trim-split hidden>Split</button>
-          <button class="synth__small" type="button" data-synth-trim-apply>Apply</button>
-          <button class="synth__small" type="button" data-synth-trim-cancel>Cancel</button>
+          ${iconBtn("data-synth-trim-apply", "check", "Apply")}
+          ${iconBtn("data-synth-trim-cancel", "close", "Cancel")}
         </span>
       </div>
     </div>
