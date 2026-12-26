@@ -55,7 +55,7 @@ ${pageHead({ title: "Lab", lede: "Instruments, effects and games that run right 
 // ---------- patch bay ----------
 const pbknob = (name, label, value, attr = "data-pb-knob", valAttr = "data-pb-val") => html`<label class="rv__knob pb__knob" ${attr}="${name}" data-ac-knob>
       <input class="wind__input" type="range" min="0" max="100" value="${value}" data-default="${value}" aria-label="${label}">
-      <svg viewBox="0 0 48 48" aria-hidden="true"><circle class="rv__rim" cx="24" cy="24" r="19"/><line class="rv__ptr" x1="24" y1="9" x2="24" y2="18" data-ac-pointer/></svg>
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="rv__rim" cx="24" cy="24" r="15"/><line class="rv__ptr" x1="24" y1="11" x2="24" y2="19" data-ac-pointer/></svg>
       <output class="rv__val" ${valAttr}="${name}"></output><span class="rv__lbl">${label}</span>
     </label>`;
 const ATTR = { "audio-in": "data-pb-in", "audio-out": "data-pb-out", "midi-in": "data-pb-min", "midi-out": "data-pb-mout" };

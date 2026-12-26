@@ -1622,3 +1622,10 @@
   .wind__row--io .wind__knob svg, .wind__turb .wind__knob svg { width: 2.9rem; height: 2.9rem; }
 }
 @container (min-width: 32rem) { .wind__row--io .wind__knob, .wind__turb .wind__knob { width: 3.5rem; } .wind__turb { padding: 0.15rem 0.35rem 0.2rem; } .wind__turb .wind__turb-row { gap: 0.15rem; } .wind__row--io { margin-left: 0.4rem; } }
+
+/* patch bay knobs: the same look as the others, with a value ring */
+.pb__space { --rv-line: rgba(140, 180, 255, 0.16); --rv-fg: #e6ecf5; --rv-muted: #8a97ad; --rv-ivory: #efe6cd; }
+.pb__track { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-width: 3; stroke-linecap: round; }
+.pb__arc { fill: none; stroke: #ffd900; stroke-width: 3; stroke-linecap: round; }
+.pb__knob .rv__rim { fill: url(#none); fill: #2a2a31; stroke: #0c0c0f; stroke-width: 1.5; }
+.pb__knob .rv__ptr { stroke: #efe6cd; stroke-width: 3; }

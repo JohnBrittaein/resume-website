@@ -71,10 +71,13 @@ const AudioCore = (() => {
     // A rotary knob over a range input: drag up/down (shift for fine), wheel, double-click resets.
     knob(el, onInput) {
       const input = el.querySelector("input"), svg = el.querySelector("svg"), lo = +input.min, hi = +input.max;
-      const pointer = el.querySelector("[data-ac-pointer]");
+      const pointer = el.querySelector("[data-ac-pointer]"), arc = el.querySelector("[data-ac-arc]");
+      const pt = (deg) => { const r = (deg * Math.PI) / 180; return `${(24 + 20 * Math.sin(r)).toFixed(2)} ${(24 - 20 * Math.cos(r)).toFixed(2)}`; };
       const draw = () => {
         const a = -135 + (270 * (+input.value - lo)) / (hi - lo);
         if (pointer) pointer.setAttribute("transform", `rotate(${a} 24 24)`);
+        // a value ring from the start of the travel to the pointer
+        if (arc) arc.setAttribute("d", a <= -134.5 ? "" : `M ${pt(-135)} A 20 20 0 ${a + 135 > 180 ? 1 : 0} 1 ${pt(a)}`);
       };
       const set = (v) => { input.value = String(Math.round(Math.min(hi, Math.max(lo, v)))); input.dispatchEvent(new Event("input")); };
       input.addEventListener("input", () => { draw(); if (onInput) onInput(+input.value); });
