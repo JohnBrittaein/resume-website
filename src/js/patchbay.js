@@ -59,6 +59,50 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     timer = setInterval(() => { recTime.textContent = `${((Date.now() - t0) / 1000).toFixed(1)} s`; }, 100);
   });
 
+  // ---------- hardware MIDI: a keyboard or controller in, a synth or DAW out ----------
+  const inSel = $("[data-pb-midiin]"), outSel = $("[data-pb-midiout]"), inAct = $("[data-pb-midiin-act]"), outAct = $("[data-pb-midiout-act]");
+  let access = null, hwIn = null, hwOut = null;
+  const flash = (el) => { el.classList.add("is-on"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("is-on"), 120); };
+  async function midiAccess() {
+    if (access) return access;
+    if (!navigator.requestMIDIAccess) { inSel.options[0].textContent = "No MIDI in this browser"; outSel.options[0].textContent = "No MIDI in this browser"; return null; }
+    try { access = await navigator.requestMIDIAccess(); } catch { inSel.options[0].textContent = "MIDI was blocked"; return null; }
+    const fillDevs = () => {
+      const keepI = inSel.value, keepO = outSel.value;
+      inSel.replaceChildren(new Option("None", ""), ...[...access.inputs.values()].map((d) => new Option(d.name, d.id)));
+      outSel.replaceChildren(new Option("None", ""), ...[...access.outputs.values()].map((d) => new Option(d.name, d.id)));
+      inSel.value = keepI; outSel.value = keepO;
+    };
+    access.onstatechange = fillDevs; fillDevs();
+    return access;
+  }
+  [inSel, outSel].forEach((s) => s.addEventListener("pointerdown", () => midiAccess()));
+  inSel.addEventListener("change", () => {
+    if (hwIn) hwIn.onmidimessage = null;
+    hwIn = access && inSel.value ? access.inputs.get(inSel.value) : null;
+    if (hwIn) hwIn.onmidimessage = (e) => {
+      const [st, d1, d2] = e.data, cmd = st & 0xf0, ch = (st & 15) + 1;
+      if (cmd === 0x90 && d2 > 0) AudioCore.midi("MIDI In", { type: "on", note: d1, vel: d2, ch });
+      else if (cmd === 0x80 || cmd === 0x90) AudioCore.midi("MIDI In", { type: "off", note: d1, ch });
+      else if (cmd === 0xb0) AudioCore.midi("MIDI In", { type: "cc", cc: d1, value: d2, ch });
+      else return;
+      flash(inAct);
+    };
+  });
+  outSel.addEventListener("change", () => { hwOut = access && outSel.value ? access.outputs.get(outSel.value) : null; });
+  AudioCore.register("MIDI In", { midiOut: true });
+  AudioCore.register("MIDI Out", {
+    midiIn(m) {
+      if (!hwOut) return;
+      const ch = Math.max(0, Math.min(15, (m.ch || 1) - 1));
+      if (m.type === "on") hwOut.send([0x90 | ch, m.note & 127, (m.vel || 100) & 127]);
+      else if (m.type === "off") hwOut.send([0x80 | ch, m.note & 127, 0]);
+      else if (m.type === "cc") hwOut.send([0xb0 | ch, m.cc & 127, m.value & 127]);
+      else if (m.type === "panic") for (let c = 0; c < 16; c++) hwOut.send([0xb0 | c, 123, 0]);
+      flash(outAct);
+    },
+  });
+
   // ---------- transport ----------
   const playBtn = $("[data-pb-play]"), bpmIn = $("[data-pb-bpm]");
   playBtn.addEventListener("click", () => { AudioCore.wake(); openInstruments(); AudioCore.play(); });
@@ -71,7 +115,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   let z = 10;
   // default arrangement: rows of windows; a column entry stacks windows in one slot
   const ROWS = [
-    [["Sequencer", 490], ["AV Color", 410], [["Delay", "Filter"], 210], [["Recorder", "Output"], "rest"]],
+    [["Sequencer", 490], ["AV Color", 410], [["Delay", "Filter", "MIDI In"], 210], [["Recorder", "Output", "MIDI Out"], "rest"]],
     [["Resynth", "full"]],
     [["Wind Generator", 600], ["Roomverb", "rest"]],
   ];

@@ -1736,5 +1736,5 @@ function synthNote({ s, shaped, gate, total }, timbre = [0, 0, 0.5]) {
   o.onended = () => { o.disconnect(); pan.disconnect(); const i = voices.indexOf(voice); if (i >= 0) voices.splice(i, 1); followLoudness(ac.currentTime); };
 }
 
-return { events, loadExample, loadProject, projectData, generate, play, stop, advance, drawList, playLines, axis, hasLine, jumpTo, vgraphAt, incomingNote, command, EXAMPLES, MODES, setupSynth, synthNote, isPlaying: () => playing, settings: () => settings, piece: () => piece, curPhrase: () => curPhrase };
+return { events, loadExample, loadProject, projectData, generate, play, stop, advance, drawList, playLines, axis, hasLine, jumpTo, vgraphAt, incomingNote, command, EXAMPLES, MODES, setupSynth, synthNote, TARGETS, SOURCE_GROUPS, CURVES, COMBINE, conn, setKnob, incomingCC, SCALES, scaleFrom, scaleName, NOTE_NAMES, soundOf, isDrawn, knobs, noteIn, isPlaying: () => playing, settings: () => settings, piece: () => piece, curPhrase: () => curPhrase, conns: () => conns, envs: () => envs };
 })();

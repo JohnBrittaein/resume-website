@@ -1629,3 +1629,33 @@
 .pb__arc { fill: none; stroke: #ffd900; stroke-width: 3; stroke-linecap: round; }
 .pb__knob .rv__rim { fill: url(#none); fill: #2a2a31; stroke: #0c0c0f; stroke-width: 1.5; }
 .pb__knob .rv__ptr { stroke: #efe6cd; stroke-width: 3; }
+
+/* AV Color: tabs, connections, MIDI and play settings */
+.avc__tabs { display: flex; gap: 0.2rem; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.avc__tabbtn { padding: 0.25rem 0.6rem; border: 0; border-bottom: 2px solid transparent; background: none; color: #8d8d94; font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
+.avc__tabbtn[aria-selected="true"] { color: #efe6cd; border-bottom-color: #c792ff; }
+.avc__tab { display: flex; flex-direction: column; gap: 0.35rem; min-height: 8.5rem; }
+.avc__conns { display: flex; flex-direction: column; gap: 0.2rem; max-height: 9rem; overflow-y: auto; padding-right: 0.2rem; }
+.avc__conn { display: grid; grid-template-columns: 0.35rem minmax(0, 1.1fr) auto minmax(0, 1.4fr) 3.4rem auto 3.4rem minmax(0, 0.9fr) 1.5rem; align-items: center; gap: 0.2rem; }
+.avc__conn .rv__select { padding: 0.12rem 0.2rem; font-size: 0.66rem; min-width: 0; width: 100%; }
+.avc__num { width: 100%; }
+.avc__arrow { color: #8d8d94; font-size: 0.7rem; text-align: center; }
+.avc__kind { width: 0.35rem; height: 1.2rem; border-radius: 2px; }
+.avc__kind--sound { background: #ffb070; }
+.avc__kind--look { background: #8fd3ff; }
+.avc__del { padding: 0.05rem 0; font-size: 0.8rem; }
+.avc__add { align-self: flex-start; }
+.avc__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.3rem 0.6rem; }
+.avc__field { display: grid; gap: 0.1rem; min-width: 0; font-family: var(--font-mono); font-size: 0.58rem; letter-spacing: 0.08em; text-transform: uppercase; color: #8d8d94; }
+.avc__field .rv__select { padding: 0.15rem 0.25rem; font-size: 0.7rem; width: 100%; }
+.avc__knobrow { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.1rem; }
+.avc__knobrow .pb__knob svg { width: 1.9rem; height: 1.9rem; }
+.avc__knobrow .rv__val { font-size: 0.6rem; }
+.avc__knobrow .rv__lbl { font-size: 0.5rem; }
+.avc .avc__scale { max-width: 7rem; }
+.avc .avc__piece { flex: 1 1 7rem; min-width: 0; }
+
+.pb__midi { display: flex; align-items: center; gap: 0.4rem; padding: 0.2rem; }
+.pb__midi .rv__select { flex: 1 1 auto; min-width: 0; font-size: 0.7rem; }
+.pb__act { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #333; flex: 0 0 auto; }
+.pb__act.is-on { background: #c792ff; box-shadow: 0 0 6px #c792ff; }

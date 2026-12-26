@@ -25,13 +25,14 @@ const host = fs.readFileSync(path.join(ROOT, "vendor", "avc-host.js"), "utf8");
 const api = [
   "events", "loadExample", "loadProject", "projectData", "generate", "play", "stop", "advance", "drawList", "playLines", "axis", "hasLine",
   "jumpTo", "vgraphAt", "incomingNote", "command", "EXAMPLES", "MODES", "setupSynth", "synthNote",
+  "TARGETS", "SOURCE_GROUPS", "CURVES", "COMBINE", "conn", "setKnob", "incomingCC", "SCALES", "scaleFrom", "scaleName", "NOTE_NAMES", "soundOf", "isDrawn", "knobs", "noteIn",
 ];
 const out = `// Built by scripts/build-avc.mjs from vendor/avc-engine/ (the Audio Visual Color Project's engine) and
 // vendor/avc-host.js. Edit those, not this file.
 const AVC = (() => {
 ${engine}
 ${host}
-return { ${api.join(", ")}, isPlaying: () => playing, settings: () => settings, piece: () => piece, curPhrase: () => curPhrase };
+return { ${api.join(", ")}, isPlaying: () => playing, settings: () => settings, piece: () => piece, curPhrase: () => curPhrase, conns: () => conns, envs: () => envs };
 })();
 `;
 fs.writeFileSync(path.join(ROOT, "src", "js", "avc-engine.js"), out);
