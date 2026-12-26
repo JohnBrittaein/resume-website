@@ -404,6 +404,7 @@ function initTape(root, instName) {
       slot.addEventListener("wheel", (e) => { e.preventDefault(); setV(s.vol - Math.sign(e.deltaY) * 3); saveSet(); }, { passive: false });
       slot.addEventListener("keydown", (e) => { const d = { ArrowUp: 2, ArrowDown: -2 }[e.key]; if (d) { e.preventDefault(); setV(s.vol + d); saveSet(); } });
     });
+    stripsEl.classList.toggle("is-many", tracks.length > 8);
     document.dispatchEvent(new Event("pb-redraw"));
   }
   if (stripsEl) stripsEl.addEventListener("scroll", () => document.dispatchEvent(new Event("pb-redraw")), { passive: true });

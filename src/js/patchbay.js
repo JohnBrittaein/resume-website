@@ -1,8 +1,9 @@
 // Patchy Lab on /lab/patch-bay/: every module is a window in a workspace with its jacks in its title bar
 // (a Multitrack has a pair on each track). Audio cables run between audio jacks and MIDI cables between
 // MIDI jacks; AudioCore does the routing. Click a jack for a list of everything it can connect to, or drag
-// from it. Cables find their way around the windows through the gaps between them (a path search on a
-// fine grid, re-run once things stop moving); hovering a window brings its cables forward. Windows move, fold and close; + Module adds another of most modules (each module type has an
+// from it. Cables are ropes: a chain of points with a little slack and stiffness that windows push aside,
+// so they drape around the modules and move live when a window is dragged. A path search on a grid
+// picks which way round the windows a new cable starts and how long each cable should be. Windows move, fold and close; + Module adds another of most modules (each module type has an
 // init(root, name) and a template on the page). Layout, instances and the current patch stay in this browser.
 document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const space = document.querySelector("[data-pb-space]"), under = space.querySelector("[data-pb-cables]"), over = space.querySelector("[data-pb-cables-top]");
@@ -254,24 +255,27 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ptr = (e) => { const r = space.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   // cables leave outputs to the right and enter inputs from the left, sagging a little; the bends stay inside the workspace
   const curve = ([x1, y1], [x2, y2]) => { const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(x2 - x1) * 0.45)), sag = 40 + Math.abs(x2 - x1) * 0.06, c1 = Math.min(W - 4, x1 + dx), c2 = Math.max(4, x2 - dx); return `M ${x1} ${y1} C ${c1} ${y1 + sag}, ${c2} ${y2 + sag}, ${x2} ${y2}`; };
-  function draw() {
+  function draw(full = true) {
     const W = space.clientWidth, H = space.clientHeight;
     under.setAttribute("viewBox", `0 0 ${W} ${H}`); over.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const lo = [], hi = [];
     const hotJacks = hot && wins[hot] ? new Set([...wins[hot].querySelectorAll(".pb__jack")].map(jackName)) : null, menuName = menuJack ? jackName(menuJack) : null;
     const sig = routeSig();
-    if (sig !== routedFor) { clearTimeout(routeT); routeT = setTimeout(() => { computeRoutes(); routedFor = sig; draw(); }, 140); }
+    // routes are searched once the layout has held still for a moment
+    if (sig !== routedFor && sig !== routePending) { routePending = sig; clearTimeout(routeT); routeT = setTimeout(() => { computeRoutes(); routedFor = sig; routeVer++; wake(); }, 140); }
+    syncRopes(); if (full) wake();
     const add = (from, to, kind, color) => {
-      const a = jackPos(jackEl(ATTR[kind][0], from)), b = jackPos(jackEl(ATTR[kind][1], to)); if (!a || !b) return;
+      const rope = ropes.get(`${kind}|${from}|${to}`); if (!rope || !rope.on) return;
       const lit = (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
       if (layout.hideWires && !lit) return;
-      const d = (sig === routedFor && routes[`${kind}|${from}|${to}`]) || curve(a, b);
+      const d = smooth(rope.p);
       (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
     if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : "#efe6cd"}"/>`);
     under.innerHTML = ""; over.innerHTML = lo.join("") + hi.join("");
+    if (!full) return;
     const used = new Set([...cables, ...midi].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
     space.querySelectorAll(".pb__jack").forEach((j) => j.classList.toggle("is-used", used.has(`${isOutJack(j) ? "o" : "i"}:${jackName(j)}`)));
     const live = AudioCore.modules();
@@ -282,7 +286,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // to just above the other window: windows are walls, turns cost a little, and lanes other cables already
   // use cost a little too, so cables spread out instead of piling up. Corners are rounded.
   const CELL = 7, PAD = 4;
-  let routes = {}, routedFor = "", routeT = 0, buf = null;
+  let routes = {}, routedFor = "", routePending = "", routeVer = 0, routeT = 0, buf = null;
   const routeSig = () => {
     const r = shown().map((n) => { const w = wins[n]; return `${w.offsetLeft},${w.offsetTop},${w.offsetWidth},${w.offsetHeight}`; }).join(";");
     const ends = [...cables.map((c) => ["audio", ...c]), ...midi.map((c) => ["midi", ...c])].map(([k, f, t]) => { const a = jackPos(jackEl(ATTR[k][0], f)), b = jackPos(jackEl(ATTR[k][1], t)); return `${k}${f}>${t}@${a && a.map(Math.round)}/${b && b.map(Math.round)}`; }).join(";");
@@ -325,17 +329,6 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       }
       return null;
     }
-    const rounded = (pts) => {
-      let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
-      for (let i = 1; i < pts.length - 1; i++) {
-        const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
-        const l1 = Math.hypot(cx - px, cy - py), l2 = Math.hypot(nx - cx, ny - cy), r = Math.min(9, l1 / 2, l2 / 2);
-        if (!l1 || !l2) continue;
-        d += ` L ${(cx - ((cx - px) / l1) * r).toFixed(1)} ${(cy - ((cy - py) / l1) * r).toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${(cx + ((nx - cx) / l2) * r).toFixed(1)} ${(cy + ((ny - cy) / l2) * r).toFixed(1)}`;
-      }
-      const e = pts[pts.length - 1];
-      return d + ` L ${e[0].toFixed(1)} ${e[1].toFixed(1)}`;
-    };
     const out = {};
     for (const [kind, from, to] of [...cables.map((c) => ["audio", ...c]), ...midi.map((c) => ["midi", ...c])]) {
       const ja = jackEl(ATTR[kind][0], from), jb = jackEl(ATTR[kind][1], to), a = jackPos(ja), b = jackPos(jb);
@@ -360,9 +353,116 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       if (L >= 2) { if (vert(c[L], c[L - 1])) c[L - 1][0] = sb[0]; else c[L - 1][1] = sb[1]; }
       c[L] = sb.slice();
       if (L === 1 && !vert(c[0], c[1]) && Math.abs(c[0][1] - c[1][1]) > 0.5) c.splice(1, 0, [c[0][0], c[1][1]]);
-      out[`${kind}|${from}|${to}`] = rounded([a, ...c, b]);
+      out[`${kind}|${from}|${to}`] = [a, ...c, b];
     }
     routes = out;
+  }
+  // ---------- ropes ----------
+  const ropes = new Map(), M = 8; // M: how far a rope keeps off a window's edge
+  const polyLen = (pts) => { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return s; };
+  const resample = (pts, n) => {
+    const L = polyLen(pts), out = []; let seg = 1, acc = 0;
+    for (let k = 0; k < n; k++) {
+      const want = (L * k) / (n - 1);
+      while (seg < pts.length - 1 && acc + Math.hypot(pts[seg][0] - pts[seg - 1][0], pts[seg][1] - pts[seg - 1][1]) < want) { acc += Math.hypot(pts[seg][0] - pts[seg - 1][0], pts[seg][1] - pts[seg - 1][1]); seg++; }
+      const [x0, y0] = pts[seg - 1], [x1, y1] = pts[seg], l = Math.hypot(x1 - x0, y1 - y0) || 1, t = Math.max(0, Math.min(1, (want - acc) / l));
+      out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]);
+    }
+    return out;
+  };
+  const smooth = (pts) => {
+    let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length - 1; i++) d += ` Q ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)} ${((pts[i][0] + pts[i + 1][0]) / 2).toFixed(1)} ${((pts[i][1] + pts[i + 1][1]) / 2).toFixed(1)}`;
+    const e = pts[pts.length - 1];
+    return d + ` L ${e[0].toFixed(1)} ${e[1].toFixed(1)}`;
+  };
+  // the four fixed points of a rope: each jack, and just above its window where the cable comes out
+  function pins(kind, from, to) {
+    const ja = jackEl(ATTR[kind][0], from), jb = jackEl(ATTR[kind][1], to), a = jackPos(ja), b = jackPos(jb);
+    if (!a || !b) return null;
+    const wa = ja.closest("[data-pb-win]"), wb = jb.closest("[data-pb-win]");
+    return [a, [a[0], wa.offsetTop - GAP / 2], [b[0], wb.offsetTop - GAP / 2], b];
+  }
+  function syncRopes() {
+    const keep = new Set();
+    for (const [kind, list] of [["audio", cables], ["midi", midi]]) for (const [from, to] of list) {
+      const key = `${kind}|${from}|${to}`, pn = pins(kind, from, to); keep.add(key);
+      let r = ropes.get(key);
+      if (!pn) { if (r) r.on = false; continue; }
+      if (!r) {
+        // a new rope lies along the routed path (or the plain curve until the route is ready), with some slack
+        const base = (routes[key] && routes[key].length > 1 ? routes[key] : [pn[0], pn[1], pn[2], pn[3]]);
+        const len = polyLen(base), n = Math.max(8, Math.min(90, Math.round(len / 16)));
+        const pts = resample(base, n);
+        r = { kind, from, to, p: pts, o: pts.map((q) => q.slice()), rest: len * 1.06, n, seeded: !!routes[key] };
+        ropes.set(key, r);
+      }
+      // made before its route was ready: take the route's shape once, as soon as it is
+      if (!r.seeded && routes[key] && routes[key].length > 1) { const len = polyLen(routes[key]); r.p = resample(routes[key], Math.max(8, Math.min(90, Math.round(len / 16)))); r.o = r.p.map((q) => q.slice()); r.rest = len * 1.06; r.seeded = true; }
+      r.on = true; r.pins = pn;
+    }
+    for (const k of [...ropes.keys()]) if (!keep.has(k)) ropes.delete(k);
+  }
+  let simOn = false, quiet = 0;
+  function wake() { quiet = 0; if (!simOn) { simOn = true; requestAnimationFrame(tick); } }
+  function tick() {
+    if (!simOn) return;
+    const moved = stepRopes();
+    draw(false);
+    quiet = moved < 0.15 ? quiet + 1 : 0;
+    if (quiet > 45) { simOn = false; return; }
+    requestAnimationFrame(tick);
+  }
+  function stepRopes() {
+    const W = space.clientWidth, H = space.clientHeight;
+    const boxes = shown().map((n) => { const w = wins[n]; return [w.offsetLeft - M, w.offsetTop - M, w.offsetLeft + w.offsetWidth + M, w.offsetTop + w.offsetHeight + M]; });
+    let moved = 0;
+    for (const r of ropes.values()) {
+      if (!r.on) continue;
+      const pn = r.pins, P = r.p, O = r.o, n = P.length;
+      // length: what the routed path needs, never shorter than the straight way between the exits
+      const want = Math.max((routes[`${r.kind}|${r.from}|${r.to}`] ? polyLen(routes[`${r.kind}|${r.from}|${r.to}`]) : r.rest) * 1.06, polyLen(pn) * 1.03);
+      r.rest += (want - r.rest) * 0.06;
+      // too few or too many points for its length: resample along its current shape (no jump)
+      const ideal = Math.max(8, Math.min(90, Math.round(r.rest / 16)));
+      if (ideal > n * 1.5 || ideal < n * 0.6) { r.p = resample(P, ideal); r.o = r.p.map((q) => q.slice()); continue; }
+      const route = routes[`${r.kind}|${r.from}|${r.to}`];
+      if (!route || route.length < 2) r.g = null;
+      else if (r.gv !== routeVer || !r.g || r.g.length !== n) { r.g = resample(route, n); r.gv = routeVer; }
+      P[0] = pn[0].slice(); P[1] = pn[1].slice(); P[n - 2] = pn[2].slice(); P[n - 1] = pn[3].slice();
+      for (const k of [0, 1, n - 2, n - 1]) O[k] = P[k].slice();
+      for (let i = 2; i < n - 2; i++) {
+        const vx = (P[i][0] - O[i][0]) * 0.86, vy = (P[i][1] - O[i][1]) * 0.86;
+        O[i][0] = P[i][0]; O[i][1] = P[i][1];
+        P[i][0] += vx; P[i][1] += vy + 0.05;
+        // lean toward the route through the gaps: loose enough to look like a cable, firm enough to stay off the modules
+        if (r.g && r.g[i]) { P[i][0] += (r.g[i][0] - P[i][0]) * 0.035; P[i][1] += (r.g[i][1] - P[i][1]) * 0.035; }
+      }
+      const seg = r.rest / (n - 1);
+      for (let it = 0; it < 10; it++) {
+        // keep the links from stretching (slack is allowed)
+        for (let i = 1; i < n - 2; i++) {
+          const a = P[i], b = P[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1e-6;
+          if (d <= seg) continue;
+          const f = (d - seg) / d, fa = i <= 1 ? 0 : i + 1 >= n - 2 ? 1 : 0.5, fb = 1 - fa;
+          a[0] += dx * f * fa; a[1] += dy * f * fa; b[0] -= dx * f * fb; b[1] -= dy * f * fb;
+        }
+        // a little stiffness, so it bends like a cable rather than folding
+        for (let i = 2; i < n - 2; i++) { const m0 = (P[i - 1][0] + P[i + 1][0]) / 2, m1 = (P[i - 1][1] + P[i + 1][1]) / 2; P[i][0] += (m0 - P[i][0]) * 0.12; P[i][1] += (m1 - P[i][1]) * 0.12; }
+        // windows push it out of the way, to their nearest edge
+        for (let i = 2; i < n - 2; i++) {
+          const q = P[i];
+          for (const [x0, y0, x1, y1] of boxes) {
+            if (q[0] <= x0 || q[0] >= x1 || q[1] <= y0 || q[1] >= y1) continue;
+            const l = q[0] - x0, rr = x1 - q[0], t = q[1] - y0, bt = y1 - q[1], m = Math.min(l, rr, t, bt);
+            if (m === l) q[0] = x0; else if (m === rr) q[0] = x1; else if (m === t) q[1] = y0; else q[1] = y1;
+          }
+          q[0] = Math.max(-PAD * CELL + 3, Math.min(W + PAD * CELL - 3, q[0])); q[1] = Math.max(-PAD * CELL + 3, Math.min(H + PAD * CELL, q[1]));
+        }
+      }
+      for (let i = 2; i < n - 2; i++) moved = Math.max(moved, Math.abs(P[i][0] - O[i][0]) + Math.abs(P[i][1] - O[i][1]));
+    }
+    return moved;
   }
   function apply() {
     AudioCore.setCables(cables, midi); draw();
