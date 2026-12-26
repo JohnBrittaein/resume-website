@@ -210,6 +210,8 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     if (!inst || !inst.zones.length) return;
     envT0 = performance.now();
     if (src[0] !== "m") midiSend([0x90 | Math.max(0, (settings.midiCh || 1) - 1), note, velocity]);
+    // what is played here goes out the patch bay MIDI jack too (not notes that came in by cable: no loops)
+    if (src[0] !== "q") AudioCore.midi("Resynth", { type: "on", note, vel: velocity });
     wake().then(() => {
       if (!node || held.get(src) !== note) return;
       post({ type: "on", note, velocity });
@@ -225,6 +227,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const note = held.get(src);
     if (note === undefined) return;
     if (src[0] !== "m") midiSend([0x80 | Math.max(0, (settings.midiCh || 1) - 1), note, 0]);
+    if (src[0] !== "q") AudioCore.midi("Resynth", { type: "off", note });
     held.delete(src);
     const top = stack[stack.length - 1];
     const at = stack.lastIndexOf(note);
@@ -1924,6 +1927,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   select("cello");
   // MIDI from other modules (the patch bay's sequencer and color studio)
   AudioCore.register("Resynth", {
+    midiOut: true,
     midiIn(m) {
       if (m.type === "on") noteOn("q" + m.note, m.note, m.vel || 100);
       else if (m.type === "off") noteOff("q" + m.note);

@@ -1531,7 +1531,7 @@
 .pb__cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: visible; }
 .pb__cable { fill: none; stroke-width: 3; stroke-linecap: round; opacity: 0.78; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); }
 .pb__cable--temp { stroke-dasharray: 6 5; }
-.pb__cable-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.pb__cable-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: none; }
 .pb__col { display: flex; flex-direction: column; gap: 0.6rem; }
 .pb__col-h { color: #8d8d94; font-size: 0.6rem; letter-spacing: 0.14em; text-transform: uppercase; }
 .pb__mod { position: relative; display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) 1.1rem; align-items: center; gap: 0.4rem; padding: 0.5rem 0.4rem; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: var(--radius); background: rgba(255, 255, 255, 0.03); }
@@ -1659,3 +1659,13 @@
 .pb__midi .rv__select { flex: 1 1 auto; min-width: 0; font-size: 0.7rem; }
 .pb__act { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #333; flex: 0 0 auto; }
 .pb__act.is-on { background: #c792ff; box-shadow: 0 0 6px #c792ff; }
+
+/* Recorder: a cassette deck */
+.tape { display: flex; flex-direction: column; gap: 0.35rem; }
+.tape__deck { width: 100%; height: 9.5rem; border-radius: 4px; display: block; }
+.tape__keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.2rem; }
+.tape__key { padding: 0.35rem 0; border: 1px solid #000; border-radius: 3px; background: linear-gradient(180deg, #d9d6cf, #a9a59c); color: #222; font-size: 0.8rem; line-height: 1; cursor: pointer; box-shadow: 0 2px 0 #55524b, inset 0 1px 0 rgba(255, 255, 255, 0.6); }
+.tape__key:active, .tape__key[aria-pressed="true"] { transform: translateY(2px); box-shadow: 0 0 0 #55524b, inset 0 1px 3px rgba(0, 0, 0, 0.35); background: linear-gradient(180deg, #bdb9b0, #9a968d); }
+.tape__key--rec { color: #c8102e; }
+.tape__key--rec[aria-pressed="true"] { background: linear-gradient(180deg, #e0583f, #b1261a); color: #fff; }
+.tape__knobs { justify-content: space-around; }

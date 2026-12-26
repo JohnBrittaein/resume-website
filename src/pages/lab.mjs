@@ -136,7 +136,7 @@ ${pageHead({ title: "Patch bay", lede: "Every browser instrument and effect on o
       <span class="pb__legend mono"><i class="pb__key pb__key--audio"></i>Audio <i class="pb__key pb__key--midi"></i>MIDI</span>
       <button class="rv__btn" type="button" data-pb-reset title="Put the windows back where they started">Reset layout</button>
     </div>
-    <p class="pb__hint mono">Outputs are on the right of each title bar, inputs on the left. Click a cable to remove it.</p>
+    <p class="pb__hint mono">Outputs are on the right of each title bar, inputs on the left. To unplug a cable, click the input it goes into, or drag it out to another input.</p>
   </section>
   <div class="pb__space" data-pb-space>
     <svg class="pb__cables" data-pb-cables aria-hidden="true"></svg>
@@ -144,12 +144,23 @@ ${pageHead({ title: "Patch bay", lede: "Every browser instrument and effect on o
     ${win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
     ${win("Delay", { ins: ["audio"], outs: ["audio"], body: html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-mix", "Mix", 35)}</div>` })}
     ${win("Filter", { ins: ["audio"], outs: ["audio"], body: html`<div class="pb__knobs"><select class="rv__select pb__ftype" data-pb-ftype aria-label="Filter type"><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select>${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}</div>` })}
-    ${win("Resynth", { ins: ["midi"], outs: ["audio"], body: synthSection() })}
+    ${win("Resynth", { ins: ["midi"], outs: ["midi", "audio"], body: synthSection() })}
     ${win("Wind Generator", { outs: ["audio"], body: windSection() })}
     ${win("Roomverb", { ins: ["audio"], outs: ["audio"], body: roomverbSection() })}
     ${win("MIDI In", { outs: ["midi"], body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiin aria-label="MIDI input device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiin-act></i></div>` })}
     ${win("MIDI Out", { ins: ["midi"], body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiout aria-label="MIDI output device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiout-act></i></div>` })}
-    ${win("Recorder", { ins: ["audio"], body: html`<div class="pb__rec"><button class="rv__btn" type="button" data-pb-rec aria-pressed="false">Rec</button><span class="mono pb__rec-time" data-pb-rec-time></span><a class="rv__btn" data-pb-rec-dl hidden>Download</a></div>` })}
+    ${win("Recorder", { ins: ["audio"], outs: ["audio"], body: html`<div class="tape" data-tape>
+      <canvas class="tape__deck" data-tape-deck aria-label="Cassette: tape counter and level"></canvas>
+      <div class="tape__keys" role="group" aria-label="Transport">
+        <button class="tape__key tape__key--rec" type="button" data-tape-rec aria-pressed="false" title="Record">\u25cf</button>
+        <button class="tape__key" type="button" data-tape-play aria-pressed="false" title="Play">\u25b6</button>
+        <button class="tape__key" type="button" data-tape-stop title="Stop">\u25a0</button>
+        <button class="tape__key" type="button" data-tape-rew title="Rewind">\u25c0\u25c0</button>
+        <button class="tape__key" type="button" data-tape-loop aria-pressed="false" title="Loop">\u27f2</button>
+        <button class="tape__key" type="button" data-tape-eject title="Eject: save the take as a WAV">\u23cf</button>
+      </div>
+      <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}</div>
+    </div>` })}
     ${win("Output", { ins: ["audio"], body: html`<div class="pb__knobs">${pbknob("out-vol", "Volume", 80)}<canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas></div>` })}
   </div>
 </div>`;

@@ -22,7 +22,6 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   rIn.connect(rDest);
   AudioCore.register("Delay", { in: dIn, out: dOut });
   AudioCore.register("Filter", { in: fIn, out: fOut });
-  AudioCore.register("Recorder", { in: rIn });
   const meterA = ctx.createAnalyser(); meterA.fftSize = 1024; AudioCore.master().connect(meterA);
   const val = {}, knobs = {};
   const set = {
@@ -41,23 +40,140 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ftype = $("[data-pb-ftype]");
   ftype.addEventListener("change", () => { biq.type = ftype.value; });
   biq.type = ftype.value;
-  const recBtn = $("[data-pb-rec]"), recTime = $("[data-pb-rec-time]"), recDl = $("[data-pb-rec-dl]");
-  let rec = null, chunks = [], t0 = 0, timer = 0;
-  recBtn.addEventListener("click", async () => {
+  // ---------- Recorder: a cassette deck ----------
+  // Records whatever is patched in. Plays the take back like a cassette: varispeed (pitch and time together),
+  // wow and flutter (slow and fast speed wobble), tape drive (saturation), hiss and a soft top end. Its output
+  // can be patched anywhere; Eject saves the take as a WAV.
+  const tOut = ctx.createGain(), tShape = ctx.createWaveShaper(), tLp = ctx.createBiquadFilter(), tHp = ctx.createBiquadFilter(), tGain = ctx.createGain();
+  tLp.type = "lowpass"; tLp.frequency.value = 11000; tLp.Q.value = 0.5; tHp.type = "highpass"; tHp.frequency.value = 45;
+  tShape.oversample = "2x"; tShape.connect(tLp).connect(tHp).connect(tGain).connect(tOut);
+  const hissG = ctx.createGain(); hissG.connect(tOut);
+  const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0);
+  for (let i = 0, y = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; y = 0.6 * y + 0.4 * w; nd[i] = (w - y) * 0.5; } // hiss: brighter than white
+  const wowO = ctx.createOscillator(), wowG = ctx.createGain(), flutO = ctx.createOscillator(), flutG = ctx.createGain();
+  wowO.frequency.value = 0.55; flutO.frequency.value = 7.3; wowO.connect(wowG); flutO.connect(flutG); wowO.start(); flutO.start();
+  const inA = ctx.createAnalyser(), outA = ctx.createAnalyser(); inA.fftSize = outA.fftSize = 1024;
+  rIn.connect(inA); tOut.connect(outA);
+  AudioCore.register("Recorder", { in: rIn, out: tOut });
+  let take = null, rec = null, chunks = [], src = null, hiss = null, state = "stop", pos = 0, recStart = 0, loop = false, rate = 1;
+  const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
+  function setDrive() {
+    const k = 1 + (tape.drive / 100) * 6, n = 1024, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+    tShape.curve = c; tGain.gain.value = 0.9;
+  }
+  function applyTape() {
+    rate = 0.5 + tape.speed / 100;
+    const w = tape.wow / 100;
+    wowG.gain.value = rate * 0.006 * w; flutG.gain.value = rate * 0.0025 * w;
+    hissG.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05 * (state === "play" ? 1 : 0);
+    tLp.frequency.value = 7000 + (1 - tape.drive / 100) * 6000;
+    if (src) src.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.08);
+    setDrive();
+  }
+  const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${String(m).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+  $$("[data-tape-knob]").forEach((el) => {
+    const name = el.dataset.tapeKnob, outEl = el.querySelector("output");
+    const show = (v) => (name === "speed" ? `${v - 50 > 0 ? "+" : ""}${v - 50}%` : `${v}%`);
+    const k = AudioCore.knob(el, (v) => { tape[name] = v; outEl.textContent = show(v); applyTape(); });
+    tape[name] = k.get(); outEl.textContent = show(tape[name]);
+  });
+  const keys = { rec: $("[data-tape-rec]"), play: $("[data-tape-play]"), loop: $("[data-tape-loop]") };
+  function setState(s) { state = s; keys.rec.setAttribute("aria-pressed", String(s === "rec")); keys.play.setAttribute("aria-pressed", String(s === "play")); applyTape(); }
+  function stopPlay() {
+    if (src) { try { src.stop(); } catch {} src.disconnect(); src = null; }
+    if (hiss) { try { hiss.stop(); } catch {} hiss = null; }
+  }
+  function play() {
+    if (!take) return;
+    stopPlay();
+    if (pos >= take.duration - 0.05) pos = 0;
+    src = ctx.createBufferSource(); src.buffer = take; src.loop = loop; src.playbackRate.value = rate;
+    wowG.connect(src.playbackRate); flutG.connect(src.playbackRate);
+    src.connect(tShape); src.start(ctx.currentTime, pos);
+    hiss = ctx.createBufferSource(); hiss.buffer = nb; hiss.loop = true; hiss.connect(hissG); hiss.start();
+    src.onended = () => { if (state === "play" && !loop) { stopPlay(); pos = take.duration; setState("stop"); } };
+    setState("play");
+  }
+  keys.rec.addEventListener("click", async () => {
     await AudioCore.wake();
-    if (rec) { rec.stop(); return; }
+    if (state === "rec") { rec.stop(); return; }
+    stopPlay();
     chunks = []; rec = new MediaRecorder(rDest.stream);
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-    rec.onstop = () => {
-      clearInterval(timer);
-      const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" }), ext = /ogg/.test(blob.type) ? "ogg" : /mp4/.test(blob.type) ? "m4a" : "webm";
-      if (recDl.href) URL.revokeObjectURL(recDl.href);
-      recDl.href = URL.createObjectURL(blob); recDl.download = `patch-bay.${ext}`; recDl.hidden = false;
-      rec = null; recBtn.setAttribute("aria-pressed", "false"); recBtn.textContent = "Rec";
+    rec.onstop = async () => {
+      setState("stop");
+      try { take = await ctx.decodeAudioData(await new Blob(chunks, { type: rec.mimeType || "audio/webm" }).arrayBuffer()); pos = 0; } catch { take = null; }
+      rec = null;
     };
-    rec.start(); t0 = Date.now(); recBtn.setAttribute("aria-pressed", "true"); recBtn.textContent = "Stop";
-    timer = setInterval(() => { recTime.textContent = `${((Date.now() - t0) / 1000).toFixed(1)} s`; }, 100);
+    rec.start(); recStart = performance.now(); setState("rec");
   });
+  keys.play.addEventListener("click", () => { AudioCore.wake(); if (state === "rec") return; if (state === "play") { pos = src ? pos : 0; stopPlay(); setState("stop"); } else play(); });
+  $("[data-tape-stop]").addEventListener("click", () => { if (state === "rec" && rec) rec.stop(); else { stopPlay(); setState("stop"); } });
+  $("[data-tape-rew]").addEventListener("click", () => { pos = 0; if (state === "play") play(); });
+  keys.loop.addEventListener("click", () => { loop = !loop; keys.loop.setAttribute("aria-pressed", String(loop)); if (src) src.loop = loop; });
+  $("[data-tape-eject]").addEventListener("click", () => {
+    if (!take) return;
+    const n = take.length, ch = take.numberOfChannels, buf = new DataView(new ArrayBuffer(44 + n * ch * 2));
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) buf.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, "RIFF"); buf.setUint32(4, 36 + n * ch * 2, true); ws(8, "WAVE"); ws(12, "fmt "); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, ch, true);
+    buf.setUint32(24, take.sampleRate, true); buf.setUint32(28, take.sampleRate * ch * 2, true); buf.setUint16(32, ch * 2, true); buf.setUint16(34, 16, true); ws(36, "data"); buf.setUint32(40, n * ch * 2, true);
+    const data = [...Array(ch)].map((_, c) => take.getChannelData(c));
+    for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += 2) buf.setInt16(o, Math.max(-1, Math.min(1, data[c][i])) * 32767, true);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "audio/wav" })); a.download = "tape.wav"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  // the deck: cassette shell, two reels (tape moves from one to the other), counter and a VU needle
+  const deck = $("[data-tape-deck]"), dg = deck.getContext("2d"), tdA = new Float32Array(1024);
+  let spin = 0, vu = 0, lastT = performance.now();
+  (function drawDeck(now) {
+    requestAnimationFrame(drawDeck);
+    const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    if (state === "play" && take) { pos += dt * rate; if (pos >= take.duration) pos = loop ? pos % take.duration : take.duration; }
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = deck.clientWidth, H = deck.clientHeight;
+    if (deck.width !== Math.round(W * dpr)) { deck.width = Math.round(W * dpr); deck.height = Math.round(H * dpr); }
+    dg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dg.fillStyle = "#1b1b1f"; dg.fillRect(0, 0, W, H);
+    // cassette shell
+    const cw = Math.min(W - 16, 230), ch = Math.min(H - 30, cw * 0.58), cx = 8, cy = 8;
+    dg.fillStyle = "#2b2b31"; dg.beginPath(); dg.roundRect(cx, cy, cw, ch, 6); dg.fill();
+    dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.roundRect(cx + 8, cy + 6, cw - 16, ch * 0.24, 3); dg.fill();
+    dg.fillStyle = "#c8102e"; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 4, cw - 16, 3);
+    dg.fillStyle = "#333"; dg.font = "bold 9px ui-monospace, monospace"; dg.textAlign = "left";
+    dg.fillText(take ? `TAKE \u00b7 ${fmtT(take.duration)}` : "BLANK TAPE", cx + 14, cy + 6 + ch * 0.15);
+    dg.textAlign = "right"; dg.fillText("C-60", cx + cw - 14, cy + 6 + ch * 0.15);
+    // window with reels
+    const wy = cy + ch * 0.38, wh = ch * 0.44, wx = cx + cw * 0.14, ww = cw * 0.72;
+    dg.fillStyle = "#0d0d10"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
+    const frac = take ? Math.min(1, pos / take.duration) : state === "rec" ? Math.min(1, (now - recStart) / 600000) : 0;
+    const rMax = wh * 0.46, rMin = wh * 0.2, rl = rMin + (rMax - rMin) * Math.sqrt(1 - frac), rr = rMin + (rMax - rMin) * Math.sqrt(frac);
+    const moving = state === "play" || state === "rec";
+    if (moving) spin += dt * (state === "play" ? rate : 1) * 4;
+    [[wx + wh / 2, rl, 1], [wx + ww - wh / 2, rr, 1.3]].forEach(([x, r, f]) => {
+      const y = wy + wh / 2;
+      dg.fillStyle = "#4a3a2a"; dg.beginPath(); dg.arc(x, y, r, 0, 2 * Math.PI); dg.fill();
+      dg.fillStyle = "#e9e5da"; dg.beginPath(); dg.arc(x, y, rMin * 0.8, 0, 2 * Math.PI); dg.fill();
+      dg.strokeStyle = "#555"; dg.lineWidth = 2;
+      for (let k = 0; k < 6; k++) { const a = spin * f * (rMax / r) + (k * Math.PI) / 3; dg.beginPath(); dg.moveTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); dg.lineTo(x + Math.cos(a) * rMin * 0.7, y + Math.sin(a) * rMin * 0.7); dg.stroke(); }
+    });
+    // counter
+    const lcdX = cx + cw + 8, lcdW = W - lcdX - 8;
+    dg.fillStyle = "#0e1a10"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 24, 3); dg.fill();
+    dg.fillStyle = state === "rec" ? "#ff6b6b" : "#9dff9d"; dg.font = "bold 13px ui-monospace, monospace"; dg.textAlign = "center";
+    dg.fillText(state === "rec" ? fmtT((now - recStart) / 1000) : fmtT(pos), lcdX + lcdW / 2, cy + 17);
+    dg.fillStyle = "#6a8a6a"; dg.font = "8px ui-monospace, monospace";
+    dg.fillText(state === "rec" ? "REC" : take ? `OF ${fmtT(take.duration)}` : "NO TAKE", lcdX + lcdW / 2, cy + 34);
+    // VU needle: input while recording, the tape while playing
+    (state === "play" ? outA : inA).getFloatTimeDomainData(tdA);
+    let pk = 0; for (const x of tdA) pk = Math.max(pk, Math.abs(x));
+    const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 30) / 33));
+    vu += (lv - vu) * 0.25;
+    const vx = lcdX + lcdW / 2, vy = cy + ch + 4, vr = Math.min(lcdW / 2 - 2, 40);
+    dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.arc(vx, vy, vr, Math.PI, 2 * Math.PI); dg.fill();
+    dg.strokeStyle = "#c8102e"; dg.lineWidth = 3; dg.beginPath(); dg.arc(vx, vy, vr - 4, Math.PI * 1.78, Math.PI * 1.98); dg.stroke();
+    const na = Math.PI + 0.25 + vu * (Math.PI - 0.5);
+    dg.strokeStyle = "#111"; dg.lineWidth = 1.5; dg.beginPath(); dg.moveTo(vx, vy); dg.lineTo(vx + Math.cos(na) * (vr - 3), vy + Math.sin(na) * (vr - 3)); dg.stroke();
+    dg.fillStyle = "#333"; dg.font = "7px ui-monospace, monospace"; dg.fillText("VU", vx, vy - 6);
+  })(lastT);
 
   // ---------- hardware MIDI: a keyboard or controller in, a synth or DAW out ----------
   const inSel = $("[data-pb-midiin]"), outSel = $("[data-pb-midiout]"), inAct = $("[data-pb-midiin-act]"), outAct = $("[data-pb-midiout-act]");
@@ -115,9 +231,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   let z = 10;
   // default arrangement: rows of windows; a column entry stacks windows in one slot
   const ROWS = [
-    [["Sequencer", 490], ["AV Color", 410], [["Delay", "Filter", "MIDI In"], 210], [["Recorder", "Output", "MIDI Out"], "rest"]],
+    [["Sequencer", 500], ["AV Color", 430], [["MIDI In", "MIDI Out", "Output"], "rest"]],
     [["Resynth", "full"]],
-    [["Wind Generator", 600], ["Roomverb", "rest"]],
+    [["Wind Generator", 600], ["Recorder", 400], [["Delay", "Filter"], "rest"]],
+    [["Roomverb", "full"]],
   ];
   function defaultLayout() {
     const W = space.clientWidth, pos = {};
@@ -194,12 +311,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     cables.forEach(([from, to], i) => {
       const a = jackPos(`[data-pb-out="${from}"]`), b = jackPos(`[data-pb-in="${to}"]`); if (!a || !b) return;
       const d = curve(a, b);
-      parts.push(`<path class="pb__cable" d="${d}" stroke="${COLORS[i % COLORS.length]}"/><path class="pb__cable-hit" d="${d}" data-kind="audio" data-i="${i}"><title>${from} to ${to}: click to remove</title></path>`);
+      parts.push(`<path class="pb__cable" d="${d}" stroke="${COLORS[i % COLORS.length]}"/><path class="pb__cable-hit" d="${d}" data-kind="audio" data-i="${i}"><title>${from} to ${to}</title></path>`);
     });
     midi.forEach(([from, to], i) => {
       const a = jackPos(`[data-pb-mout="${from}"]`), b = jackPos(`[data-pb-min="${to}"]`); if (!a || !b) return;
       const d = curve(a, b);
-      parts.push(`<path class="pb__cable pb__cable--midi" d="${d}" stroke="${MIDI_COLOR}"/><path class="pb__cable-hit" d="${d}" data-kind="midi" data-i="${i}"><title>MIDI: ${from} to ${to}: click to remove</title></path>`);
+      parts.push(`<path class="pb__cable pb__cable--midi" d="${d}" stroke="${MIDI_COLOR}"/><path class="pb__cable-hit" d="${d}" data-kind="midi" data-i="${i}"><title>MIDI: ${from} to ${to}</title></path>`);
     });
     if (temp) parts.push(`<path class="pb__cable pb__cable--temp" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : "#efe6cd"}"/>`);
     svg.innerHTML = parts.join("");
@@ -212,16 +329,22 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     $$("[data-pb-live]").forEach((d) => d.classList.toggle("is-on", d.dataset.pbLive === "Output" || live.includes(d.dataset.pbLive)));
   }
   function apply() { AudioCore.setCables(cables, midi); draw(); }
-  svg.addEventListener("click", (e) => {
-    const t = e.target; if (!t.dataset || t.dataset.i === undefined) return;
-    (t.dataset.kind === "midi" ? midi : cables).splice(+t.dataset.i, 1); apply(); patchSel.value = "custom";
-  });
-  const startCable = (j, kind) => (e) => {
+  // cables never block the controls under them: to unplug one, click (or drag out of) the input it goes into
+  const startCable = (j, kind, fromName) => (e) => {
     e.preventDefault(); e.stopPropagation(); AudioCore.wake(); openInstruments();
-    const from = kind === "midi" ? j.dataset.pbMout : j.dataset.pbOut, rr = space.getBoundingClientRect();
+    const from = fromName || (kind === "midi" ? j.dataset.pbMout : j.dataset.pbOut), rr = space.getBoundingClientRect();
     temp = { kind, a: jackPos(kind === "midi" ? `[data-pb-mout="${from}"]` : `[data-pb-out="${from}"]`), b: [e.clientX - rr.left, e.clientY - rr.top] }; draw();
-    const move = (ev) => { const r2 = space.getBoundingClientRect(); temp.b = [ev.clientX - r2.left, ev.clientY - r2.top]; draw(); };
+    // near the top or bottom of the window the page scrolls, so a cable can reach a jack that is off screen
+    let lastEv = e, scrolling = 0;
+    const scrollTick = () => {
+      const y = lastEv.clientY, edge = 70, v = y < edge ? -(edge - y) / 3 : y > innerHeight - edge ? (y - (innerHeight - edge)) / 3 : 0;
+      if (v) { window.scrollBy(0, v); const r2 = space.getBoundingClientRect(); temp.b = [lastEv.clientX - r2.left, lastEv.clientY - r2.top]; draw(); }
+      scrolling = requestAnimationFrame(scrollTick);
+    };
+    scrolling = requestAnimationFrame(scrollTick);
+    const move = (ev) => { lastEv = ev; const r2 = space.getBoundingClientRect(); temp.b = [ev.clientX - r2.left, ev.clientY - r2.top]; draw(); };
     const up = (ev) => {
+      cancelAnimationFrame(scrolling);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
       const tgt = document.elementFromPoint(ev.clientX, ev.clientY), jack = tgt && tgt.closest(kind === "midi" ? "[data-pb-min]" : "[data-pb-in]");
       temp = null;
@@ -234,6 +357,18 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
   };
   $$("[data-pb-out]").forEach((j) => j.addEventListener("pointerdown", startCable(j, "audio")));
+  // pulling a cable out of an input: it follows the pointer; let go on another input to move it, anywhere else to unplug
+  const pullCable = (j, kind) => (e) => {
+    const to = kind === "midi" ? j.dataset.pbMin : j.dataset.pbIn, list = kind === "midi" ? midi : cables;
+    let i = -1;
+    for (let k = list.length - 1; k >= 0; k--) if (list[k][1] === to) { i = k; break; }
+    if (i < 0) return;
+    const from = list.splice(i, 1)[0][0];
+    apply(); patchSel.value = "custom";
+    startCable(null, kind, from)(e);
+  };
+  $$("[data-pb-in]").forEach((j) => j.addEventListener("pointerdown", pullCable(j, "audio")));
+  $$("[data-pb-min]").forEach((j) => j.addEventListener("pointerdown", pullCable(j, "midi")));
   $$("[data-pb-mout]").forEach((j) => j.addEventListener("pointerdown", startCable(j, "midi")));
   let opened = false;
   function openInstruments() {
@@ -246,12 +381,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
 
   // ---------- patches ----------
   const BUILT = {
-    "Sequenced Resynth": { cables: [["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["AV Color", "Output"]], midi: [["Sequencer", "Resynth"]] },
-    "AV Color plays Resynth": { cables: [["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["AV Color", "Resynth"]], knobs: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } },
-    "Sequencer jumps AV Color": { cables: [["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
-    "Storm outside": { cables: [["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { "filter-cut": 45, "filter-res": 30 } },
-    "Straight out": { cables: [["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
-    "Record everything": { cables: [["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Recorder"]], midi: [["Sequencer", "Resynth"]] },
+    "Sequenced Resynth": { cables: [["Recorder", "Output"], ["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["AV Color", "Output"]], midi: [["Sequencer", "Resynth"]] },
+    "AV Color plays Resynth": { cables: [["Recorder", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["AV Color", "Resynth"]], knobs: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } },
+    "Sequencer jumps AV Color": { cables: [["Recorder", "Output"], ["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
+    "Storm outside": { cables: [["Recorder", "Output"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { "filter-cut": 45, "filter-res": 30 } },
+    "Straight out": { cables: [["Recorder", "Output"], ["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
+    "Record everything": { cables: [["Recorder", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Recorder"]], midi: [["Sequencer", "Resynth"]] },
   };
   const patchSel = $("[data-pb-patch]");
   let mine = [];
