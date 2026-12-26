@@ -1635,7 +1635,7 @@
 .avc__tabbtn { padding: 0.25rem 0.6rem; border: 0; border-bottom: 2px solid transparent; background: none; color: #8d8d94; font-family: var(--font-mono); font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
 .avc__tabbtn[aria-selected="true"] { color: #efe6cd; border-bottom-color: #c792ff; }
 .avc__tab { display: flex; flex-direction: column; gap: 0.35rem; min-height: 8.5rem; }
-.avc__conns { display: flex; flex-direction: column; gap: 0.2rem; max-height: 9rem; overflow-y: auto; padding-right: 0.2rem; }
+.avc__conns { display: flex; flex-direction: column; gap: 0.2rem; }
 .avc__conn { display: grid; grid-template-columns: 0.35rem minmax(0, 1.1fr) auto minmax(0, 1.4fr) 3.4rem auto 3.4rem minmax(0, 0.9fr) 1.5rem; align-items: center; gap: 0.2rem; }
 .avc__conn .rv__select { padding: 0.12rem 0.2rem; font-size: 0.66rem; min-width: 0; width: 100%; }
 .avc__num { width: 100%; }
@@ -1684,3 +1684,13 @@
 .tape .pb__knob .pb__arc { stroke: #c8632b; }
 .tape .pb__knob .rv__val { color: #3b2f22; }
 .tape .pb__knob .rv__lbl { color: #6b5236; }
+
+.tape__deck { height: 10rem; }
+.tape__key { font-size: 1.15rem; box-shadow: 0 4px 0 #6e5a3e, 0 6px 6px rgba(60, 40, 20, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.85), inset 0 -3px 0 rgba(120, 95, 60, 0.25); }
+.tape__key:active, .tape__key[aria-pressed="true"] { transform: translateY(4px); }
+.tape__key[data-tape-loop], .tape__key[data-tape-rew] { font-size: 1.45rem; }
+.tape__key[data-tape-loop][aria-pressed="true"] { color: #b8341f; }
+.tape .pb__knob svg { width: 3.2rem; height: 3.2rem; }
+.tape .pb__knob .rv__val { font-size: 0.75rem; }
+.tape .pb__knob .rv__lbl { font-size: 0.6rem; }
+.wind__turb .wind__label { font-size: 0.72rem; }

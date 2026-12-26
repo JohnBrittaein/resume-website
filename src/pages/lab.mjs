@@ -17,7 +17,6 @@ function tile(item) {
     <div class="lab-tile__body">
       <span class="lab-tile__kind mono">${LABEL[kindOf(item)]}</span>
       <a class="lab-tile__title" href="${url(item.url)}">${item.title}</a>
-      ${item.summary ? html`<p class="lab-tile__sum">${item.summary}</p>` : ""}
       <a class="more mono" href="${url(item.url)}">Open ${arrow}</a>
     </div>
   </li>`;
@@ -27,15 +26,14 @@ export function labIndex(ctx) {
   const { site, items } = ctx;
   const list = labItems(items);
   const body = html`
-${pageHead({ title: "Lab", lede: "Instruments, effects and games that run right here in the browser." })}
+${pageHead({ title: "Lab" })}
 <div class="wrap-wide">
   <ul class="lab-grid">
     <li class="lab-tile">
       <a class="lab-tile__media" href="${url("/lab/patch-bay/")}" tabindex="-1" aria-hidden="true"><img src="${url("/images/music/patch-bay.png")}" alt="" loading="lazy"></a>
       <div class="lab-tile__body">
         <span class="lab-tile__kind mono">Studio</span>
-        <a class="lab-tile__title" href="${url("/lab/patch-bay/")}">Patch bay</a>
-        <p class="lab-tile__sum">All of them on one page: a sequencer and the Audio Visual Color Project playing Resynth over MIDI, the Wind Generator, a delay, a filter and Roomverb, patched with cables and recorded.</p>
+        <a class="lab-tile__title" href="${url("/lab/patch-bay/")}">Patchy Lab</a>
         <a class="more mono" href="${url("/lab/patch-bay/")}">Open ${arrow}</a>
       </div>
     </li>
@@ -61,7 +59,7 @@ const pbknob = (name, label, value, attr = "data-pb-knob", valAttr = "data-pb-va
 const ATTR = { "audio-in": "data-pb-in", "audio-out": "data-pb-out", "midi-in": "data-pb-min", "midi-out": "data-pb-mout" };
 const port = (kind, dir, name) => html`<button class="pb__jack pb__jack--${dir} pb__jack--${kind}" type="button" ${ATTR[kind + "-" + dir]}="${name}" aria-label="${name} ${kind === "midi" ? "MIDI " : ""}${dir}put" title="${kind === "midi" ? "MIDI " : "Audio "}${dir}"></button>`;
 const win = (name, { ins = [], outs = [], body = "" }) => html`<div class="pb__win" data-pb-win="${name}">
-    <div class="pb__win-head" data-pb-drag title="Drag to move">
+    <div class="pb__win-head" data-pb-drag>
       <span class="pb__ports">${ins.map((k) => port(k, "in", name))}</span>
       <span class="pb__win-name">${name}<i class="pb__dot" data-pb-live="${name}"></i></span>
       <span class="pb__ports">${outs.map((k) => port(k, "out", name))}</span>
@@ -124,19 +122,18 @@ const avcPanel = () => html`<div class="avc" data-avc="AV Color">
 export function patchBayPage(ctx) {
   const { site } = ctx;
   const body = html`
-${pageHead({ title: "Patch bay", lede: "Every browser instrument and effect on one page. Drag windows by their title bars; drag from an output jack to an input jack to connect them." })}
+${pageHead({ title: "Patchy Lab" })}
 <div class="wrap-wide pb-page">
-  <section class="pb" data-patchbay aria-label="Patch bay">
+  <section class="pb" data-patchbay aria-label="Patchy Lab">
     <div class="pb__bar">
-      <span class="pb__name">Patch bay</span>
+      <span class="pb__name">Patchy Lab</span>
       <select class="rv__select pb__patch" data-pb-patch aria-label="Patch"></select>
       <button class="rv__btn seq__play" type="button" data-pb-play aria-pressed="false">Play</button>
       <label class="seq__bpm mono"><input class="rv__select" type="number" min="30" max="300" value="110" data-pb-bpm aria-label="Tempo"> BPM</label>
       <span class="pb__grow"></span>
       <span class="pb__legend mono"><i class="pb__key pb__key--audio"></i>Audio <i class="pb__key pb__key--midi"></i>MIDI</span>
-      <button class="rv__btn" type="button" data-pb-reset title="Put the windows back where they started">Reset layout</button>
+      <button class="rv__btn" type="button" data-pb-reset>Reset layout</button>
     </div>
-    <p class="pb__hint mono">Outputs are on the right of each title bar, inputs on the left. To unplug a cable, click the input it goes into, or drag it out to another input.</p>
   </section>
   <div class="pb__space" data-pb-space>
     <svg class="pb__cables" data-pb-cables aria-hidden="true"></svg>
@@ -157,12 +154,12 @@ ${pageHead({ title: "Patch bay", lede: "Every browser instrument and effect on o
         <button class="tape__key" type="button" data-tape-stop title="Stop">\u25a0</button>
         <button class="tape__key" type="button" data-tape-rew title="Rewind">\u25c0\u25c0</button>
         <button class="tape__key" type="button" data-tape-loop aria-pressed="false" title="Loop">\u27f2</button>
-        <button class="tape__key" type="button" data-tape-eject title="Eject: save the take as a WAV">\u23cf</button>
+        <button class="tape__key" type="button" data-tape-eject title="Eject">\u23cf</button>
       </div>
       <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}</div>
     </div>` })}
     ${win("Output", { ins: ["audio"], body: html`<div class="pb__knobs">${pbknob("out-vol", "Volume", 80)}<canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas></div>` })}
   </div>
 </div>`;
-  return { path: "/lab/patch-bay/", section: "lab", theme: "dark", title: "Patch bay", description: `Patch ${site.name}'s browser instruments and effects together.`, body };
+  return { path: "/lab/patch-bay/", section: "lab", theme: "dark", title: "Patchy Lab", description: `${site.name}'s browser instruments and effects, patched together.`, body };
 }

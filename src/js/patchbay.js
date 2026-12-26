@@ -120,10 +120,23 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     buf.setUint32(24, take.sampleRate, true); buf.setUint32(28, take.sampleRate * ch * 2, true); buf.setUint16(32, ch * 2, true); buf.setUint16(34, 16, true); ws(36, "data"); buf.setUint32(40, n * ch * 2, true);
     const data = [...Array(ch)].map((_, c) => take.getChannelData(c));
     for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += 2) buf.setInt16(o, Math.max(-1, Math.min(1, data[c][i])) * 32767, true);
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "audio/wav" })); a.download = "tape.wav"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "audio/wav" })); a.download = `${tapeName.replace(/[^\w\- ]+/g, "").trim() || "tape"}.wav`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   });
   // the deck: cassette shell, two reels (tape moves from one to the other), counter and a VU needle
   const deck = $("[data-tape-deck]"), dg = deck.getContext("2d"), tdA = new Float32Array(1024);
+  let tapeName = localStorage.getItem("patchbay-tape-name") || "Side A", labelBox = null;
+  deck.addEventListener("click", (e) => {
+    if (!labelBox) return;
+    const r = deck.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [lx, ly, lw, lh] = labelBox;
+    if (x < lx || x > lx + lw || y < ly || y > ly + lh) return;
+    const n = (prompt("Name this tape", tapeName) || "").trim().slice(0, 28);
+    if (n) { tapeName = n; localStorage.setItem("patchbay-tape-name", n); }
+  });
+  deck.addEventListener("pointermove", (e) => {
+    if (!labelBox) return;
+    const r = deck.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [lx, ly, lw, lh] = labelBox;
+    deck.style.cursor = x >= lx && x <= lx + lw && y >= ly && y <= ly + lh ? "text" : "";
+  });
   let spin = 0, vu = 0, lastT = performance.now();
   (function drawDeck(now) {
     requestAnimationFrame(drawDeck);
@@ -139,9 +152,11 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     dg.strokeStyle = "#2c2118"; dg.lineWidth = 1.5; dg.stroke();
     dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.roundRect(cx + 8, cy + 6, cw - 16, ch * 0.24, 3); dg.fill();
     dg.fillStyle = "#c8102e"; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 4, cw - 16, 3);
-    dg.fillStyle = "#333"; dg.font = "bold 9px ui-monospace, monospace"; dg.textAlign = "left";
-    dg.fillText(take ? `TAKE \u00b7 ${fmtT(take.duration)}` : "BLANK TAPE", cx + 14, cy + 6 + ch * 0.15);
-    dg.textAlign = "right"; dg.fillText("C-60", cx + cw - 14, cy + 6 + ch * 0.15);
+    labelBox = [cx + 8, cy + 6, cw - 16, ch * 0.24];
+    dg.fillStyle = "#2b2219"; dg.font = "italic 600 11px Georgia, 'Times New Roman', serif"; dg.textAlign = "left";
+    dg.fillText(tapeName, cx + 14, cy + 6 + ch * 0.16);
+    dg.font = "bold 8px ui-monospace, monospace"; dg.textAlign = "right"; dg.fillStyle = "#6b5236";
+    dg.fillText(take ? fmtT(take.duration) : "C-60", cx + cw - 14, cy + 6 + ch * 0.16);
     // window with reels
     const wy = cy + ch * 0.38, wh = ch * 0.44, wx = cx + cw * 0.14, ww = cw * 0.72;
     dg.fillStyle = "#1e1610"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
@@ -157,24 +172,48 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       for (let k = 0; k < 6; k++) { const a = spin * f * (rMax / r) + (k * Math.PI) / 3; dg.beginPath(); dg.moveTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); dg.lineTo(x + Math.cos(a) * rMin * 0.7, y + Math.sin(a) * rMin * 0.7); dg.stroke(); }
     });
     // counter
-    const lcdX = cx + cw + 8, lcdW = W - lcdX - 8;
-    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 24, 3); dg.fill();
-    dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffb347"; dg.font = "bold 13px ui-monospace, monospace"; dg.textAlign = "center";
-    dg.fillText(state === "rec" ? fmtT((now - recStart) / 1000) : fmtT(pos), lcdX + lcdW / 2, cy + 17);
-    dg.fillStyle = "#7a5a3a"; dg.font = "8px ui-monospace, monospace";
-    dg.fillText(state === "rec" ? "REC" : take ? `OF ${fmtT(take.duration)}` : "NO TAKE", lcdX + lcdW / 2, cy + 34);
-    // VU needle: input while recording, the tape while playing
+    const lcdX = cx + cw + 10, lcdW0 = W - lcdX - 8, lcdW = lcdW0 - 30;
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 26, 3); dg.fill();
+    const lx = lcdX + lcdW + 8, ly = cy + 3, ls = 20;
+    dg.fillStyle = "#2a1d12"; dg.fillRect(lx - 2, ly - 2, ls + 4, ls + 4);
+    dg.save(); if (state === "rec") { dg.shadowColor = "rgba(255,60,30,0.9)"; dg.shadowBlur = 12; }
+    const lg = dg.createLinearGradient(0, ly, 0, ly + ls);
+    if (state === "rec") { lg.addColorStop(0, "#ff8a6a"); lg.addColorStop(1, "#d6230f"); } else { lg.addColorStop(0, "#6e2a1c"); lg.addColorStop(1, "#4a1a10"); }
+    dg.fillStyle = lg; dg.fillRect(lx, ly, ls, ls); dg.restore();
+    dg.fillStyle = "rgba(255,255,255,0.25)"; dg.fillRect(lx + 2, ly + 2, ls - 4, 4);
+    dg.save(); dg.shadowColor = state === "rec" ? "rgba(255,90,60,0.8)" : "rgba(255,170,60,0.8)"; dg.shadowBlur = 8;
+    dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffb347"; dg.font = "bold 14px ui-monospace, monospace"; dg.textAlign = "center";
+    dg.fillText(state === "rec" ? fmtT((now - recStart) / 1000) : fmtT(pos), lcdX + lcdW / 2, cy + 18); dg.restore();
+    // VU: input while recording, the tape while playing; a backlit amber meter with a red zone
     (state === "play" ? outA : inA).getFloatTimeDomainData(tdA);
     let pk = 0; for (const x of tdA) pk = Math.max(pk, Math.abs(x));
-    const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 30) / 33));
-    vu += (lv - vu) * 0.25;
-    const vx = lcdX + lcdW / 2, vy = cy + ch + 4, vr = Math.min(lcdW / 2 - 2, 40);
-    dg.fillStyle = "#f6e7bf"; dg.beginPath(); dg.arc(vx, vy, vr, Math.PI, 2 * Math.PI); dg.fill();
-    dg.strokeStyle = "#6b5236"; dg.lineWidth = 1.5; dg.stroke();
-    dg.strokeStyle = "#c8102e"; dg.lineWidth = 3; dg.beginPath(); dg.arc(vx, vy, vr - 4, Math.PI * 1.78, Math.PI * 1.98); dg.stroke();
-    const na = Math.PI + 0.25 + vu * (Math.PI - 0.5);
-    dg.strokeStyle = "#111"; dg.lineWidth = 1.5; dg.beginPath(); dg.moveTo(vx, vy); dg.lineTo(vx + Math.cos(na) * (vr - 3), vy + Math.sin(na) * (vr - 3)); dg.stroke();
-    dg.fillStyle = "#333"; dg.font = "7px ui-monospace, monospace"; dg.fillText("VU", vx, vy - 6);
+    const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 24) / 27));
+    vu += (lv - vu) * (lv > vu ? 0.35 : 0.12);
+    const bx = lcdX, by = cy + 34, bw = lcdW0, bh = cy + ch - by;
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(bx, by, bw, bh, 4); dg.fill();
+    const glow = dg.createRadialGradient(bx + bw / 2, by + bh * 0.95, 4, bx + bw / 2, by + bh * 0.7, bw * 0.75);
+    glow.addColorStop(0, "#ffd27a"); glow.addColorStop(0.55, "#f2a03c"); glow.addColorStop(1, "#b9661c");
+    dg.fillStyle = glow; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
+    const vx = bx + bw / 2, vy = by + bh - 6, vr = Math.min(bw / 2 - 10, bh - 14);
+    const ang = (t) => Math.PI + 0.35 + t * (Math.PI - 0.7);
+    // scale: ticks from -20 to +3, the top end red
+    dg.lineWidth = 1.2; dg.strokeStyle = "#3b2414"; dg.fillStyle = "#3b2414"; dg.font = "6px ui-monospace, monospace"; dg.textAlign = "center";
+    [[-20, 0], [-10, 0.3], [-7, 0.42], [-5, 0.52], [-3, 0.63], [0, 0.8], [3, 1]].forEach(([db, t]) => {
+      const a = ang(t), r0 = vr - 6, r1 = vr;
+      dg.strokeStyle = db > 0 ? "#b01e10" : "#3b2414";
+      dg.beginPath(); dg.moveTo(vx + Math.cos(a) * r0, vy + Math.sin(a) * r0); dg.lineTo(vx + Math.cos(a) * r1, vy + Math.sin(a) * r1); dg.stroke();
+      dg.fillStyle = db > 0 ? "#b01e10" : "#3b2414"; dg.fillText(String(db), vx + Math.cos(a) * (r0 - 6), vy + Math.sin(a) * (r0 - 6) + 2);
+    });
+    dg.strokeStyle = "#b01e10"; dg.lineWidth = 3; dg.beginPath(); dg.arc(vx, vy, vr - 2, ang(0.8), ang(1)); dg.stroke();
+    dg.fillStyle = "#3b2414"; dg.font = "bold 8px ui-monospace, monospace"; dg.fillText("VU", vx, vy - vr * 0.38);
+    // needle, with a soft shadow, and its pivot
+    const na = ang(vu);
+    dg.save(); dg.shadowColor = "rgba(40,20,5,0.5)"; dg.shadowBlur = 3; dg.shadowOffsetY = 1;
+    dg.strokeStyle = "#1a0f08"; dg.lineWidth = 1.6; dg.beginPath(); dg.moveTo(vx, vy); dg.lineTo(vx + Math.cos(na) * (vr - 2), vy + Math.sin(na) * (vr - 2)); dg.stroke(); dg.restore();
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.arc(vx, vy, 4, Math.PI, 2 * Math.PI); dg.fill();
+    // the glass: a faint reflection
+    const gl = dg.createLinearGradient(0, by, 0, by + bh); gl.addColorStop(0, "rgba(255,255,255,0.22)"); gl.addColorStop(0.4, "rgba(255,255,255,0)");
+    dg.fillStyle = gl; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
   })(lastT);
 
   // ---------- hardware MIDI: a keyboard or controller in, a synth or DAW out ----------

@@ -46,7 +46,7 @@ document.querySelectorAll("[data-avc]").forEach((root) => {
         g.stroke();
       });
     }
-    if (visualizing) { g.fillStyle = "rgba(255,255,255,0.6)"; g.font = "10px ui-monospace, monospace"; g.fillText("listening", 6, H - 6); }
+
   }
   let last = performance.now(), quietUntil = 0;
   (function loop(now) {
