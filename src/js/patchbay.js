@@ -1,8 +1,8 @@
 // Patchy Lab on /lab/patch-bay/: every module is a window in a workspace with its jacks in its title bar
 // (a Multitrack has a pair on each track). Audio cables run between audio jacks and MIDI cables between
 // MIDI jacks; AudioCore does the routing. Click a jack for a list of everything it can connect to, or drag
-// from it. Cables run under the windows so they never cover a control; hovering a window brings its
-// cables up. Windows move, fold and close; + Module adds another of most modules (each module type has an
+// from it. Cables find their way around the windows through the gaps between them (a path search on a
+// fine grid, re-run once things stop moving); hovering a window brings its cables forward. Windows move, fold and close; + Module adds another of most modules (each module type has an
 // init(root, name) and a template on the page). Layout, instances and the current patch stay in this browser.
 document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const space = document.querySelector("[data-pb-space]"), under = space.querySelector("[data-pb-cables]"), over = space.querySelector("[data-pb-cables-top]");
@@ -10,7 +10,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const $$ = (s) => [...document.querySelectorAll(s)];
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
-  const GAP = 14, LKEY = "patchbay-layout-3", CKEY = "patchbay-current";
+  const GAP = 22, LKEY = "patchbay-layout-3", CKEY = "patchbay-current";
   // the order windows are packed in, roughly the way signal flows
   const ORDER = ["Sequencer", "AV Color", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Multitrack", "Cassette", "Output", "Roomverb"];
   const WIDTH = { Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
@@ -235,9 +235,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   addSel.addEventListener("change", () => { const t = addSel.value; addSel.value = ""; if (t) openType(t); });
   $("[data-pb-tidy]").addEventListener("click", tidy);
+  // Cables off: only the hovered window's cables show
   const wiresBtn = $("[data-pb-wires]");
-  wiresBtn.addEventListener("click", () => { layout.over = !layout.over; wiresBtn.setAttribute("aria-pressed", String(layout.over)); saveLayout(); draw(); });
-  wiresBtn.setAttribute("aria-pressed", String(!!layout.over));
+  wiresBtn.addEventListener("click", () => { layout.hideWires = !layout.hideWires; wiresBtn.setAttribute("aria-pressed", String(!layout.hideWires)); saveLayout(); draw(); });
+  wiresBtn.setAttribute("aria-pressed", String(!layout.hideWires));
 
   // ---------- cables ----------
   const COLORS = ["#ffb070", "#8fd3ff", "#b8f07a", "#ff8fb8", "#ffe27a", "#9ff0e0"];
@@ -258,19 +259,110 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     under.setAttribute("viewBox", `0 0 ${W} ${H}`); over.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const lo = [], hi = [];
     const hotJacks = hot && wins[hot] ? new Set([...wins[hot].querySelectorAll(".pb__jack")].map(jackName)) : null, menuName = menuJack ? jackName(menuJack) : null;
+    const sig = routeSig();
+    if (sig !== routedFor) { clearTimeout(routeT); routeT = setTimeout(() => { computeRoutes(); routedFor = sig; draw(); }, 140); }
     const add = (from, to, kind, color) => {
       const a = jackPos(jackEl(ATTR[kind][0], from)), b = jackPos(jackEl(ATTR[kind][1], to)); if (!a || !b) return;
-      const lit = layout.over || (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
-      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${curve(a, b)}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
+      const lit = (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
+      if (layout.hideWires && !lit) return;
+      const d = (sig === routedFor && routes[`${kind}|${from}|${to}`]) || curve(a, b);
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
     if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : "#efe6cd"}"/>`);
-    under.innerHTML = lo.join(""); over.innerHTML = hi.join("");
+    under.innerHTML = ""; over.innerHTML = lo.join("") + hi.join("");
     const used = new Set([...cables, ...midi].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
     space.querySelectorAll(".pb__jack").forEach((j) => j.classList.toggle("is-used", used.has(`${isOutJack(j) ? "o" : "i"}:${jackName(j)}`)));
     const live = AudioCore.modules();
     space.querySelectorAll("[data-pb-live]").forEach((d) => d.classList.toggle("is-on", d.dataset.pbLive === "Output" || live.includes(d.dataset.pbLive)));
+  }
+  // ---------- cable routing ----------
+  // Each cable leaves its jack upward to just above its window, then takes the cheapest path on a 7 px grid
+  // to just above the other window: windows are walls, turns cost a little, and lanes other cables already
+  // use cost a little too, so cables spread out instead of piling up. Corners are rounded.
+  const CELL = 7, PAD = 4;
+  let routes = {}, routedFor = "", routeT = 0, buf = null;
+  const routeSig = () => {
+    const r = shown().map((n) => { const w = wins[n]; return `${w.offsetLeft},${w.offsetTop},${w.offsetWidth},${w.offsetHeight}`; }).join(";");
+    const ends = [...cables.map((c) => ["audio", ...c]), ...midi.map((c) => ["midi", ...c])].map(([k, f, t]) => { const a = jackPos(jackEl(ATTR[k][0], f)), b = jackPos(jackEl(ATTR[k][1], t)); return `${k}${f}>${t}@${a && a.map(Math.round)}/${b && b.map(Math.round)}`; }).join(";");
+    return `${space.clientWidth}x${space.clientHeight}|${r}|${ends}`;
+  };
+  function computeRoutes() {
+    const W = space.clientWidth, H = space.clientHeight, ox = -PAD * CELL, oy = -PAD * CELL;
+    const cols = Math.ceil(W / CELL) + 2 * PAD, rows = Math.ceil(H / CELL) + 2 * PAD, N = cols * rows;
+    const wall = new Uint8Array(N), used = new Uint8Array(N);
+    for (const n of shown()) {
+      const w = wins[n], x0 = w.offsetLeft, y0 = w.offsetTop, x1 = x0 + w.offsetWidth, y1 = y0 + w.offsetHeight;
+      for (let r = Math.max(0, Math.floor((y0 - oy) / CELL)); r < Math.min(rows, Math.ceil((y1 - oy) / CELL)); r++) {
+        const cy = oy + (r + 0.5) * CELL; if (cy < y0 - 1 || cy > y1 + 1) continue;
+        for (let c = Math.max(0, Math.floor((x0 - ox) / CELL)); c < Math.min(cols, Math.ceil((x1 - ox) / CELL)); c++) { const cx = ox + (c + 0.5) * CELL; if (cx >= x0 - 1 && cx <= x1 + 1) wall[r * cols + c] = 1; }
+      }
+    }
+    if (!buf || buf.n < N * 4) buf = { n: N * 4, g: new Float32Array(N * 4), prev: new Int32Array(N * 4), heapF: new Float32Array(N * 4), heapS: new Int32Array(N * 4) };
+    const cellOf = (x, y) => [Math.max(0, Math.min(cols - 1, Math.floor((x - ox) / CELL))), Math.max(0, Math.min(rows - 1, Math.floor((y - oy) / CELL)))];
+    const center = (i) => [ox + ((i % cols) + 0.5) * CELL, oy + (Math.floor(i / cols) + 0.5) * CELL];
+    const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+    function search(s, g) {
+      const { g: G, prev, heapF, heapS } = buf, si = s[1] * cols + s[0], gi = g[1] * cols + g[0];
+      G.fill(Infinity, 0, N * 4); let hn = 0;
+      const push = (f, st) => { let i = hn++; while (i > 0) { const pi = (i - 1) >> 1; if (heapF[pi] <= f) break; heapF[i] = heapF[pi]; heapS[i] = heapS[pi]; i = pi; } heapF[i] = f; heapS[i] = st; };
+      const pop = () => { const top = heapS[0], f = heapF[--hn], st = heapS[hn]; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= hn) break; if (c + 1 < hn && heapF[c + 1] < heapF[c]) c++; if (heapF[c] >= f) break; heapF[i] = heapF[c]; heapS[i] = heapS[c]; i = c; } heapF[i] = f; heapS[i] = st; return top; };
+      const hx = g[0], hy = g[1], h = (i) => Math.abs((i % cols) - hx) + Math.abs(Math.floor(i / cols) - hy);
+      G[si * 4] = 0; prev[si * 4] = -1; push(h(si), si * 4);
+      let guard = 0;
+      while (hn && guard++ < 400000) {
+        const st = pop(), i = st >> 2, d = st & 3, gc = G[st];
+        if (i === gi) { const out = []; for (let k = st; k >= 0; k = prev[k]) out.push(k >> 2); return out.reverse(); }
+        const x = i % cols, y = (i - x) / cols;
+        for (let nd = 0; nd < 4; nd++) {
+          if (nd === (d + 2) % 4) continue;
+          const nx = x + DX[nd], ny = y + DY[nd]; if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+          const ni = ny * cols + nx; if (wall[ni] && ni !== gi) continue;
+          const ns = ni * 4 + nd, cost = gc + 1 + (nd !== d ? 4 : 0) + used[ni] * 2;
+          if (cost < G[ns]) { G[ns] = cost; prev[ns] = st; push(cost + h(ni), ns); }
+        }
+      }
+      return null;
+    }
+    const rounded = (pts) => {
+      let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
+        const l1 = Math.hypot(cx - px, cy - py), l2 = Math.hypot(nx - cx, ny - cy), r = Math.min(9, l1 / 2, l2 / 2);
+        if (!l1 || !l2) continue;
+        d += ` L ${(cx - ((cx - px) / l1) * r).toFixed(1)} ${(cy - ((cy - py) / l1) * r).toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${(cx + ((nx - cx) / l2) * r).toFixed(1)} ${(cy + ((ny - cy) / l2) * r).toFixed(1)}`;
+      }
+      const e = pts[pts.length - 1];
+      return d + ` L ${e[0].toFixed(1)} ${e[1].toFixed(1)}`;
+    };
+    const out = {};
+    for (const [kind, from, to] of [...cables.map((c) => ["audio", ...c]), ...midi.map((c) => ["midi", ...c])]) {
+      const ja = jackEl(ATTR[kind][0], from), jb = jackEl(ATTR[kind][1], to), a = jackPos(ja), b = jackPos(jb);
+      if (!a || !b) continue;
+      const wa = ja.closest("[data-pb-win]"), wb = jb.closest("[data-pb-win]");
+      const sa = [a[0], wa.offsetTop - GAP / 2], sb = [b[0], wb.offsetTop - GAP / 2];
+      const cells = search(cellOf(...sa), cellOf(...sb));
+      if (!cells) continue;
+      cells.forEach((i) => { if (used[i] < 250) used[i] += 1; });
+      // corners only, then the first and last runs moved onto the jacks' own lines
+      const c = [];
+      for (let k = 0; k < cells.length; k++) {
+        if (k === 0 || k === cells.length - 1) { c.push(center(cells[k])); continue; }
+        const [x0, y0] = center(cells[k - 1]), [x1, y1] = center(cells[k]), [x2, y2] = center(cells[k + 1]);
+        if ((x0 === x1) !== (x1 === x2) || (y0 === y1) !== (y1 === y2)) c.push([x1, y1]);
+      }
+      if (c.length === 1) c.push(c[0].slice());
+      const vert = (p, q) => Math.abs(p[0] - q[0]) < 0.5;
+      if (vert(c[0], c[1])) c[1][0] = sa[0]; else c[1][1] = sa[1];
+      c[0] = sa.slice();
+      const L = c.length - 1;
+      if (L >= 2) { if (vert(c[L], c[L - 1])) c[L - 1][0] = sb[0]; else c[L - 1][1] = sb[1]; }
+      c[L] = sb.slice();
+      if (L === 1 && !vert(c[0], c[1]) && Math.abs(c[0][1] - c[1][1]) > 0.5) c.splice(1, 0, [c[0][0], c[1][1]]);
+      out[`${kind}|${from}|${to}`] = rounded([a, ...c, b]);
+    }
+    routes = out;
   }
   function apply() {
     AudioCore.setCables(cables, midi); draw();

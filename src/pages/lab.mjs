@@ -134,11 +134,12 @@ const tapePanel = (mode) => html`<div class="mt mt--${mode}" data-tape="${url("/
         <button class="tape__key tape__key--mon" type="button" data-tape-mon aria-pressed="false" title="Monitor">MON</button>
         <button class="tape__key" type="button" data-tape-eject title="Eject">\u23cf</button>
       </div>
-      <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}</div>
-      <div class="mt__bar">
-        <button class="mt__dbtn" type="button" data-tape-undo>Undo</button>
-        ${mode === "multi" ? html`<button class="mt__dbtn" type="button" data-tape-bounce>Bounce</button>` : ""}
-        <button class="mt__dbtn" type="button" data-tape-sync aria-pressed="false">Sync</button>
+      <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}
+        <div class="tape__aux">
+          <button class="tape__ico" type="button" data-tape-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
+          ${mode === "multi" ? html`<button class="tape__ico" type="button" data-tape-bounce title="Bounce" aria-label="Bounce the mix to a new track"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v4l5 4 5-4V3"/><path d="M10 11v6"/><path d="m7 14 3 3 3-3"/></svg></button>` : ""}
+          <button class="tape__ico" type="button" data-tape-sync aria-pressed="false" title="Sync with the transport" aria-label="Sync with the transport"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 12 4-4"/><path d="m9 5.5 1-1a3.5 3.5 0 0 1 5 5l-1 1"/><path d="m11 14.5-1 1a3.5 3.5 0 0 1-5-5l1-1"/></svg></button>
+        </div>
       </div>
     </div>
   </div>`;
