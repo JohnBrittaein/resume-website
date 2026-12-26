@@ -37,7 +37,7 @@ function initTape(root, instName) {
 
   // ---------- state ----------
   const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
-  let tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
+  let restored = false, tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
   let srcs = [], startT = 0, startPos = 0, rec = null, undo = [], tapeName = localStorage.getItem("patchbay-tape-name:" + NAME) || "Side A";
   const tn = (i) => `${NAME} T${i}`, name = (t) => tn(tracks.indexOf(t) + 1);
   const cablesNow = () => AudioCore.cables() || [];
@@ -304,6 +304,7 @@ function initTape(root, instName) {
   async function loadAudio() {
     try {
       const db = await idb(), data = await new Promise((res) => { const q = db.transaction("t").objectStore("t").get("tracks:" + NAME); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+      if (restored) return; // a saved patch already put its own tape in
       if (!Array.isArray(data)) return;
       while (!CASSETTE && tracks.length < data.length) addTrack(false);
       data.slice(0, tracks.length).forEach((d, i) => { if (d && d.l && d.l.length) { const t = tracks[i]; t.l = d.l; t.r = d.r; t.len = d.l.length; t.ver++; } });
@@ -367,7 +368,7 @@ function initTape(root, instName) {
     document.dispatchEvent(new CustomEvent("pb-rename", { detail: map }));
     renderStrips(); applyAll(); saveAudio();
   }
-  const knobHTML = (k, label, v, def) => `<label class="rv__knob pb__knob mt__knob" data-mt-knob="${k}" data-ac-knob><input class="wind__input" type="range" min="0" max="100" value="${v}" data-default="${def}" aria-label="${label}"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="rv__rim" cx="24" cy="24" r="15"/><line class="rv__ptr" x1="24" y1="11" x2="24" y2="19" data-ac-pointer/></svg><span class="rv__lbl">${label}</span></label>`;
+  const knobHTML = (k, label, v, def, nm) => `<label class="rv__knob pb__knob mt__knob" data-mt-knob="${k}" data-ac-knob><input class="wind__input" type="range" min="0" max="100" value="${v}" data-default="${def}" aria-label="${nm} ${label}"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="rv__rim" cx="24" cy="24" r="15"/><line class="rv__ptr" x1="24" y1="11" x2="24" y2="19" data-ac-pointer/></svg><span class="rv__lbl">${label}</span></label>`;
   function renderStrips() {
     if (!stripsEl) return;
     stripsEl.innerHTML = tracks.map((t, i) => {
@@ -375,9 +376,9 @@ function initTape(root, instName) {
       return `<div class="mt__strip" data-mt="${i}">
         <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num${t.len ? " has" : ""}">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
         <button class="mt__arm" type="button" data-mt-arm aria-pressed="${s.arm}" aria-label="Arm ${nm}"></button>
-        ${knobHTML("hi", "Hi", s.hi, 50)}${knobHTML("lo", "Lo", s.lo, 50)}${knobHTML("comp", "Comp", s.comp, 0)}${knobHTML("pan", "Pan", s.pan, 50)}
+        ${knobHTML("hi", "Hi", s.hi, 50, nm)}${knobHTML("lo", "Lo", s.lo, 50, nm)}${knobHTML("comp", "Comp", s.comp, 0, nm)}${knobHTML("pan", "Pan", s.pan, 50, nm)}
         <div class="mt__fader"><div class="mt__slot" data-mt-fader tabindex="0" role="slider" aria-label="${nm} level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.vol}"><i class="mt__cap"></i></div><canvas class="mt__meter" data-mt-meter></canvas></div>
-        <div class="mt__ms"><button class="mt__btn" type="button" data-mt-mute aria-pressed="${s.mute}">M</button><button class="mt__btn" type="button" data-mt-solo aria-pressed="${s.solo}">S</button></div>
+        <div class="mt__ms"><button class="mt__btn" type="button" data-mt-mute aria-pressed="${s.mute}" aria-label="Mute ${nm}">M</button><button class="mt__btn" type="button" data-mt-solo aria-pressed="${s.solo}" aria-label="Solo ${nm}">S</button></div>
         <button class="mt__x" type="button" data-mt-x aria-label="${t.len ? "Clear" : "Remove"} ${nm}">\u00d7</button>
       </div>`;
     }).join("") + `<button class="mt__add" type="button" data-tape-add aria-label="Add a track">+</button>`;
@@ -401,10 +402,12 @@ function initTape(root, instName) {
       slot.addEventListener("pointermove", (e) => { if (drag) setV(drag.v + ((drag.y - e.clientY) / drag.h) * 100); });
       ["pointerup", "pointercancel"].forEach((ev) => slot.addEventListener(ev, () => { if (drag) saveSet(); drag = null; }));
       slot.addEventListener("dblclick", () => { setV(75); saveSet(); });
+      slot.addEventListener("ac-set", (e) => { setV(e.detail * 100); saveSet(); }); // from a MIDI controller
       slot.addEventListener("wheel", (e) => { e.preventDefault(); setV(s.vol - Math.sign(e.deltaY) * 3); saveSet(); }, { passive: false });
       slot.addEventListener("keydown", (e) => { const d = { ArrowUp: 2, ArrowDown: -2 }[e.key]; if (d) { e.preventDefault(); setV(s.vol + d); saveSet(); } });
     });
     stripsEl.classList.toggle("is-many", tracks.length > 8);
+    root.style.setProperty("--tracks", String(Math.min(8, tracks.length)));
     document.dispatchEvent(new Event("pb-redraw"));
   }
   if (stripsEl) stripsEl.addEventListener("scroll", () => document.dispatchEvent(new Event("pb-redraw")), { passive: true });
@@ -437,8 +440,8 @@ function initTape(root, instName) {
       t.mv = Math.max(lv, (t.mv || 0) * 0.9);
       const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 14, sh = H / segs;
       for (let k = 0; k < segs; k++) {
-        const on = (k + 1) / segs <= t.mv + 0.001, hot = k >= segs - 2, warm = k >= segs - 5;
-        c.getContext("2d").fillStyle = on ? (hot ? "#ff4a2a" : warm ? "#ffb347" : "#ffd27a") : "rgba(60,40,20,0.18)";
+        const on = (k + 1) / segs <= t.mv + 0.001, hot = k >= segs - 2;
+        c.getContext("2d").fillStyle = on ? (hot ? "#ff3b2f" : "#34d058") : "rgba(60,40,20,0.18)";
         c.getContext("2d").fillRect(0, H - (k + 1) * sh + 1, W, sh - 2);
       }
     });
@@ -524,6 +527,26 @@ function initTape(root, instName) {
   monitor = saved ? !!saved.monitor : CASSETTE; sync = !!(saved && saved.sync);
   keys.mon.setAttribute("aria-pressed", String(monitor)); keys.sync.setAttribute("aria-pressed", String(sync));
   applyTape(); renderStrips(); applyAll(); loadAudio();
+  // saved patches take the whole tape with them: tracks, their settings and the audio
+  AudioCore.tapes = AudioCore.tapes || {};
+  AudioCore.tapes[NAME] = {
+    get: () => ({ tapeName, monitor, sets: tracks.map((t) => ({ ...t.set })), data: tracks.map((t) => (t.len ? { l: t.l.slice(0, t.len), r: t.r.slice(0, t.len) } : null)) }),
+    set(v) {
+      if (!v || !Array.isArray(v.sets) || state === "rec") return;
+      restored = true; stop();
+      const n0 = tracks.length;
+      if (!CASSETTE) { while (tracks.length < v.sets.length) addTrack(false); while (tracks.length > Math.max(1, v.sets.length)) dropTrack(tracks.pop()); }
+      tracks.forEach((t, i) => {
+        const d = v.data && v.data[i];
+        t.set = { ...t.set, ...(v.sets[i] || {}) }; if (CASSETTE) t.set.arm = true;
+        t.l = d ? d.l : null; t.r = d ? d.r : null; t.len = d ? d.l.length : 0; t.ver++;
+      });
+      registerAll(Math.max(0, n0 - tracks.length));
+      if (v.tapeName) { tapeName = v.tapeName; localStorage.setItem("patchbay-tape-name:" + NAME, tapeName); }
+      monitor = !!v.monitor; keys.mon.setAttribute("aria-pressed", String(monitor));
+      renderStrips(); applyTape(); applyAll(); saveAudio();
+    },
+  };
   requestAnimationFrame(function loop(now) { requestAnimationFrame(loop); try { frame(now); } catch {} });
 }
 AudioCore.defineType("Multitrack", initTape);

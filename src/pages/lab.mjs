@@ -172,7 +172,8 @@ ${pageHead({ title: "Patchy Lab" })}
       <span class="pb__grow"></span>
       <select class="rv__select pb__add" data-pb-add aria-label="Add a module"></select>
       <button class="rv__btn" type="button" data-pb-tidy>Tidy</button>
-      <button class="rv__btn" type="button" data-pb-wires aria-pressed="false">Cables</button>
+      <button class="rv__btn pb__ibtn" type="button" data-pb-learn aria-pressed="false" title="MIDI learn" aria-label="MIDI learn"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle class="dot" cx="5.8" cy="9.2" r="1.1"/><circle class="dot" cx="14.2" cy="9.2" r="1.1"/><circle class="dot" cx="7.4" cy="13" r="1.1"/><circle class="dot" cx="12.6" cy="13" r="1.1"/><circle class="dot" cx="10" cy="6.2" r="1.1"/></svg></button>
+      <button class="rv__btn pb__ibtn" type="button" data-pb-settings aria-pressed="false" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.4"/><path d="M8.6 2.5h2.8l.4 2.1 1.5.8 2-.8 1.4 2.4-1.6 1.4v1.7l1.6 1.4-1.4 2.4-2-.8-1.5.8-.4 2.1H8.6l-.4-2.1-1.5-.8-2 .8-1.4-2.4 1.6-1.4V9.2L3.3 7.8l1.4-2.4 2 .8 1.5-.8z"/></svg></button>
     </div>
   </section>
   <div class="pb__space" data-pb-space>
