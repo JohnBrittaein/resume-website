@@ -21,9 +21,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
-  const ORDER = ["Sequencer", "AV Color", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Multitrack", "Cassette", "Output", "Roomverb"];
-  const WIDTH = { Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
-  const MULTI = new Set(["Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
+  const ORDER = ["Sequencer", "AV Color", "Audio In", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Multitrack", "Cassette", "Output", "Roomverb"];
+  const WIDTH = { "Audio In": 300, Output: 200, Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const MULTI = new Set(["Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
   const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
   const jackName = (j) => j.dataset.pbOut || j.dataset.pbIn || j.dataset.pbMout || j.dataset.pbMin;
   const isOutJack = (j) => "pbOut" in j.dataset || "pbMout" in j.dataset;
@@ -65,12 +65,79 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     sel.addEventListener("change", () => { biq.type = sel.value; val[name].ftype = sel.value; });
     biq.type = sel.value; val[name].ftype = sel.value; filters[name] = { sel, biq };
   }
+  // Audio In: a microphone or an interface input, with the browser's voice processing off
+  function initAudioIn(w, name) {
+    const gain = ctx.createGain(), out = ctx.createGain(), ana = ctx.createAnalyser(), td2 = new Float32Array(512);
+    ana.fftSize = 512; gain.connect(out); gain.connect(ana);
+    AudioCore.register(name, { out });
+    const sel = w.querySelector("[data-pb-ain]"), meter = w.querySelector("[data-pb-ain-meter]");
+    let stream = null, src = null, lvl = 0;
+    async function devices() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      const keep = sel.value, list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+      sel.replaceChildren(new Option("Off", ""), new Option("Default input", "default"), ...list.filter((d) => d.deviceId && d.deviceId !== "default").map((d, i) => new Option(d.label || `Input ${i + 1}`, d.deviceId)));
+      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+    }
+    async function open(id) {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (src) src.disconnect();
+      stream = src = null;
+      if (!id) return;
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { sel.options[0].textContent = "No audio input here"; sel.value = ""; return; }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: id === "default" ? undefined : { exact: id }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } });
+      } catch { sel.value = ""; sel.options[0].textContent = "Input blocked"; return; }
+      await AudioCore.wake();
+      src = ctx.createMediaStreamSource(stream); src.connect(gain);
+      devices();
+    }
+    sel.addEventListener("pointerdown", devices);
+    sel.addEventListener("change", () => open(sel.value));
+    bindKnobs(w, name, { "ain-gain": (v) => { const g = Math.pow(v / 50, 2); gain.gain.setTargetAtTime(g, ctx.currentTime, 0.02); return g ? `${(20 * Math.log10(g)).toFixed(0)} dB` : "-inf"; } });
+    (function draw() {
+      requestAnimationFrame(draw);
+      if (w.hidden || !meter.clientWidth) return;
+      ana.getFloatTimeDomainData(td2);
+      let pk = 0; for (const x of td2) pk = Math.max(pk, Math.abs(x));
+      const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 48) / 48)); lvl = Math.max(lv, lvl * 0.9);
+      const W = (meter.width = meter.clientWidth * 2), H = (meter.height = meter.clientHeight * 2), segs = 16, g = meter.getContext("2d"), sw = (W - 4) / segs;
+      g.fillStyle = "#0c0c10"; g.fillRect(0, 0, W, H);
+      for (let k = 0; k < segs; k++) { const on = (k + 1) / segs <= lvl + 0.001, hot = k >= segs - 2; g.fillStyle = on ? (hot ? "#ff3b2f" : "#34d058") : hot ? "rgba(255,59,47,0.14)" : "rgba(52,208,88,0.12)"; g.fillRect(2 + k * sw + 1, 2, sw - 2, H - 4); }
+    })();
+  }
+  AudioCore.defineType("Audio In", initAudioIn);
   AudioCore.defineType("Delay", initDelay);
   AudioCore.defineType("Filter", initFilter);
+  initAudioIn($("[data-pb-win='Audio In']"), "Audio In");
   initDelay($("[data-pb-win='Delay']"), "Delay");
   initFilter($("[data-pb-win='Filter']"), "Filter");
-  const meterA = ctx.createAnalyser(); meterA.fftSize = 1024; AudioCore.master().connect(meterA);
-  bindKnobs($("[data-pb-win='Output']"), "Output", { "out-vol": (v) => { AudioCore.master().gain.setTargetAtTime(Math.pow(v / 100, 2) * 1.5, ctx.currentTime, 0.02); return `${v}%`; } });
+  // Output: a fader for the master and a stereo meter
+  const mSplit = ctx.createChannelSplitter(2), meterLR = [ctx.createAnalyser(), ctx.createAnalyser()];
+  meterLR.forEach((a, i) => { a.fftSize = 1024; mSplit.connect(a, i); }); AudioCore.master().connect(mSplit);
+  {
+    const slot = $("[data-pb-ofader]"), cap = slot.firstElementChild, hidden = $("[data-pb-outvol]"), shown = $("[data-pb-outval]");
+    let vol = 80;
+    const setVol = (v, from) => {
+      vol = Math.round(Math.max(0, Math.min(100, v)));
+      const g = Math.pow(vol / 100, 2) * 1.5;
+      AudioCore.master().gain.setTargetAtTime(g, ctx.currentTime, 0.02);
+      cap.style.bottom = `calc(${vol}% - ${vol / 100} * 0.9rem)`; slot.setAttribute("aria-valuenow", vol);
+      shown.textContent = g ? `${(20 * Math.log10(g)).toFixed(1)} dB` : "-inf";
+      if (from !== "input") hidden.value = vol;
+      val.Output = { "out-vol": vol };
+    };
+    knobs.Output = { "out-vol": { set: (v) => setVol(v), get: () => vol } };
+    setVol(80);
+    let drag = null;
+    slot.addEventListener("pointerdown", (e) => { e.preventDefault(); slot.setPointerCapture(e.pointerId); const r = slot.getBoundingClientRect(); drag = { y: e.clientY, v: e.target === cap ? vol : ((r.bottom - e.clientY) / r.height) * 100, h: r.height }; setVol(drag.v); });
+    slot.addEventListener("pointermove", (e) => { if (drag) setVol(drag.v + ((drag.y - e.clientY) / drag.h) * 100); });
+    ["pointerup", "pointercancel"].forEach((t) => slot.addEventListener(t, () => { drag = null; }));
+    slot.addEventListener("dblclick", () => setVol(80));
+    slot.addEventListener("wheel", (e) => { e.preventDefault(); setVol(vol - Math.sign(e.deltaY) * 3); }, { passive: false });
+    slot.addEventListener("keydown", (e) => { const d = { ArrowUp: 2, ArrowDown: -2 }[e.key]; if (d) { e.preventDefault(); setVol(vol + d); } });
+    slot.addEventListener("ac-set", (e) => setVol(e.detail * 100));
+    hidden.addEventListener("input", () => setVol(+hidden.value, "input")); // saved patches set it through here
+  }
 
   // ---------- hardware MIDI: a keyboard or controller in, a synth or DAW out ----------
   const inSel = $("[data-pb-midiin]"), outSel = $("[data-pb-midiout]"), inAct = $("[data-pb-midiin-act]"), outAct = $("[data-pb-midiout-act]");
@@ -222,7 +289,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     w.querySelectorAll("[aria-labelledby]").forEach((e) => e.removeAttribute("aria-labelledby"));
     space.append(w); setupWindow(name, w);
     const init = AudioCore.types[type];
-    if (init) init(type === "Delay" || type === "Filter" ? w : w.querySelector(ROOT_SEL), name);
+    if (init) init(type === "Delay" || type === "Filter" || type === "Audio In" ? w : w.querySelector(ROOT_SEL), name);
     if (opened) w.querySelectorAll("[data-roomverb]").forEach((r) => r.dispatchEvent(new Event("ac-open")));
     return w;
   }
@@ -276,19 +343,18 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     if (prefs.cables === "rope") { syncRopes(); if (full) wake(); }
     const add = (from, to, kind, color) => {
       const key = `${kind}|${from}|${to}`;
-      let d, hit = "";
+      let d;
       if (prefs.cables === "grid") {
         const a = jackPos(jackEl(ATTR[kind][0], from)), b = jackPos(jackEl(ATTR[kind][1], to)); if (!a || !b) return;
         const rt = sig === routedFor && routes[key];
         d = rt ? roundedPath(rt) : curve(a, b);
-        if (rt && rt.length > 3) hit = roundedPath(rt.slice(1, -1));
       } else {
         const rope = ropes.get(key); if (!rope || !rope.on) return;
-        d = smooth(rope.p); if (rope.p.length > 4) hit = smooth(rope.p.slice(1, -1));
+        d = smooth(rope.p);
       }
       const lit = (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
       if (prefs.show === "hover" && !lit) return;
-      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>${hit ? `<path class="pb__hit" d="${hit}" data-k="${key}"/>` : ""}`);
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
@@ -656,26 +722,50 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     }
   });
 
-  // ---------- output meter ----------
-  const mc = $("[data-pb-meter]"), mg = mc.getContext("2d"), td = new Float32Array(1024);
-  let lv = 0;
+  // ---------- output meter: stereo LEDs, green, yellow, red at the top ----------
+  const mc = $("[data-pb-meter]"), mg = mc.getContext("2d"), td = new Float32Array(1024), lvs = [0, 0];
   (function meter() {
     requestAnimationFrame(meter);
-    meterA.getFloatTimeDomainData(td);
-    let pk = 0; for (const v of td) pk = Math.max(pk, Math.abs(v));
-    const x = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 48) / 48));
-    lv = x > lv ? x : lv * 0.92 + x * 0.08;
-    const W = (mc.width = mc.clientWidth * 2), H = (mc.height = mc.clientHeight * 2);
-    mg.fillStyle = "rgba(255,255,255,0.06)"; mg.fillRect(0, 0, W, H);
-    const g = mg.createLinearGradient(0, H, 0, 0); g.addColorStop(0, "#2ecc71"); g.addColorStop(0.75, "#f1c40f"); g.addColorStop(0.95, "#ff4d4d");
-    mg.fillStyle = g; mg.fillRect(0, H * (1 - lv), W, H * lv);
+    const W = (mc.width = mc.clientWidth * 2), H = (mc.height = mc.clientHeight * 2), segs = 24, pad = 3, gap = 3, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs;
+    mg.clearRect(0, 0, W, H);
+    for (let ch = 0; ch < 2; ch++) {
+      meterLR[ch].getFloatTimeDomainData(td);
+      let pk = 0; for (const v of td) pk = Math.max(pk, Math.abs(v));
+      const x = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 48) / 48));
+      lvs[ch] = x > lvs[ch] ? x : lvs[ch] * 0.92 + x * 0.08;
+      for (let k = 0; k < segs; k++) {
+        const on = (k + 1) / segs <= lvs[ch] + 0.001, col = k >= segs - 3 ? "255,59,47" : k >= segs - 7 ? "255,206,56" : "52,208,88";
+        mg.fillStyle = on ? `rgb(${col})` : `rgba(${col},0.12)`;
+        mg.fillRect(pad + ch * (cw + gap), H - pad - (k + 1) * sh + 1, cw, sh - 2);
+      }
+    }
   })();
 
   // ---------- unplugging: double-click a cable ----------
+  // which cable is under the pointer, by distance to the line as drawn (the cable layer itself takes no clicks)
+  function cableNear(x, y, within = 7) {
+    let best = null, bd = within;
+    for (const [kind, list] of [["audio", cables], ["midi", midi]]) for (const [f, t] of list) {
+      const k = `${kind}|${f}|${t}`, rope = ropes.get(k), pts = prefs.cables === "rope" ? rope && rope.on && rope.p : routes[k];
+      if (!pts || pts.length < 4) continue;
+      for (let i = 1; i < pts.length - 2; i++) {
+        const [ax, ay] = pts[i], [bx, by] = pts[i + 1], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L));
+        const d = Math.hypot(x - (ax + u * dx), y - (ay + u * dy));
+        if (d < bd) { bd = d; best = k; }
+      }
+    }
+    return best;
+  }
   let lastHit = { k: "", t: 0 };
-  over.addEventListener("pointerdown", (e) => {
-    const h = e.target.closest(".pb__hit"); if (!h) return;
-    const now = performance.now(), k = h.dataset.k;
+  space.addEventListener("pointermove", (e) => {
+    if (e.buttons || learning) return;
+    const r = space.getBoundingClientRect(), k = cableNear(e.clientX - r.left, e.clientY - r.top);
+    space.classList.toggle("is-on-cable", !!k);
+  }, { passive: true });
+  space.addEventListener("pointerdown", (e) => {
+    if (learning || e.target.closest(".pb__jack, .pb__menu, .pb__win-head")) return;
+    const r = space.getBoundingClientRect(), k = cableNear(e.clientX - r.left, e.clientY - r.top); if (!k) { lastHit = { k: "", t: 0 }; return; }
+    const now = performance.now();
     if (lastHit.k === k && now - lastHit.t < 450) {
       const [kind, from, to] = k.split("|"), list = kind === "midi" ? midi : cables, i = list.findIndex(([f, t]) => f === from && t === to);
       if (i >= 0) { remember(); list.splice(i, 1); patchSel.value = "custom"; apply(); }
@@ -719,7 +809,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   window.addEventListener("resize", drawMap);
 
   // ---------- MIDI learn: any knob, fader, button or menu, from any controller ----------
-  const MKEY = "patchbay-midimap", CTL = "[data-ac-knob], [data-knob], [role=slider], button, select";
+  const MKEY = "patchbay-midimap", CTL = "[data-ac-knob], [data-knob], [role=slider], button, select, input[type=range]";
   let maps = {};
   try { maps = JSON.parse(localStorage.getItem(MKEY) || "{}"); } catch {}
   const saveMaps = () => localStorage.setItem(MKEY, JSON.stringify(maps));
@@ -734,8 +824,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   };
   const lastV = {};
   function drive(el, id, v) {
-    if (el.matches("[data-ac-knob], [data-knob]")) {
-      const inp = el.querySelector("input"), lo = +inp.min || 0, hi = inp.max === "" ? 100 : +inp.max, st = +inp.step || 1, nv = Math.round((lo + v * (hi - lo)) / st) * st;
+    if (el.matches("[data-ac-knob], [data-knob], input[type=range]")) {
+      const inp = el.tagName === "INPUT" ? el : el.querySelector("input"), lo = +inp.min || 0, hi = inp.max === "" ? 100 : +inp.max, st = +inp.step || 1, nv = Math.round((lo + v * (hi - lo)) / st) * st;
       if (+inp.value !== nv) { inp.value = nv; inp.dispatchEvent(new Event("input", { bubbles: true })); inp.dispatchEvent(new Event("change", { bubbles: true })); }
     } else if (el.matches("[role=slider]")) el.dispatchEvent(new CustomEvent("ac-set", { detail: v }));
     else if (el.tagName === "SELECT") { const i = Math.min(el.options.length - 1, Math.floor(v * el.options.length)); if (el.selectedIndex !== i) { el.selectedIndex = i; el.dispatchEvent(new Event("change", { bubbles: true })); } }

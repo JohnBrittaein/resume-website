@@ -58,11 +58,11 @@ const pbknob = (name, label, value, attr = "data-pb-knob", valAttr = "data-pb-va
     </label>`;
 const ATTR = { "audio-in": "data-pb-in", "audio-out": "data-pb-out", "midi-in": "data-pb-min", "midi-out": "data-pb-mout" };
 const port = (kind, dir, name) => html`<button class="pb__jack pb__jack--${dir} pb__jack--${kind}" type="button" ${ATTR[kind + "-" + dir]}="${name}" aria-label="${name} ${kind === "midi" ? "MIDI " : ""}${dir}put" title="${kind === "midi" ? "MIDI " : "Audio "}${dir}"></button>`;
-const win = (name, { type = name, ins = [], outs = [], body = "", closable = true, sends = false }) => html`<div class="pb__win" data-pb-win="${name}" data-pb-type="${type}">
+const win = (name, { type = name, ins = [], outs = [], body = "", closable = true, sends = false, settings = false }) => html`<div class="pb__win" data-pb-win="${name}" data-pb-type="${type}">
     <div class="pb__win-head" data-pb-drag>
       <span class="pb__ports">${ins.map((k) => port(k, "in", name))}</span>
       <span class="pb__win-name">${name}<i class="pb__dot" data-pb-live="${name}"></i></span>
-      <span class="pb__ctl"><button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold ${name}">\u2013</button>${closable ? html`<button class="pb__ctl-b" type="button" data-pb-close aria-label="Close ${name}">\u00d7</button>` : ""}</span>
+      <span class="pb__ctl">${settings ? html`<button class="pb__ctl-b pb__ctl-set" type="button" data-mod-set aria-pressed="false" aria-label="${name} settings" title="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.4"/><path d="M8.6 2.5h2.8l.4 2.1 1.5.8 2-.8 1.4 2.4-1.6 1.4v1.7l1.6 1.4-1.4 2.4-2-.8-1.5.8-.4 2.1H8.6l-.4-2.1-1.5-.8-2 .8-1.4-2.4 1.6-1.4V9.2L3.3 7.8l1.4-2.4 2 .8 1.5-.8z"/></svg></button>` : ""}<button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold ${name}">\u2013</button>${closable ? html`<button class="pb__ctl-b" type="button" data-pb-close aria-label="Close ${name}">\u00d7</button>` : ""}</span>
       <span class="pb__ports">${sends ? html`<button class="pb__jack pb__jack--out pb__jack--audio pb__jack--send" type="button" data-pb-out="${name} Send" aria-label="${name} send output" title="Send"></button>` : ""}${outs.map((k) => port(k, "out", name))}</span>
     </div>
     <div class="pb__win-body">${body}</div>
@@ -134,7 +134,7 @@ const tapePanel = (mode) => html`<div class="mt mt--${mode}" data-tape="${url("/
         <button class="tape__key tape__key--mon" type="button" data-tape-mon aria-pressed="false" title="Monitor">MON</button>
         <button class="tape__key" type="button" data-tape-eject title="Eject">\u23cf</button>
       </div>
-      <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}
+      <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}</div>
         <div class="tape__aux">
           <button class="tape__ico" type="button" data-tape-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
           ${mode === "multi" ? html`<button class="tape__ico" type="button" data-tape-bounce title="Bounce" aria-label="Bounce the mix to a new track"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v4l5 4 5-4V3"/><path d="M10 11v6"/><path d="m7 14 3 3 3-3"/></svg></button>` : ""}
@@ -145,21 +145,22 @@ const tapePanel = (mode) => html`<div class="mt mt--${mode}" data-tape="${url("/
           <button class="tape__ico" type="button" data-tape-in aria-pressed="false" title="Loop in" aria-label="Loop in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4H5v12h3"/><path d="m10 7 4 3-4 3"/></svg></button>
           <button class="tape__ico" type="button" data-tape-out aria-pressed="false" title="Loop out" aria-label="Loop out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4h3v12h-3"/><path d="m10 7-4 3 4 3"/></svg></button>
         </div>
-      </div>
     </div>
   </div>`;
+const audioInBody = () => html`<div class="pb__ain"><select class="rv__select" data-pb-ain aria-label="Audio input"><option value="">Off</option><option value="default">Default input</option></select>${pbknob("ain-gain", "Gain", 50)}<canvas class="pb__ain-meter" data-pb-ain-meter aria-hidden="true"></canvas></div>`;
 const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-mix", "Mix", 35)}</div>`;
 const filterBody = () => html`<div class="pb__knobs"><select class="rv__select pb__ftype" data-pb-ftype aria-label="Filter type"><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select>${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}</div>`;
 // modules there can be more than one of: each has a template the page makes new windows from
 const MODULES = {
+  "Audio In": { outs: ["audio"], body: audioInBody },
   Sequencer: { outs: ["midi"], body: (n) => seqPanel(n) },
   Resynth: { ins: ["midi"], outs: ["midi", "audio"], body: () => synthSection() },
   "Wind Generator": { outs: ["audio"], body: () => windSection() },
   Roomverb: { ins: ["audio"], outs: ["audio"], body: () => roomverbSection() },
   Delay: { ins: ["audio"], outs: ["audio"], body: delayBody },
   Filter: { ins: ["audio"], outs: ["audio"], body: filterBody },
-  Multitrack: { ins: ["audio"], outs: ["audio"], sends: true, body: () => tapePanel("multi") },
-  Cassette: { ins: ["audio"], outs: ["audio"], body: () => tapePanel("cassette") },
+  Multitrack: { ins: ["audio"], outs: ["audio"], sends: true, settings: true, body: () => tapePanel("multi") },
+  Cassette: { ins: ["audio"], outs: ["audio"], settings: true, body: () => tapePanel("cassette") },
 };
 const modWin = (type, name = type) => win(name, { type, ...MODULES[type], body: MODULES[type].body(name) });
 
@@ -187,6 +188,7 @@ ${pageHead({ title: "Patchy Lab" })}
     <svg class="pb__cables pb__cables--top" data-pb-cables-top aria-hidden="true"></svg>
     ${modWin("Sequencer")}
     ${win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
+    ${modWin("Audio In")}
     ${modWin("Delay")}
     ${modWin("Filter")}
     ${modWin("Resynth")}
@@ -195,7 +197,12 @@ ${pageHead({ title: "Patchy Lab" })}
     ${modWin("Multitrack")}
     ${win("MIDI In", { outs: ["midi"], body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiin aria-label="MIDI input device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiin-act></i></div>` })}
     ${win("MIDI Out", { ins: ["midi"], body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiout aria-label="MIDI output device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiout-act></i></div>` })}
-    ${win("Output", { ins: ["audio"], closable: false, body: html`<div class="pb__knobs">${pbknob("out-vol", "Volume", 80)}<canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas></div>` })}
+    ${win("Output", { ins: ["audio"], closable: false, body: html`<div class="pb__out">
+      <div class="mt__slot pb__oslot" data-pb-ofader tabindex="0" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80"><i class="mt__cap"></i></div>
+      <canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas>
+      <output class="pb__outval mono" data-pb-outval></output>
+      <input type="range" min="0" max="100" value="80" data-default="80" data-pb-outvol aria-label="Volume level" hidden>
+    </div>` })}
   </div>
   ${Object.keys(MODULES).map((t) => html`<template data-pb-tpl="${t}">${modWin(t, "__PBNAME__")}</template>`)}
 </div>`;

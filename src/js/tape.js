@@ -5,6 +5,9 @@
 // real rewind. Patching a track's output jack takes it off the mix (a direct out). The Recorder's own
 // input feeds any armed track that has no cable of its own.
 // Cassette: the same deck with one track and no strips, a tape recorder and tape-colour insert on its own.
+// Each deck has settings of its own (the gear in its title bar): look (dark or cream), tape type (normal,
+// chrome, metal: how hard it saturates and how bright it is), noise reduction (less hiss, a softer top),
+// count-in bars, click level and pre-roll (with a region set, recording starts that far before the In point).
 // Digital extras: undo, bounce to a new track, sync with the patch bay transport, overdub (layer onto a
 // track instead of replacing it), a count-in and a click at the transport tempo, a loop region (in and out
 // points; recording inside a region punches in and out there), a send per track to its own jack, a WAV
@@ -16,7 +19,12 @@ function initTape(root, instName) {
   const CASSETTE = root.dataset.tapeMode === "cassette";
   const ctx = AudioCore.ctx(), SR = ctx.sampleRate;
   const $ = (s) => root.querySelector(s), $$ = (s) => [...root.querySelectorAll(s)];
-  const REW = 9, UNDO_DEPTH = 8;
+  const REW = 9, UNDO_DEPTH = 8, TRACK_COLORS = ["#d9452b", "#f0b429", "#3fa463", "#3878c7"];
+  const PAL = {
+    dark: { shell: "#2b2a27", edge: "#0d0c0b", label: "#ece4d2", stripes: true, win: "#0e0d0c", reel: "#4a3c31", hub: "#d9d3c4", box: "#0e0d0c", bar: "#4a4640" },
+    cream: { shell: "#4a3a2c", edge: "#2c2118", label: "#e9dfc4", stripes: false, win: "#1e1610", reel: "#6b5a48", hub: "#f3ead2", box: "#2a1d12", bar: "#6b5a48" },
+  };
+  const pal = () => (root.closest(".tape-cream") ? PAL.cream : PAL.dark);
 
   // ---------- master: the mix through the tape ----------
   const mainIn = ctx.createGain(), mix = ctx.createGain(), duck = ctx.createGain();
@@ -43,6 +51,9 @@ function initTape(root, instName) {
   // ---------- state ----------
   const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
   let overdub = false, countIn = false, clickOn = false, region = null;
+  const opts = { look: "dark", tapeType: "normal", nr: "off", countBars: 1, clickLevel: 60, preroll: 0 };
+  const TAPE_TYPE = { normal: { k: 1, hf: 0 }, chrome: { k: 0.8, hf: 2500 }, metal: { k: 0.6, hf: 4500 } };
+  const NR = { off: { hiss: 1, hf: 0 }, b: { hiss: 0.35, hf: -1500 }, c: { hiss: 0.15, hf: -2500 } };
   let restored = false, tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
   let srcs = [], startT = 0, startPos = 0, rec = null, undo = [], tapeName = localStorage.getItem("patchbay-tape-name:" + NAME) || "Side A";
   const tn = (i) => `${NAME} T${i}`, name = (t) => tn(tracks.indexOf(t) + 1);
@@ -78,8 +89,8 @@ function initTape(root, instName) {
     t.sendG = ctx.createGain(); t.sendG.gain.value = 0; t.gate.connect(t.sendG); if (sendBus) t.sendG.connect(sendBus);
     t.mixSend = ctx.createGain(); t.gate.connect(t.mixSend).connect(mix);
     t.out = ctx.createGain(); t.gate.connect(t.out);
-    t.ana = ctx.createAnalyser(); t.ana.fftSize = 512; t.n.fader.connect(t.ana);
-    t.inAna = ctx.createAnalyser(); t.inAna.fftSize = 512; t.inSum.connect(t.inAna);
+    const pair = (node) => { const sp = ctx.createChannelSplitter(2), a = [ctx.createAnalyser(), ctx.createAnalyser()]; a.forEach((x, i) => { x.fftSize = 512; sp.connect(x, i); }); node.connect(sp); return a; };
+    t.ana = pair(t.n.pan); t.inAna = pair(t.inSum);
     return t;
   }
   function dropTrack(t) {
@@ -112,10 +123,10 @@ function initTape(root, instName) {
     rate = 0.5 + tape.speed / 100;
     const w = tape.wow / 100;
     wowG.gain.value = rate * 0.006 * w; flutG.gain.value = rate * 0.0025 * w;
-    hissG.gain.setTargetAtTime(Math.pow(tape.hiss / 100, 2) * 0.05 * (state === "play" || state === "rec" || monitor ? 1 : 0), ctx.currentTime, 0.03);
-    tLp.frequency.value = 7000 + (1 - tape.drive / 100) * 6000;
+    hissG.gain.setTargetAtTime(Math.pow(tape.hiss / 100, 2) * 0.05 * NR[opts.nr].hiss * (state === "play" || state === "rec" || monitor ? 1 : 0), ctx.currentTime, 0.03);
+    tLp.frequency.value = Math.max(2500, 7000 + (1 - tape.drive / 100) * 6000 + TAPE_TYPE[opts.tapeType].hf + NR[opts.nr].hf);
     duck.gain.setTargetAtTime(state === "rew" ? 0.3 : 1, ctx.currentTime, 0.02);
-    tShape.curve = driveCurve(tape.drive);
+    tShape.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k);
   }
   function driveCurve(d) {
     const k = 1 + (d / 100) * 6, n = 1024, c = new Float32Array(n);
@@ -231,9 +242,11 @@ function initTape(root, instName) {
     const armed = tracks.filter((t) => t.set.arm);
     for (const t of armed) if (!t.cap) { t.cap = new AudioWorkletNode(ctx, "tape-cap", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); t.inSum.connect(t.cap); t.cap.connect(sink); }
     // a bar of clicks first, if Count-in is on
-    const beat = 60 / AudioCore.transport().bpm, pre = countIn ? 4 * beat : 0;
+    const beat = 60 / AudioCore.transport().bpm, beats = countIn ? 4 * opts.countBars : 0, pre = beats * beat;
+    // pre-roll: from a stop with a region set, start a little before the In point (the take punches in there)
+    if (state !== "play" && opts.preroll && region && region.b > region.a + 0.05 && dir > 0) pos = Math.max(0, region.a - opts.preroll);
     const from = state === "play" ? curPos() + dir * (0.06 + pre) * rate : pos, when = ctx.currentTime + 0.06 + pre, frame = Math.round(when * SR);
-    for (let i = 0; i < (countIn ? 4 : 0); i++) blip(when - pre + i * beat, i === 0);
+    for (let i = 0; i < beats; i++) blip(when - pre + i * beat, i % 4 === 0);
     if (dir < 0 && from <= 0.05) return;
     rec = { from, dir, rate, frame, overdub, region: region && region.b > region.a + 0.05 ? { ...region } : null, takes: armed.map((t) => ({ t, chunks: [] })) };
     for (const k of rec.takes) { k.t.cap.port.onmessage = (e) => k.chunks.push(e.data); k.t.cap.port.postMessage(frame); }
@@ -270,11 +283,40 @@ function initTape(root, instName) {
     }, 120);
   }
 
+  // ---------- the deck's settings (the gear in its title bar) ----------
+  function buildSettings() {
+    const w = root.closest(".pb__win"), btn = w && w.querySelector("[data-mod-set]");
+    const applyLook = () => { if (w) w.classList.toggle("tape-cream", opts.look === "cream"); };
+    applyLook();
+    if (!btn) return;
+    const seg = (k, list) => `<div class="pb__seg" data-o="${k}">${list.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div>`;
+    const menu = document.createElement("div");
+    menu.className = "pb__set pb__set--mod"; menu.hidden = true;
+    menu.innerHTML = `
+      <div class="pb__set-row"><span>Look</span>${seg("look", [["dark", "Dark"], ["cream", "Cream"]])}</div>
+      <div class="pb__set-row"><span>Tape</span>${seg("tapeType", [["normal", "Normal"], ["chrome", "Chrome"], ["metal", "Metal"]])}</div>
+      <div class="pb__set-row"><span>Noise reduction</span>${seg("nr", [["off", "Off"], ["b", "B"], ["c", "C"]])}</div>
+      <div class="pb__set-row"><span>Count-in</span>${seg("countBars", [["1", "1 bar"], ["2", "2 bars"]])}</div>
+      <div class="pb__set-row"><span>Click level</span><input type="range" min="0" max="100" data-o="clickLevel" aria-label="${NAME} click level"></div>
+      <div class="pb__set-row"><span>Pre-roll</span>${seg("preroll", [["0", "Off"], ["1", "1 s"], ["2", "2 s"]])}</div>`;
+    w.append(menu);
+    const sync2 = () => { menu.querySelectorAll(".pb__seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(opts[g.dataset.o]))))); menu.querySelector("[data-o=clickLevel]").value = opts.clickLevel; };
+    menu.addEventListener("click", (e) => {
+      const b = e.target.closest(".pb__seg button"); if (!b) return;
+      const k = b.parentElement.dataset.o; opts[k] = k === "countBars" || k === "preroll" ? +b.dataset.v : b.dataset.v;
+      sync2(); applyLook(); applyTape(); saveSet();
+    });
+    menu.querySelector("[data-o=clickLevel]").addEventListener("input", (e) => { opts.clickLevel = +e.target.value; saveSet(); });
+    btn.addEventListener("click", () => { menu.hidden = !menu.hidden; btn.setAttribute("aria-pressed", String(!menu.hidden)); if (!menu.hidden) sync2(); });
+    document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute("aria-pressed", "false"); } });
+  }
+
   // ---------- click ----------
   function blip(at, accent) {
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.value = accent ? 1760 : 1180; o.type = "triangle";
-    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.22, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    const lv = Math.max(0.0002, (opts.clickLevel / 100) * (accent ? 0.5 : 0.32));
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(lv, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
     o.connect(g).connect(AudioCore.master()); o.start(at); o.stop(at + 0.06);
   }
   const clicked = new Set();
@@ -296,9 +338,9 @@ function initTape(root, instName) {
     let wo = null, fo = null;
     if (master) {
       const sh = oc.createWaveShaper(), lp = oc.createBiquadFilter(), hp = oc.createBiquadFilter(), g = oc.createGain(), out = oc.createGain();
-      sh.curve = driveCurve(tape.drive); sh.oversample = "2x"; lp.type = "lowpass"; lp.Q.value = 0.5; lp.frequency.value = tLp.frequency.value; hp.type = "highpass"; hp.frequency.value = 45; g.gain.value = 0.9;
+      sh.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k); sh.oversample = "2x"; lp.type = "lowpass"; lp.Q.value = 0.5; lp.frequency.value = tLp.frequency.value; hp.type = "highpass"; hp.frequency.value = 45; g.gain.value = 0.9;
       bus.connect(sh).connect(lp).connect(hp).connect(g).connect(out); tail = out;
-      const hs = oc.createBufferSource(), hg = oc.createGain(); hs.buffer = nb; hs.loop = true; hg.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05; hs.connect(hg).connect(out); hs.start();
+      const hs = oc.createBufferSource(), hg = oc.createGain(); hs.buffer = nb; hs.loop = true; hg.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05 * NR[opts.nr].hiss; hs.connect(hg).connect(out); hs.start();
       const w = tape.wow / 100;
       wo = oc.createGain(); fo = oc.createGain(); wo.gain.value = r * 0.006 * w; fo.gain.value = r * 0.0025 * w;
       const o1 = oc.createOscillator(), o2 = oc.createOscillator(); o1.frequency.value = 0.55; o2.frequency.value = 7.3; o1.connect(wo); o2.connect(fo); o1.start(); o2.start();
@@ -340,7 +382,7 @@ function initTape(root, instName) {
   }
 
   // ---------- keeping the tape ----------
-  const saveSet = () => localStorage.setItem("patchbay-tape-set:" + NAME, JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync, overdub, countIn, clickOn, region }));
+  const saveSet = () => localStorage.setItem("patchbay-tape-set:" + NAME, JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync, overdub, countIn, clickOn, region, opts }));
   const idb = () => new Promise((res, rej) => { const q = indexedDB.open("patchy-tape", 1); q.onupgradeneeded = () => q.result.createObjectStore("t"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   let saveT = 0;
   function saveAudio() {
@@ -436,7 +478,7 @@ function initTape(root, instName) {
     if (!stripsEl) return;
     stripsEl.innerHTML = tracks.map((t, i) => {
       const s = t.set, nm = tn(i + 1);
-      return `<div class="mt__strip" data-mt="${i}">
+      return `<div class="mt__strip" data-mt="${i}" style="--tc: ${TRACK_COLORS[i % 4]}">
         <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num${t.len ? " has" : ""}">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
         <button class="mt__arm" type="button" data-mt-arm aria-pressed="${s.arm}" aria-label="Arm ${nm}"></button>
         ${knobHTML("hi", "Hi", s.hi, 50, nm)}${knobHTML("lo", "Lo", s.lo, 50, nm)}${knobHTML("comp", "Comp", s.comp, 0, nm)}${knobHTML("pan", "Pan", s.pan, 50, nm)}${knobHTML("send", "Send", s.send || 0, 0, nm)}
@@ -495,6 +537,16 @@ function initTape(root, instName) {
   const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${String(m).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
   const peakOf = (a, arr) => { a.getFloatTimeDomainData(arr); let p = 0; for (const x of arr) p = Math.max(p, Math.abs(x)); return p; };
   const level = (pk) => Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 24) / 27));
+  // a stereo LED column pair: green, then yellow, red at the top for clipping
+  function ledMeter(c, lv) {
+    const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 16, pad = 2, gap = 2, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs, g = c.getContext("2d");
+    g.clearRect(0, 0, W, H);
+    for (let ch = 0; ch < 2; ch++) for (let k = 0; k < segs; k++) {
+      const on = (k + 1) / segs <= lv[ch] + 0.001, col = k >= segs - 2 ? "255,59,47" : k >= segs - 5 ? "255,206,56" : "52,208,88";
+      g.fillStyle = on ? `rgb(${col})` : `rgba(${col},0.13)`;
+      g.fillRect(pad + ch * (cw + gap), H - pad - (k + 1) * sh + 1, cw, sh - 2);
+    }
+  }
   let spin = 0, vu = 0, lastT = performance.now();
   function frame(now) {
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
@@ -507,16 +559,9 @@ function initTape(root, instName) {
     // strip meters: the input on armed tracks, what the fader passes on the rest
     $$("[data-mt-meter]").forEach((c, i) => {
       const t = tracks[i]; if (!t) return;
-      const pk = Math.max(peakOf(t.ana, tdS), t.set.arm ? peakOf(t.inAna, tdS) : 0), lv = level(pk);
-      t.mv = Math.max(lv, (t.mv || 0) * 0.9);
-      // LEDs in a dark box
-      const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 14, pad = 3, sh = (H - pad * 2) / segs, g = c.getContext("2d");
-      g.fillStyle = "#16110c"; g.fillRect(0, 0, W, H);
-      for (let k = 0; k < segs; k++) {
-        const on = (k + 1) / segs <= t.mv + 0.001, hot = k >= segs - 2;
-        g.fillStyle = on ? (hot ? "#ff3b2f" : "#34d058") : hot ? "rgba(255,59,47,0.14)" : "rgba(52,208,88,0.12)";
-        g.fillRect(pad, H - pad - (k + 1) * sh + 1, W - pad * 2, sh - 2);
-      }
+      t.mv = t.mv || [0, 0];
+      for (let ch = 0; ch < 2; ch++) { const lv = level(Math.max(peakOf(t.ana[ch], tdS), t.set.arm ? peakOf(t.inAna[ch], tdS) : 0)); t.mv[ch] = Math.max(lv, t.mv[ch] * 0.9); }
+      ledMeter(c, t.mv);
     });
   }
 
@@ -525,11 +570,13 @@ function initTape(root, instName) {
     if (W < 200 || H < 80) return;
     if (deck.width !== Math.round(W * dpr) || deck.height !== Math.round(H * dpr)) { deck.width = Math.round(W * dpr); deck.height = Math.round(H * dpr); }
     dg.setTransform(dpr, 0, 0, dpr, 0, 0); dg.clearRect(0, 0, W, H);
+    const P = pal();
     const cw = Math.min(W - 16, 230), ch = Math.min(H - 30, cw * 0.58), cx = 8, cy = 8;
-    dg.fillStyle = "#4a3a2c"; dg.beginPath(); dg.roundRect(cx, cy, cw, ch, 6); dg.fill();
-    dg.strokeStyle = "#2c2118"; dg.lineWidth = 1.5; dg.stroke();
-    dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.roundRect(cx + 8, cy + 6, cw - 16, ch * 0.24, 3); dg.fill();
-    dg.fillStyle = "#c8102e"; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 4, cw - 16, 3);
+    dg.fillStyle = P.shell; dg.beginPath(); dg.roundRect(cx, cy, cw, ch, 6); dg.fill();
+    dg.strokeStyle = P.edge; dg.lineWidth = 1.5; dg.stroke();
+    dg.fillStyle = P.label; dg.beginPath(); dg.roundRect(cx + 8, cy + 6, cw - 16, ch * 0.24, 3); dg.fill();
+    if (P.stripes) TRACK_COLORS.forEach((col, i) => { dg.fillStyle = col; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 9 + i * 2, cw - 16, 2); });
+    else { dg.fillStyle = "#c8102e"; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 4, cw - 16, 3); }
     labelBox = [cx + 8, cy + 6, cw - 16, ch * 0.24];
     dg.fillStyle = "#2b2219"; dg.font = "italic 600 11px Georgia, 'Times New Roman', serif"; dg.textAlign = "left";
     dg.fillText(tapeName, cx + 14, cy + 6 + ch * 0.16);
@@ -537,13 +584,13 @@ function initTape(root, instName) {
     dg.fillText(Ls ? fmtT(Ls) : "C-60", cx + cw - 14, cy + 6 + ch * 0.16);
     // window with reels; tape moves from the left reel to the right one
     const wy = cy + ch * 0.38, wh = ch * 0.44, wx = cx + cw * 0.14, ww = cw * 0.72;
-    dg.fillStyle = "#1e1610"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
+    dg.fillStyle = P.win; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
     const span = Math.max(Ls, 60), frac = Math.min(1, p / span);
     {
       const my = cy + ch * 0.885, mh = 4, tspan = Math.max(Ls, 1);
       mapBox = [wx, my, ww, mh, tspan];
-      dg.fillStyle = "#2a1f16"; dg.beginPath(); dg.roundRect(wx, my, ww, mh, 2); dg.fill();
-      if (Ls) { dg.fillStyle = "#6b5a48"; dg.fillRect(wx, my, ww * Math.min(1, Ls / tspan), mh); }
+      dg.fillStyle = P.box; dg.beginPath(); dg.roundRect(wx, my, ww, mh, 2); dg.fill();
+      if (Ls) { dg.fillStyle = P.bar; dg.fillRect(wx, my, ww * Math.min(1, Ls / tspan), mh); }
       if (region && region.b > region.a + 0.05) { dg.fillStyle = "rgba(255,179,71,0.75)"; dg.fillRect(wx + (region.a / tspan) * ww, my - 1, ((Math.min(region.b, tspan) - region.a) / tspan) * ww, mh + 2); }
       dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffd27a"; dg.fillRect(wx + Math.min(1, p / tspan) * ww - 1, my - 3, 2, mh + 6);
     }
@@ -552,19 +599,19 @@ function initTape(root, instName) {
     else if (state === "rew") spin -= dt * Math.min(REW, 1.5 + (ctx.currentTime - startT) * 15) * 4;
     [[wx + wh / 2, rl, 1], [wx + ww - wh / 2, rr, 1.3]].forEach(([x, r, f]) => {
       const y = wy + wh / 2;
-      dg.fillStyle = "#6b5a48"; dg.beginPath(); dg.arc(x, y, r, 0, Math.PI * 2); dg.fill();
-      dg.fillStyle = "#f3ead2"; dg.beginPath(); dg.arc(x, y, rMin * 0.8, 0, Math.PI * 2); dg.fill();
+      dg.fillStyle = P.reel; dg.beginPath(); dg.arc(x, y, r, 0, Math.PI * 2); dg.fill();
+      dg.fillStyle = P.hub; dg.beginPath(); dg.arc(x, y, rMin * 0.8, 0, Math.PI * 2); dg.fill();
       dg.strokeStyle = "#3b2f22"; dg.lineWidth = 2;
       for (let k = 0; k < 6; k++) { const a = spin * f * (rMin / Math.max(r, 1)) * 3 + (k * Math.PI) / 3; dg.beginPath(); dg.moveTo(x + Math.cos(a) * rMin * 0.25, y + Math.sin(a) * rMin * 0.25); dg.lineTo(x + Math.cos(a) * rMin * 0.7, y + Math.sin(a) * rMin * 0.7); dg.stroke(); }
     });
     // counter and the square REC lamp
     const lcdX = cx + cw + 10, lcdW0 = W - lcdX - 8, lcdW = lcdW0 - 30;
-    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 26, 3); dg.fill();
+    dg.fillStyle = P.box; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 26, 3); dg.fill();
     dg.save(); dg.shadowColor = state === "rec" ? "rgba(255,90,60,0.8)" : "rgba(255,170,60,0.8)"; dg.shadowBlur = 8;
     dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffb347"; dg.font = "bold 14px ui-monospace, monospace"; dg.textAlign = "center";
     dg.fillText(fmtT(p), lcdX + lcdW / 2, cy + 18); dg.restore();
     const lx = lcdX + lcdW + 8, ly = cy + 3, ls = 20;
-    dg.fillStyle = "#2a1d12"; dg.fillRect(lx - 2, ly - 2, ls + 4, ls + 4);
+    dg.fillStyle = P.box; dg.fillRect(lx - 2, ly - 2, ls + 4, ls + 4);
     dg.save(); if (state === "rec") { dg.shadowColor = "rgba(255,60,30,0.9)"; dg.shadowBlur = 12; }
     const lgr = dg.createLinearGradient(0, ly, 0, ly + ls);
     if (state === "rec") { lgr.addColorStop(0, "#ff8a6a"); lgr.addColorStop(1, "#d6230f"); } else { lgr.addColorStop(0, "#6e2a1c"); lgr.addColorStop(1, "#4a1a10"); }
@@ -572,11 +619,11 @@ function initTape(root, instName) {
     dg.fillStyle = "rgba(255,255,255,0.25)"; dg.fillRect(lx + 2, ly + 2, ls - 4, 4);
     // VU: the deck's output (playback and monitoring), or the armed inputs, whichever is louder
     let pk = peakOf(outA, td);
-    for (const t of tracks) if (t.set.arm) pk = Math.max(pk, peakOf(t.inAna, tdS));
+    for (const t of tracks) if (t.set.arm) pk = Math.max(pk, peakOf(t.inAna[0], tdS), peakOf(t.inAna[1], tdS));
     const lv = level(pk);
     vu += (lv - vu) * (lv > vu ? 0.35 : 0.12);
     const bx = lcdX, by = cy + 34, bw = lcdW0, bh = cy + ch - by;
-    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(bx, by, bw, bh, 4); dg.fill();
+    dg.fillStyle = P.box; dg.beginPath(); dg.roundRect(bx, by, bw, bh, 4); dg.fill();
     const glow = dg.createRadialGradient(bx + bw / 2, by + bh * 0.95, 4, bx + bw / 2, by + bh * 0.7, Math.max(5, bw * 0.75));
     glow.addColorStop(0, "#ffd27a"); glow.addColorStop(0.55, "#f2a03c"); glow.addColorStop(1, "#b9661c");
     dg.fillStyle = glow; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
@@ -593,7 +640,7 @@ function initTape(root, instName) {
     const na = ang(vu);
     dg.save(); dg.shadowColor = "rgba(40,20,5,0.5)"; dg.shadowBlur = 3; dg.shadowOffsetY = 1;
     dg.strokeStyle = "#1a0f08"; dg.lineWidth = 1.6; dg.beginPath(); dg.moveTo(vx, vy); dg.lineTo(vx + Math.cos(na) * (vr - 2), vy + Math.sin(na) * (vr - 2)); dg.stroke(); dg.restore();
-    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.arc(vx, vy, 4, Math.PI, 2 * Math.PI); dg.fill();
+    dg.fillStyle = P.box; dg.beginPath(); dg.arc(vx, vy, 4, Math.PI, 2 * Math.PI); dg.fill();
     const gl = dg.createLinearGradient(0, by, 0, by + bh); gl.addColorStop(0, "rgba(255,255,255,0.22)"); gl.addColorStop(0.4, "rgba(255,255,255,0)");
     dg.fillStyle = gl; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
   }
@@ -606,14 +653,15 @@ function initTape(root, instName) {
   sets.forEach((s) => { const t = makeTrack(s); tracks.push(t); });
   registerAll();
   monitor = saved ? !!saved.monitor : CASSETTE; sync = !!(saved && saved.sync);
-  if (saved) { overdub = !!saved.overdub; countIn = !!saved.countIn; clickOn = !!saved.clickOn; region = saved.region || null; }
+  if (saved) { overdub = !!saved.overdub; countIn = !!saved.countIn; clickOn = !!saved.clickOn; region = saved.region || null; Object.assign(opts, saved.opts || {}); }
+  buildSettings();
   keys.dub.setAttribute("aria-pressed", String(overdub)); keys.count.setAttribute("aria-pressed", String(countIn)); keys.click.setAttribute("aria-pressed", String(clickOn)); showRegion();
   keys.mon.setAttribute("aria-pressed", String(monitor)); keys.sync.setAttribute("aria-pressed", String(sync));
   applyTape(); renderStrips(); applyAll(); loadAudio();
   // saved patches take the whole tape with them: tracks, their settings and the audio
   AudioCore.tapes = AudioCore.tapes || {};
   AudioCore.tapes[NAME] = {
-    get: () => ({ tapeName, monitor, sets: tracks.map((t) => ({ ...t.set })), data: tracks.map((t) => (t.len ? { l: t.l.slice(0, t.len), r: t.r.slice(0, t.len) } : null)) }),
+    get: () => ({ opts: { ...opts }, tapeName, monitor, sets: tracks.map((t) => ({ ...t.set })), data: tracks.map((t) => (t.len ? { l: t.l.slice(0, t.len), r: t.r.slice(0, t.len) } : null)) }),
     set(v) {
       if (!v || !Array.isArray(v.sets) || state === "rec") return;
       restored = true; stop();
@@ -627,6 +675,7 @@ function initTape(root, instName) {
       registerAll(Math.max(0, n0 - tracks.length));
       if (v.tapeName) { tapeName = v.tapeName; localStorage.setItem("patchbay-tape-name:" + NAME, tapeName); }
       monitor = !!v.monitor; keys.mon.setAttribute("aria-pressed", String(monitor));
+      if (v.opts) { Object.assign(opts, v.opts); const w = root.closest(".pb__win"); if (w) w.classList.toggle("tape-cream", opts.look === "cream"); }
       renderStrips(); applyTape(); applyAll(); saveAudio();
     },
   };
