@@ -1,7 +1,7 @@
 // Browser version of the Wind Generator (MUS 4460 Unit 2, Reaktor) on /music/wind-generator/.
 // Pink Noise -> HP 80 Hz -> LP (Body) -> Peak EQ (Air, Openness, Pitch) -> LP 3.5 kHz -> Output,
 // with Turbulence: slow random drift on the main controls, never a repeating loop.
-document.querySelectorAll("[data-wind]").forEach((root) => {
+function initWind(root, NAME = "Wind Generator") {
   const base = root.dataset.wind;
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => [...root.querySelectorAll(s)];
@@ -37,7 +37,7 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
       lim.connect(port);
       lim.connect(split); split.connect(mL, 0); split.connect(mR, 1);
       nodes = { ctx, noise, input, body, peak, out, mL, mR };
-      AudioCore.register("Wind Generator", { out: port });
+      AudioCore.register(NAME, { out: port });
       apply(true);
       return nodes;
     })();
@@ -140,4 +140,6 @@ document.querySelectorAll("[data-wind]").forEach((root) => {
     for (const [k, v] of Object.entries(s)) if (knobs[k]) knobs[k].set(v);
     if (!nodes || !on) onBtn.click();
   });
-});
+}
+AudioCore.defineType("Wind Generator", initWind);
+document.querySelectorAll("[data-wind]").forEach((r) => initWind(r));

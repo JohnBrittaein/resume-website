@@ -3,8 +3,8 @@
 const SCALES = { Major: [0, 2, 4, 5, 7, 9, 11], Minor: [0, 2, 3, 5, 7, 8, 10], Dorian: [0, 2, 3, 5, 7, 9, 10], Pentatonic: [0, 2, 4, 7, 9], Blues: [0, 3, 5, 6, 7, 10], Chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const scaleNote = (scale, root, oct, row) => { const s = SCALES[scale], d = s.length; return 12 * (oct + 1) + root + 12 * Math.floor(row / d) + s[((row % d) + d) % d]; };
-document.querySelectorAll("[data-seq]").forEach((root) => {
-  const NAME = root.dataset.seq || "Sequencer";
+function initSeq(root, name) {
+  const NAME = name || root.dataset.seq || "Sequencer";
   const $ = (s) => root.querySelector(s);
   const STEPS = 16, ROWS = 12;
   const grid = new Uint8Array(STEPS * ROWS); // 0 off, 1 on, 2 accent
@@ -90,4 +90,6 @@ document.querySelectorAll("[data-seq]").forEach((root) => {
     }
   });
   showOct();
-});
+}
+AudioCore.defineType("Sequencer", initSeq);
+document.querySelectorAll("[data-seq]").forEach((r) => initSeq(r));

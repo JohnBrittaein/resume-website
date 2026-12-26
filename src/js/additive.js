@@ -1,7 +1,12 @@
 // Playable additive synth on /music/additive-resynthesis/. Presets come from the
 // MUS 4460 analyzer (public/synth/presets); uploads and mic recordings are analyzed
 // in the browser (public/synth/analyze.js in a worker) and never leave the computer.
-document.querySelectorAll("[data-synth]").forEach((root) => {
+// the computer keyboard plays the Resynth last clicked, when there are several
+let resynthActive = null;
+function initResynth(root, NAME = "Resynth") {
+  if (!resynthActive) resynthActive = root;
+  root.addEventListener("pointerdown", () => { resynthActive = root; }, true);
+  const mine = () => resynthActive === root;
   const base = root.dataset.synth;
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => [...root.querySelectorAll(s)];
@@ -131,7 +136,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
       node = new AudioWorkletNode(ctx, "additive-synth", { outputChannelCount: [2] });
       outNode = ctx.createGain();
       node.connect(outNode);
-      AudioCore.register("Resynth", { out: outNode });
+      AudioCore.register(NAME, { out: outNode });
       const split = ctx.createChannelSplitter(2);
       node.connect(split);
       scopes = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 2048; split.connect(a, c); return a; });
@@ -211,7 +216,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     envT0 = performance.now();
     if (src[0] !== "m") midiSend([0x90 | Math.max(0, (settings.midiCh || 1) - 1), note, velocity]);
     // what is played here goes out the patch bay MIDI jack too (not notes that came in by cable: no loops)
-    if (src[0] !== "q") AudioCore.midi("Resynth", { type: "on", note, vel: velocity });
+    if (src[0] !== "q") AudioCore.midi(NAME, { type: "on", note, vel: velocity });
     wake().then(() => {
       if (!node || held.get(src) !== note) return;
       post({ type: "on", note, velocity });
@@ -227,7 +232,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     const note = held.get(src);
     if (note === undefined) return;
     if (src[0] !== "m") midiSend([0x80 | Math.max(0, (settings.midiCh || 1) - 1), note, 0]);
-    if (src[0] !== "q") AudioCore.midi("Resynth", { type: "off", note });
+    if (src[0] !== "q") AudioCore.midi(NAME, { type: "off", note });
     held.delete(src);
     const top = stack[stack.length - 1];
     const at = stack.lastIndexOf(note);
@@ -586,7 +591,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   }
   undoBtn.addEventListener("click", undo);
   document.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing(e.target) && undoStack.length) { e.preventDefault(); undo(); }
+    if (mine() && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing(e.target) && undoStack.length) { e.preventDefault(); undo(); }
   });
   function changed() {
     renderZones();
@@ -1536,7 +1541,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   // ---------- computer keyboard ----------
   const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.type !== "range" && el.type !== "checkbox";
   document.addEventListener("keydown", (e) => {
-    if (!settings.qwerty || e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
+    if (!mine() || !settings.qwerty || e.repeat || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return;
     if (e.code === "KeyZ" || e.code === "KeyX") { shiftOctave(e.code === "KeyZ" ? -1 : 1); return; }
     const i = KEYCODES.indexOf(e.code);
     if (i < 0) return;
@@ -1926,7 +1931,7 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
   restore();
   select("cello");
   // MIDI from other modules (the patch bay's sequencer and color studio)
-  AudioCore.register("Resynth", {
+  AudioCore.register(NAME, {
     midiOut: true,
     midiIn(m) {
       if (m.type === "on") noteOn("q" + m.note, m.note, m.vel || 100);
@@ -1935,4 +1940,6 @@ document.querySelectorAll("[data-synth]").forEach((root) => {
     },
   });
   root.classList.add("is-ready");
-});
+}
+AudioCore.defineType("Resynth", initResynth);
+document.querySelectorAll("[data-synth]").forEach((r) => initResynth(r));

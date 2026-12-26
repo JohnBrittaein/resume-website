@@ -1,44 +1,67 @@
-// Patch bay on /lab/patch-bay/: every module is a window in a workspace, with its jacks in its
-// title bar. Audio cables run between audio jacks and MIDI cables between MIDI jacks; AudioCore
-// does the routing. Windows can be dragged anywhere; the layout and patches are kept in this browser.
+// Patchy Lab on /lab/patch-bay/: every module is a window in a workspace with its jacks in its title bar
+// (a Multitrack has a pair on each track). Audio cables run between audio jacks and MIDI cables between
+// MIDI jacks; AudioCore does the routing. Click a jack for a list of everything it can connect to, or drag
+// from it. Cables run under the windows so they never cover a control; hovering a window brings its
+// cables up. Windows move, fold and close; + Module adds another of most modules (each module type has an
+// init(root, name) and a template on the page). Layout, instances and the current patch stay in this browser.
 document.querySelectorAll("[data-patchbay]").forEach((bar) => {
-  const space = document.querySelector("[data-pb-space]"), svg = space.querySelector("[data-pb-cables]");
+  const space = document.querySelector("[data-pb-space]"), under = space.querySelector("[data-pb-cables]"), over = space.querySelector("[data-pb-cables-top]");
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
+  const GAP = 14, LKEY = "patchbay-layout-3", CKEY = "patchbay-current";
+  // the order windows are packed in, roughly the way signal flows
+  const ORDER = ["Sequencer", "AV Color", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Multitrack", "Cassette", "Output", "Roomverb"];
+  const WIDTH = { Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const MULTI = new Set(["Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
+  const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
+  const jackName = (j) => j.dataset.pbOut || j.dataset.pbIn || j.dataset.pbMout || j.dataset.pbMin;
+  const isOutJack = (j) => "pbOut" in j.dataset || "pbMout" in j.dataset;
+  const kindOf = (j) => ("pbOut" in j.dataset || "pbIn" in j.dataset ? "audio" : "midi");
 
-  // ---------- utilities ----------
-  const dIn = ctx.createGain(), dOut = ctx.createGain(), dDry = ctx.createGain(), dWet = ctx.createGain();
-  const mono = ctx.createGain(); mono.channelCount = 1; mono.channelCountMode = "explicit";
-  const dl = ctx.createDelay(2), dr = ctx.createDelay(2), fbL = ctx.createGain(), fbR = ctx.createGain(), merge = ctx.createChannelMerger(2);
-  dIn.connect(dDry).connect(dOut);
-  dIn.connect(mono).connect(dl);
-  dl.connect(fbL).connect(dr); dr.connect(fbR).connect(dl);
-  dl.connect(merge, 0, 0); dr.connect(merge, 0, 1); merge.connect(dWet).connect(dOut);
-  const fIn = ctx.createGain(), biq = ctx.createBiquadFilter(), fOut = ctx.createGain();
-  fIn.connect(biq).connect(fOut);
-  AudioCore.register("Delay", { in: dIn, out: dOut });
-  AudioCore.register("Filter", { in: fIn, out: fOut });
+  // ---------- Delay, Filter, Output ----------
+  const knobs = {}, val = {}, filters = {};
+  function bindKnobs(w, name, set) {
+    knobs[name] = knobs[name] || {}; val[name] = val[name] || {};
+    w.querySelectorAll("[data-pb-knob]").forEach((el) => {
+      const k = el.dataset.pbKnob, out = el.querySelector("output");
+      knobs[name][k] = AudioCore.knob(el, (v) => { val[name][k] = v; out.textContent = set[k](v); });
+      val[name][k] = knobs[name][k].get(); out.textContent = set[k](val[name][k]);
+    });
+  }
+  function initDelay(w, name) {
+    const dIn = ctx.createGain(), dOut = ctx.createGain(), dDry = ctx.createGain(), dWet = ctx.createGain();
+    const mono = ctx.createGain(); mono.channelCount = 1; mono.channelCountMode = "explicit";
+    const dl = ctx.createDelay(2), dr = ctx.createDelay(2), fbL = ctx.createGain(), fbR = ctx.createGain(), merge = ctx.createChannelMerger(2);
+    dIn.connect(dDry).connect(dOut); dIn.connect(mono).connect(dl);
+    dl.connect(fbL).connect(dr); dr.connect(fbR).connect(dl);
+    dl.connect(merge, 0, 0); dr.connect(merge, 0, 1); merge.connect(dWet).connect(dOut);
+    AudioCore.register(name, { in: dIn, out: dOut });
+    bindKnobs(w, name, {
+      "delay-time": (v) => { const t = lerpExp(0.03, 1.2, v / 100); dl.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05); dr.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05); return `${Math.round(t * 1000)} ms`; },
+      "delay-fb": (v) => { const g = (v / 100) * 0.9; fbL.gain.value = g; fbR.gain.value = g; return `${v}%`; },
+      "delay-mix": (v) => { const m = v / 100; dDry.gain.value = Math.cos((m * Math.PI) / 2); dWet.gain.value = Math.sin((m * Math.PI) / 2); return `${v}%`; },
+    });
+  }
+  function initFilter(w, name) {
+    const fIn = ctx.createGain(), biq = ctx.createBiquadFilter(), fOut = ctx.createGain();
+    fIn.connect(biq).connect(fOut);
+    AudioCore.register(name, { in: fIn, out: fOut });
+    bindKnobs(w, name, {
+      "filter-cut": (v) => { const f = lerpExp(40, 18000, v / 100); biq.frequency.setTargetAtTime(f, ctx.currentTime, 0.02); return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} k`; },
+      "filter-res": (v) => { biq.Q.value = lerpExp(0.5, 18, v / 100); return `${v}%`; },
+    });
+    const sel = w.querySelector("[data-pb-ftype]");
+    sel.addEventListener("change", () => { biq.type = sel.value; val[name].ftype = sel.value; });
+    biq.type = sel.value; val[name].ftype = sel.value; filters[name] = { sel, biq };
+  }
+  AudioCore.defineType("Delay", initDelay);
+  AudioCore.defineType("Filter", initFilter);
+  initDelay($("[data-pb-win='Delay']"), "Delay");
+  initFilter($("[data-pb-win='Filter']"), "Filter");
   const meterA = ctx.createAnalyser(); meterA.fftSize = 1024; AudioCore.master().connect(meterA);
-  const val = {}, knobs = {};
-  const set = {
-    "delay-time": (v) => { const t = lerpExp(0.03, 1.2, v / 100); dl.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05); dr.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05); return `${Math.round(t * 1000)} ms`; },
-    "delay-fb": (v) => { const g = (v / 100) * 0.9; fbL.gain.value = g; fbR.gain.value = g; return `${v}%`; },
-    "delay-mix": (v) => { const m = v / 100; dDry.gain.value = Math.cos((m * Math.PI) / 2); dWet.gain.value = Math.sin((m * Math.PI) / 2); return `${v}%`; },
-    "filter-cut": (v) => { const f = lerpExp(40, 18000, v / 100); biq.frequency.setTargetAtTime(f, ctx.currentTime, 0.02); return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} k`; },
-    "filter-res": (v) => { biq.Q.value = lerpExp(0.5, 18, v / 100); return `${v}%`; },
-    "out-vol": (v) => { AudioCore.master().gain.setTargetAtTime(Math.pow(v / 100, 2) * 1.5, ctx.currentTime, 0.02); return `${v}%`; },
-  };
-  $$("[data-pb-knob]").forEach((el) => {
-    const name = el.dataset.pbKnob, out = document.querySelector(`[data-pb-val="${name}"]`);
-    knobs[name] = AudioCore.knob(el, (v) => { val[name] = v; out.textContent = set[name](v); });
-    val[name] = knobs[name].get(); out.textContent = set[name](val[name]);
-  });
-  const ftype = $("[data-pb-ftype]");
-  ftype.addEventListener("change", () => { biq.type = ftype.value; });
-  biq.type = ftype.value;
-  // the Recorder is its own module (tape.js)
+  bindKnobs($("[data-pb-win='Output']"), "Output", { "out-vol": (v) => { AudioCore.master().gain.setTargetAtTime(Math.pow(v / 100, 2) * 1.5, ctx.currentTime, 0.02); return `${v}%`; } });
 
   // ---------- hardware MIDI: a keyboard or controller in, a synth or DAW out ----------
   const inSel = $("[data-pb-midiin]"), outSel = $("[data-pb-midiout]"), inAct = $("[data-pb-midiin-act]"), outAct = $("[data-pb-midiout-act]");
@@ -91,155 +114,242 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   AudioCore.onTransport((t) => { playBtn.setAttribute("aria-pressed", String(t.playing)); playBtn.textContent = t.playing ? "Stop" : "Play"; bpmIn.value = Math.round(t.bpm); });
 
   // ---------- windows ----------
-  const wins = Object.fromEntries($$("[data-pb-win]").map((w) => [w.dataset.pbWin, w]));
-  const GAP = 14;
-  let z = 10;
-  // default arrangement: rows of windows; a column entry stacks windows in one slot
-  const ROWS = [
-    [["Sequencer", 500], ["AV Color", 430], [["MIDI In", "MIDI Out", "Output"], "rest"]],
-    [["Resynth", "full"]],
-    [["Wind Generator", 600], [["Delay", "Filter"], "rest"]],
-    [["Recorder", "full"]],
-    [["Roomverb", "full"]],
-  ];
-  function defaultLayout() {
-    const W = space.clientWidth, pos = {};
-    if (W < 900) { let y = 0; for (const n of Object.keys(wins)) { pos[n] = { x: 0, y, w: W }; wins[n].style.width = W + "px"; y += wins[n].offsetHeight + GAP; } return pos; }
-    let y = 0;
-    for (const row of ROWS) {
-      const fixed = row.reduce((s, [, w]) => s + (typeof w === "number" ? w : 0), 0), rest = W - fixed - GAP * (row.length - 1);
-      let x = 0, rowH = 0;
-      for (const [names, w0] of row) {
-        const w = w0 === "full" ? W : w0 === "rest" ? rest : w0, list = Array.isArray(names) ? names : [names];
-        let yy = y;
-        for (const n of list) { wins[n].style.width = w + "px"; pos[n] = { x, y: yy, w }; yy += wins[n].offsetHeight + GAP; }
-        rowH = Math.max(rowH, yy - y - GAP); x += w + GAP;
-      }
-      y += rowH + GAP;
-    }
-    return pos;
-  }
-  let layout = null;
-  try { layout = JSON.parse(localStorage.getItem("patchbay-layout-2") || "null"); } catch {}
-  function place(pos) {
-    let bottom = 0;
-    for (const [n, p] of Object.entries(pos)) {
-      const w = wins[n]; if (!w) continue;
-      w.style.width = p.w + "px"; w.style.left = p.x + "px"; w.style.top = p.y + "px";
-    }
-    for (const w of Object.values(wins)) bottom = Math.max(bottom, w.offsetTop + w.offsetHeight);
-    space.style.height = bottom + GAP + "px";
+  const wins = {};
+  let z = 10, layout = { wins: {}, over: false };
+  try { const s = JSON.parse(localStorage.getItem(LKEY) || "null"); if (s && s.wins) layout = s; } catch {}
+  const narrow = () => space.clientWidth < 900;
+  const saveLayout = () => localStorage.setItem(LKEY, JSON.stringify(layout));
+  const st = (n) => (layout.wins[n] = layout.wins[n] || {});
+  const shown = () => Object.keys(wins).filter((n) => !wins[n].hidden);
+  function fit() {
+    let b = 0;
+    for (const w of Object.values(wins)) if (!w.hidden) b = Math.max(b, w.offsetTop + w.offsetHeight);
+    space.style.height = b + GAP + "px";
     draw();
   }
-  function ensureLayout() {
-    if (!layout || Object.keys(wins).some((n) => !layout[n]) || space.clientWidth < 900) layout = defaultLayout();
-    place(layout);
-  }
-  $("[data-pb-reset]").addEventListener("click", () => { localStorage.removeItem("patchbay-layout-2"); layout = defaultLayout(); place(layout); });
-  // drag a window by its title bar
-  Object.entries(wins).forEach(([n, w]) => {
+  function setupWindow(name, w) {
+    wins[name] = w; st(name).type = w.dataset.pbType;
     const head = w.querySelector("[data-pb-drag]");
     head.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".pb__jack") || space.clientWidth < 900) return;
+      if (e.target.closest(".pb__jack, button") || narrow()) return;
       e.preventDefault(); head.setPointerCapture(e.pointerId);
       w.style.zIndex = ++z;
       const sx = e.clientX, sy = e.clientY, ox = w.offsetLeft, oy = w.offsetTop;
       const move = (ev) => {
         const x = Math.max(0, Math.min(space.clientWidth - w.offsetWidth, Math.round((ox + ev.clientX - sx) / 10) * 10));
         const y = Math.max(0, Math.round((oy + ev.clientY - sy) / 10) * 10);
-        w.style.left = x + "px"; w.style.top = y + "px";
-        layout[n] = { ...layout[n], x, y };
-        let bottom = 0; for (const v of Object.values(wins)) bottom = Math.max(bottom, v.offsetTop + v.offsetHeight);
-        space.style.height = bottom + GAP + "px";
-        draw();
+        put(name, x, y); fit();
       };
-      const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); localStorage.setItem("patchbay-layout-2", JSON.stringify(layout)); };
+      const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); saveLayout(); };
       head.addEventListener("pointermove", move); head.addEventListener("pointerup", up);
     });
-    new ResizeObserver(() => { if (layout) { let bottom = 0; for (const v of Object.values(wins)) bottom = Math.max(bottom, v.offsetTop + v.offsetHeight); space.style.height = bottom + GAP + "px"; draw(); } }).observe(w);
-  });
+    const fold = w.querySelector("[data-pb-fold]"), close = w.querySelector("[data-pb-close]");
+    fold.addEventListener("click", () => { const f = !w.classList.contains("is-folded"); w.classList.toggle("is-folded", f); fold.setAttribute("aria-pressed", String(f)); st(name).fold = f; saveLayout(); fit(); });
+    if (close) close.addEventListener("click", () => closeWin(name));
+    w.addEventListener("pointerenter", () => { hot = name; draw(); });
+    w.addEventListener("pointerleave", () => { if (hot === name) { hot = null; draw(); } });
+    new ResizeObserver(() => fit()).observe(w);
+  }
+  function sizeWin(n, W) {
+    const w = wins[n], pref = WIDTH[w.dataset.pbType] || 400;
+    w.style.maxWidth = W + "px";
+    if (narrow()) { w.style.width = W + "px"; return W; }
+    if (pref === "auto") { w.style.width = "max-content"; return w.offsetWidth; }
+    const wd = pref === "full" ? W : Math.min(pref, W);
+    w.style.width = wd + "px";
+    return wd;
+  }
+  function put(n, x, y) {
+    wins[n].style.left = x + "px"; wins[n].style.top = y + "px";
+    if (!narrow()) Object.assign(st(n), { x, y });
+  }
+  // the highest free spot (then the leftmost) where a window of this size fits
+  function spot(wd, h, placed, W) {
+    const xs = [0, ...placed.map((r) => r.x + r.w + GAP)].filter((x) => x + wd <= W + 0.5), ys = [0, ...placed.map((r) => r.y + r.h + GAP)];
+    let best = null;
+    for (const y of ys) for (const x of xs) {
+      if (best && (y > best.y || (y === best.y && x >= best.x))) continue;
+      if (placed.some((r) => x < r.x + r.w + GAP && r.x < x + wd + GAP && y < r.y + r.h + GAP && r.y < y + h + GAP)) continue;
+      best = { x, y };
+    }
+    return best || { x: 0, y: Math.max(0, ...placed.map((r) => r.y + r.h + GAP)) };
+  }
+  const rect = (n) => ({ x: wins[n].offsetLeft, y: wins[n].offsetTop, w: wins[n].offsetWidth, h: wins[n].offsetHeight });
+  const rank = (n) => { const t = wins[n].dataset.pbType, i = ORDER.indexOf(t), m = n.match(/ (\d+)$/); return (i < 0 ? 99 : i) * 100 + (m && n !== t ? +m[1] : 1); };
+  function tidy() {
+    const W = space.clientWidth, placed = [];
+    for (const n of shown().sort((a, b) => rank(a) - rank(b))) {
+      const wd = sizeWin(n, W), h = wins[n].offsetHeight;
+      const p = narrow() ? { x: 0, y: placed.reduce((m, r) => Math.max(m, r.y + r.h + GAP), 0) } : spot(wd, h, placed, W);
+      put(n, p.x, p.y); placed.push({ x: p.x, y: p.y, w: wd, h });
+    }
+    fit(); saveLayout();
+  }
+  function placeNew(n) {
+    const W = space.clientWidth, wd = sizeWin(n, W), h = wins[n].offsetHeight;
+    const placed = shown().filter((m) => m !== n).map(rect);
+    const p = narrow() ? { x: 0, y: placed.reduce((m, r) => Math.max(m, r.y + r.h + GAP), 0) } : spot(wd, h, placed, W);
+    put(n, p.x, p.y); wins[n].style.zIndex = ++z; fit(); saveLayout();
+  }
+  function restoreLayout() {
+    for (const [n, w] of Object.entries(wins)) { const s = layout.wins[n] || {}; w.hidden = !!s.hidden; w.classList.toggle("is-folded", !!s.fold); w.querySelector("[data-pb-fold]").setAttribute("aria-pressed", String(!!s.fold)); }
+    const W = space.clientWidth, known = shown().filter((n) => layout.wins[n] && layout.wins[n].x != null);
+    if (narrow() || !known.length) return tidy();
+    for (const n of known) { sizeWin(n, W); put(n, Math.min(layout.wins[n].x, Math.max(0, W - wins[n].offsetWidth)), layout.wins[n].y); }
+    shown().filter((n) => !known.includes(n)).forEach(placeNew);
+    fit();
+  }
+  // ---------- instances ----------
+  const freeName = (type) => { if (!wins[type]) return type; let i = 2; while (wins[`${type} ${i}`]) i++; return `${type} ${i}`; };
+  function instantiate(type, name) {
+    const tpl = document.querySelector(`template[data-pb-tpl="${type}"]`); if (!tpl || wins[name]) return wins[name] || null;
+    const box = document.createElement("div"); box.innerHTML = tpl.innerHTML.split("__PBNAME__").join(name);
+    const w = box.firstElementChild;
+    w.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
+    w.querySelectorAll("[aria-labelledby]").forEach((e) => e.removeAttribute("aria-labelledby"));
+    space.append(w); setupWindow(name, w);
+    const init = AudioCore.types[type];
+    if (init) init(type === "Delay" || type === "Filter" ? w : w.querySelector(ROOT_SEL), name);
+    if (opened) w.querySelectorAll("[data-roomverb]").forEach((r) => r.dispatchEvent(new Event("ac-open")));
+    return w;
+  }
+  function show(n) { wins[n].hidden = false; st(n).hidden = false; placeNew(n); fillAdd(); }
+  function openType(type) {
+    let n = Object.keys(wins).find((k) => wins[k].dataset.pbType === type && wins[k].hidden);
+    if (n) show(n);
+    else if (MULTI.has(type)) { n = freeName(type); instantiate(type, n); placeNew(n); fillAdd(); }
+    if (n) wins[n].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function closeWin(n) {
+    const w = wins[n], mine = new Set([...w.querySelectorAll(".pb__jack")].map(jackName));
+    w.hidden = true; st(n).hidden = true;
+    cables = cables.filter(([f, t]) => !mine.has(f) && !mine.has(t)); midi = midi.filter(([f, t]) => !mine.has(f) && !mine.has(t));
+    if (menuJack && w.contains(menuJack)) closeMenu();
+    patchSel.value = "custom"; apply(); fit(); saveLayout(); fillAdd();
+  }
+  const addSel = $("[data-pb-add]");
+  function fillAdd() {
+    const types = ORDER.filter((t) => MULTI.has(t) || Object.values(wins).some((w) => w.dataset.pbType === t && w.hidden));
+    addSel.replaceChildren(new Option("+ Module", ""), ...types.map((t) => new Option(t, t)));
+    addSel.value = "";
+  }
+  addSel.addEventListener("change", () => { const t = addSel.value; addSel.value = ""; if (t) openType(t); });
+  $("[data-pb-tidy]").addEventListener("click", tidy);
+  const wiresBtn = $("[data-pb-wires]");
+  wiresBtn.addEventListener("click", () => { layout.over = !layout.over; wiresBtn.setAttribute("aria-pressed", String(layout.over)); saveLayout(); draw(); });
+  wiresBtn.setAttribute("aria-pressed", String(!!layout.over));
 
   // ---------- cables ----------
   const COLORS = ["#ffb070", "#8fd3ff", "#b8f07a", "#ff8fb8", "#ffe27a", "#9ff0e0"];
   const MIDI_COLOR = "#c792ff";
-  let cables = [], midi = [];
-  const jackPos = (sel) => {
-    const el = document.querySelector(sel); if (!el) return null;
+  let cables = [], midi = [], temp = null, hot = null, menuJack = null;
+  const ATTR = { audio: ["data-pb-out", "data-pb-in"], midi: ["data-pb-mout", "data-pb-min"] };
+  const jackEl = (attr, n) => space.querySelector(`[${attr}="${CSS.escape(n)}"]`);
+  const jackPos = (el) => {
+    if (!el || el.closest(".pb__win[hidden]")) return null;
     const r = el.getBoundingClientRect(), rr = space.getBoundingClientRect();
     return [r.left - rr.left + r.width / 2, r.top - rr.top + r.height / 2];
   };
+  const ptr = (e) => { const r = space.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   // cables leave outputs to the right and enter inputs from the left, sagging a little; the bends stay inside the workspace
   const curve = ([x1, y1], [x2, y2]) => { const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(x2 - x1) * 0.45)), sag = 40 + Math.abs(x2 - x1) * 0.06, c1 = Math.min(W - 4, x1 + dx), c2 = Math.max(4, x2 - dx); return `M ${x1} ${y1} C ${c1} ${y1 + sag}, ${c2} ${y2 + sag}, ${x2} ${y2}`; };
-  let temp = null;
   function draw() {
-    svg.setAttribute("viewBox", `0 0 ${space.clientWidth} ${space.clientHeight}`);
-    const parts = [];
-    cables.forEach(([from, to], i) => {
-      const a = jackPos(`[data-pb-out="${from}"]`), b = jackPos(`[data-pb-in="${to}"]`); if (!a || !b) return;
-      const d = curve(a, b);
-      parts.push(`<path class="pb__cable" d="${d}" stroke="${COLORS[i % COLORS.length]}"/><path class="pb__cable-hit" d="${d}" data-kind="audio" data-i="${i}"><title>${from} to ${to}</title></path>`);
-    });
-    midi.forEach(([from, to], i) => {
-      const a = jackPos(`[data-pb-mout="${from}"]`), b = jackPos(`[data-pb-min="${to}"]`); if (!a || !b) return;
-      const d = curve(a, b);
-      parts.push(`<path class="pb__cable pb__cable--midi" d="${d}" stroke="${MIDI_COLOR}"/><path class="pb__cable-hit" d="${d}" data-kind="midi" data-i="${i}"><title>MIDI: ${from} to ${to}</title></path>`);
-    });
-    if (temp) parts.push(`<path class="pb__cable pb__cable--temp" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : "#efe6cd"}"/>`);
-    svg.innerHTML = parts.join("");
-    const used = (attr, list, idx) => (n) => list.some((c) => c[idx] === n);
-    $$("[data-pb-out]").forEach((j) => j.classList.toggle("is-used", used("", cables, 0)(j.dataset.pbOut)));
-    $$("[data-pb-in]").forEach((j) => j.classList.toggle("is-used", used("", cables, 1)(j.dataset.pbIn)));
-    $$("[data-pb-mout]").forEach((j) => j.classList.toggle("is-used", used("", midi, 0)(j.dataset.pbMout)));
-    $$("[data-pb-min]").forEach((j) => j.classList.toggle("is-used", used("", midi, 1)(j.dataset.pbMin)));
-    const live = AudioCore.modules();
-    $$("[data-pb-live]").forEach((d) => d.classList.toggle("is-on", d.dataset.pbLive === "Output" || live.includes(d.dataset.pbLive)));
-  }
-  function apply() { AudioCore.setCables(cables, midi); draw(); }
-  // cables never block the controls under them: to unplug one, click (or drag out of) the input it goes into
-  const startCable = (j, kind, fromName) => (e) => {
-    e.preventDefault(); e.stopPropagation(); AudioCore.wake(); openInstruments();
-    const from = fromName || (kind === "midi" ? j.dataset.pbMout : j.dataset.pbOut), rr = space.getBoundingClientRect();
-    temp = { kind, a: jackPos(kind === "midi" ? `[data-pb-mout="${from}"]` : `[data-pb-out="${from}"]`), b: [e.clientX - rr.left, e.clientY - rr.top] }; draw();
-    // near the top or bottom of the window the page scrolls, so a cable can reach a jack that is off screen
-    let lastEv = e, scrolling = 0;
-    const scrollTick = () => {
-      const y = lastEv.clientY, edge = 70, v = y < edge ? -(edge - y) / 3 : y > innerHeight - edge ? (y - (innerHeight - edge)) / 3 : 0;
-      if (v) { window.scrollBy(0, v); const r2 = space.getBoundingClientRect(); temp.b = [lastEv.clientX - r2.left, lastEv.clientY - r2.top]; draw(); }
-      scrolling = requestAnimationFrame(scrollTick);
+    const W = space.clientWidth, H = space.clientHeight;
+    under.setAttribute("viewBox", `0 0 ${W} ${H}`); over.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const lo = [], hi = [];
+    const hotJacks = hot && wins[hot] ? new Set([...wins[hot].querySelectorAll(".pb__jack")].map(jackName)) : null, menuName = menuJack ? jackName(menuJack) : null;
+    const add = (from, to, kind, color) => {
+      const a = jackPos(jackEl(ATTR[kind][0], from)), b = jackPos(jackEl(ATTR[kind][1], to)); if (!a || !b) return;
+      const lit = layout.over || (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${curve(a, b)}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
     };
-    scrolling = requestAnimationFrame(scrollTick);
-    const move = (ev) => { lastEv = ev; const r2 = space.getBoundingClientRect(); temp.b = [ev.clientX - r2.left, ev.clientY - r2.top]; draw(); };
+    cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
+    midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
+    if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : "#efe6cd"}"/>`);
+    under.innerHTML = lo.join(""); over.innerHTML = hi.join("");
+    const used = new Set([...cables, ...midi].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
+    space.querySelectorAll(".pb__jack").forEach((j) => j.classList.toggle("is-used", used.has(`${isOutJack(j) ? "o" : "i"}:${jackName(j)}`)));
+    const live = AudioCore.modules();
+    space.querySelectorAll("[data-pb-live]").forEach((d) => d.classList.toggle("is-on", d.dataset.pbLive === "Output" || live.includes(d.dataset.pbLive)));
+  }
+  function apply() {
+    AudioCore.setCables(cables, midi); draw();
+    localStorage.setItem(CKEY, JSON.stringify({ sel: patchSel.value, cables, midi }));
+  }
+  const connect = (kind, from, to) => {
+    const list = kind === "midi" ? midi : cables;
+    if (!from || !to || from === to || list.some(([f, t]) => f === from && t === to)) return;
+    list.push([from, to]); patchSel.value = "custom";
+  };
+  // a click on a jack opens its list; a drag draws a cable (out of an input: moves or unplugs the cable in it)
+  space.addEventListener("pointerdown", (e) => {
+    const j = e.target.closest(".pb__jack"); if (!j) return;
+    e.preventDefault(); e.stopPropagation(); AudioCore.wake(); openInstruments();
+    const sx = e.clientX, sy = e.clientY;
+    const end = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); };
+    const mv = (ev) => { if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return; end(); closeMenu(); dragFrom(j, ev); };
+    const up = () => { end(); if (menuJack === j) closeMenu(); else openMenu(j); };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+  });
+  function dragFrom(j, e) {
+    const kind = kindOf(j), name = jackName(j);
+    if (isOutJack(j)) return startCable(kind, name, null, e);
+    const list = kind === "midi" ? midi : cables, i = list.map((c) => c[1]).lastIndexOf(name);
+    if (i >= 0) { const from = list.splice(i, 1)[0][0]; patchSel.value = "custom"; apply(); return startCable(kind, from, null, e); }
+    startCable(kind, null, name, e);
+  }
+  function startCable(kind, from, to, e) {
+    const fwd = from != null, fixed = jackPos(jackEl(ATTR[kind][fwd ? 0 : 1], fwd ? from : to));
+    if (!fixed) return;
+    temp = { kind, a: fwd ? fixed : ptr(e), b: fwd ? ptr(e) : fixed };
+    const seek = ATTR[kind][fwd ? 1 : 0];
+    space.dataset.seek = seek; draw();
+    // near the top or bottom of the window the page scrolls, so a cable can reach a jack that is off screen
+    let last = e, raf = 0;
+    const follow = () => { const p = ptr(last); if (fwd) temp.b = p; else temp.a = p; draw(); };
+    const tick = () => {
+      const y = last.clientY, edge = 70, v = y < edge ? -(edge - y) / 3 : y > innerHeight - edge ? (y - (innerHeight - edge)) / 3 : 0;
+      if (v) { window.scrollBy(0, v); follow(); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const move = (ev) => { last = ev; follow(); };
     const up = (ev) => {
-      cancelAnimationFrame(scrolling);
+      cancelAnimationFrame(raf);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-      const tgt = document.elementFromPoint(ev.clientX, ev.clientY), jack = tgt && tgt.closest(kind === "midi" ? "[data-pb-min]" : "[data-pb-in]");
-      temp = null;
-      if (jack) {
-        const to = kind === "midi" ? jack.dataset.pbMin : jack.dataset.pbIn, list = kind === "midi" ? midi : cables;
-        if (to !== from && !list.some(([f, t]) => f === from && t === to)) { list.push([from, to]); patchSel.value = "custom"; }
-      }
+      const tgt = document.elementFromPoint(ev.clientX, ev.clientY), jack = tgt && tgt.closest(`[${seek}]`);
+      temp = null; delete space.dataset.seek;
+      if (jack) connect(kind, fwd ? from : jack.getAttribute(seek), fwd ? jack.getAttribute(seek) : to);
       apply();
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
-  };
-  // pulling a cable out of an input: it follows the pointer; let go on another input to move it, anywhere else to unplug
-  const pullCable = (j, kind) => (e) => {
-    const to = kind === "midi" ? j.dataset.pbMin : j.dataset.pbIn, list = kind === "midi" ? midi : cables;
-    let i = -1;
-    for (let k = list.length - 1; k >= 0; k--) if (list[k][1] === to) { i = k; break; }
-    if (i < 0) return;
-    const from = list.splice(i, 1)[0][0];
-    apply(); patchSel.value = "custom";
-    startCable(null, kind, from)(e);
-  };
-  space.addEventListener("pointerdown", (e) => {
-    const j = e.target.closest(".pb__jack"); if (!j) return;
-    if (j.dataset.pbOut) startCable(j, "audio")(e);
-    else if (j.dataset.pbMout) startCable(j, "midi")(e);
-    else if (j.dataset.pbIn) pullCable(j, "audio")(e);
-    else if (j.dataset.pbMin) pullCable(j, "midi")(e);
+  }
+  // the jack list: everything this jack can connect to, ticked where a cable already runs
+  const menu = document.createElement("div"); menu.className = "pb__menu"; menu.hidden = true; space.append(menu);
+  function openMenu(j) { menuJack = j; renderMenu(); }
+  function closeMenu() { if (!menuJack) return; menu.hidden = true; menuJack = null; draw(); }
+  function renderMenu() {
+    const j = menuJack, out = isOutJack(j), kind = kindOf(j), me = jackName(j), attr = ATTR[kind][out ? 1 : 0];
+    const names = [...new Set([...space.querySelectorAll(`[${attr}]`)].filter((e) => !e.closest(".pb__win[hidden]")).map((e) => e.getAttribute(attr)))].filter((n) => n !== me);
+    const list = kind === "midi" ? midi : cables, has = (n) => list.some(([f, t]) => (out ? f === me && t === n : f === n && t === me));
+    menu.innerHTML = `<p class="pb__menu-h">${me} ${kind === "midi" ? "MIDI " : ""}${out ? "out \u2192" : "in \u2190"}</p>` +
+      (names.length ? names.map((n) => `<button type="button" class="pb__menu-i" data-n="${n}" aria-pressed="${has(n)}">${n}</button>`).join("") : `<p class="pb__menu-h">\u2014</p>`);
+    menu.hidden = false;
+    const r = j.getBoundingClientRect(), s = space.getBoundingClientRect(), mw = menu.offsetWidth;
+    menu.style.left = Math.max(0, Math.min(r.left - s.left + r.width / 2 - mw / 2, s.width - mw)) + "px";
+    menu.style.top = r.bottom - s.top + 6 + "px";
+    draw();
+  }
+  menu.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-n]"); if (!b || !menuJack) return;
+    const out = isOutJack(menuJack), kind = kindOf(menuJack), me = jackName(menuJack), n = b.dataset.n, list = kind === "midi" ? midi : cables;
+    const [from, to] = out ? [me, n] : [n, me], i = list.findIndex(([f, t]) => f === from && t === to);
+    if (i >= 0) { list.splice(i, 1); patchSel.value = "custom"; } else connect(kind, from, to);
+    apply(); renderMenu();
   });
-  // a Recorder track was removed: its cables go, the ones after it move up a number
+  document.addEventListener("pointerdown", (e) => { if (menuJack && !e.target.closest(".pb__menu, .pb__jack")) closeMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+  // a Multitrack track was removed: its cables go, the ones after it move up a number
   document.addEventListener("pb-rename", (e) => {
     const map = e.detail, mv = (n) => (n in map ? map[n] : n);
     cables = cables.map(([f, t]) => [mv(f), mv(t)]).filter(([f, t]) => f && t);
@@ -253,16 +363,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   document.addEventListener("pointerdown", () => { AudioCore.wake(); openInstruments(); }, { once: true });
   AudioCore.onChange(draw);
-  window.addEventListener("resize", () => { if (space.clientWidth < 900 || !layout) layout = defaultLayout(); place(layout); });
+  window.addEventListener("resize", () => { if (narrow()) tidy(); else fit(); });
 
   // ---------- patches ----------
   const BUILT = {
-    "Sequenced Resynth": { cables: [["Recorder", "Output"], ["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["AV Color", "Output"]], midi: [["Sequencer", "Resynth"]] },
-    "AV Color plays Resynth": { cables: [["Recorder", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["AV Color", "Resynth"]], knobs: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } },
-    "Sequencer jumps AV Color": { cables: [["Recorder", "Output"], ["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
-    "Storm outside": { cables: [["Recorder", "Output"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { "filter-cut": 45, "filter-res": 30 } },
-    "Straight out": { cables: [["Recorder", "Output"], ["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
-    "Record everything": { cables: [["Recorder", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Recorder"]], midi: [["Sequencer", "Resynth"]] },
+    "Sequenced Resynth": { cables: [["Multitrack", "Output"], ["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["AV Color", "Output"]], midi: [["Sequencer", "Resynth"]] },
+    "AV Color plays Resynth": { cables: [["Multitrack", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["AV Color", "Resynth"]], knobs: { Delay: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } } },
+    "Sequencer jumps AV Color": { cables: [["Multitrack", "Output"], ["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
+    "Storm outside": { cables: [["Multitrack", "Output"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 30 } } },
+    "Straight out": { cables: [["Multitrack", "Output"], ["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
+    "Record everything": { cables: [["Multitrack", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Multitrack"]], midi: [["Sequencer", "Resynth"]] },
   };
   const patchSel = $("[data-pb-patch]");
   let mine = [];
@@ -276,22 +386,40 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     );
     patchSel.value = value; patchSel.dataset.current = value;
   }
-  function load(p) {
-    cables = (p.cables || []).map((c) => c.slice()); midi = (p.midi || []).map((c) => c.slice());
-    for (const [k, v] of Object.entries(p.knobs || {})) if (knobs[k]) knobs[k].set(v);
-    if (p.ftype) { ftype.value = p.ftype; biq.type = p.ftype; }
+  const rename = (n) => (n === "Recorder" ? "Multitrack" : n); // patches saved before the Recorder became the Multitrack
+  const winOf = (n) => { const j = space.querySelector(`[data-pb-out="${CSS.escape(n)}"], [data-pb-in="${CSS.escape(n)}"], [data-pb-mout="${CSS.escape(n)}"], [data-pb-min="${CSS.escape(n)}"]`); return j && j.closest("[data-pb-win]"); };
+  // a patch can bring back closed windows and make the extra instances it uses
+  function ensure(n) {
+    const w = winOf(n);
+    if (w) { if (w.hidden) show(w.dataset.pbWin); return true; }
+    const m = n.match(/^(.+?) (\d+)$/);
+    if (m && MULTI.has(m[1])) { instantiate(m[1], n); placeNew(n); fillAdd(); return true; }
+    return false;
+  }
+  function setVal(inst, k, v) {
+    if (k === "ftype") { const f = filters[inst]; if (f) { f.sel.value = v; f.biq.type = v; val[inst].ftype = v; } }
+    else if (knobs[inst] && knobs[inst][k]) knobs[inst][k].set(v);
+  }
+  function load(p, reveal = true) {
+    const fix = (list) => (list || []).map(([f, t]) => [rename(f), rename(t)]).filter(([f, t]) => (reveal ? ensure(f) && ensure(t) : (winOf(f) && !winOf(f).hidden) && (winOf(t) && !winOf(t).hidden)));
+    cables = fix(p.cables); midi = fix(p.midi);
+    for (const [k, v] of Object.entries(p.knobs || {})) {
+      if (v && typeof v === "object") for (const [kk, vv] of Object.entries(v)) setVal(k, kk, vv);
+      else setVal(k.startsWith("delay") ? "Delay" : k.startsWith("filter") ? "Filter" : "Output", k, v);
+    }
+    if (p.ftype) setVal("Filter", "ftype", p.ftype);
     apply();
   }
   patchSel.addEventListener("change", () => {
     const v = patchSel.value, cur = patchSel.dataset.current;
-    if (v.startsWith("b:")) { load(BUILT[v.slice(2)]); fill(v); return; }
-    if (v.startsWith("u:")) { const p = mine.find((x) => x.name === v.slice(2)); if (p) load(p); fill(v); return; }
+    if (v.startsWith("b:")) { fill(v); load(BUILT[v.slice(2)]); return; }
+    if (v.startsWith("u:")) { const p = mine.find((x) => x.name === v.slice(2)); fill(v); if (p) load(p); return; }
     if (v === "custom") return;
     patchSel.value = cur;
     if (v === "save") {
       const name = (prompt("Patch name", cur && cur.startsWith("u:") ? cur.slice(2) : "") || "").trim();
       if (!name) return;
-      const p = { name, cables: cables.map((c) => c.slice()), midi: midi.map((c) => c.slice()), knobs: { ...val }, ftype: ftype.value };
+      const p = { name, cables: cables.map((c) => c.slice()), midi: midi.map((c) => c.slice()), knobs: JSON.parse(JSON.stringify(val)) };
       const at = mine.findIndex((x) => x.name === name);
       if (at >= 0) mine[at] = p; else mine.push(p);
       localStorage.setItem("patchbay-patches", JSON.stringify(mine)); fill("u:" + name);
@@ -316,8 +444,19 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     mg.fillStyle = g; mg.fillRect(0, H * (1 - lv), W, H * lv);
   })();
 
-  fill("b:Sequenced Resynth");
-  load(BUILT["Sequenced Resynth"]);
-  // lay out once the panels inside have their sizes
-  requestAnimationFrame(() => requestAnimationFrame(ensureLayout));
+  // ---------- start ----------
+  $$(".pb__space > [data-pb-win]").forEach((w) => setupWindow(w.dataset.pbWin, w));
+  // instances made on earlier visits
+  for (const [n, s] of Object.entries(layout.wins)) if (!wins[n] && s.type && MULTI.has(s.type)) instantiate(s.type, n);
+  fillAdd();
+  let cur = null;
+  try { cur = JSON.parse(localStorage.getItem(CKEY) || "null"); } catch {}
+  // lay out once the panels inside have their sizes, then put back the patch as it was left
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    restoreLayout();
+    const sel = cur && cur.sel && (cur.sel === "custom" || cur.sel.startsWith("b:") && BUILT[cur.sel.slice(2)] || cur.sel.startsWith("u:")) ? cur.sel : "b:Sequenced Resynth";
+    fill(sel);
+    load(cur && Array.isArray(cur.cables) ? cur : BUILT["Sequenced Resynth"], false);
+    fillAdd();
+  }));
 });

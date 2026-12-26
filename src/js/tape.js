@@ -1,16 +1,20 @@
-// Recorder on the patch bay: a multitrack cassette deck after the old four-track portastudios. It starts
+// Tape modules on the patch bay. Multitrack: a cassette deck after the old four-track portastudios. It starts
 // with four tracks and more can be added. Each track has its own input and output jacks, a record arm,
 // high and low shelving EQ, a one-knob compressor, pan, a fader, mute and solo. The deck runs all of them
 // at once: varispeed (a take recorded slow plays back high), wow and flutter, drive, hiss, reverse and a
 // real rewind. Patching a track's output jack takes it off the mix (a direct out). The Recorder's own
 // input feeds any armed track that has no cable of its own.
-// Digital extras: waveforms you click to locate, undo, bounce to a new track, sync with the patch bay
-// transport, a WAV of the mix on eject, and the tape is kept in this browser.
+// Cassette: the same deck with one track and no strips, a tape recorder and tape-colour insert on its own.
+// Digital extras: undo, bounce to a new track, sync with the patch bay transport, a WAV of the mix on
+// eject, and the tape is kept in this browser.
 // Takes are captured sample-accurately by an AudioWorklet (public/tape/tape-cap.js) so overdubs line up.
-document.querySelectorAll("[data-tape]").forEach((root) => {
+let tapeCapReady = null; // the capture processor can only be registered once per audio context
+function initTape(root, instName) {
+  const NAME = instName || (root.closest("[data-pb-win]") || { dataset: {} }).dataset.pbWin || "Multitrack";
+  const CASSETTE = root.dataset.tapeMode === "cassette";
   const ctx = AudioCore.ctx(), SR = ctx.sampleRate;
   const $ = (s) => root.querySelector(s), $$ = (s) => [...root.querySelectorAll(s)];
-  const REW = 9, UNDO_DEPTH = 8, LANE_H = 24, RULER = 12;
+  const REW = 9, UNDO_DEPTH = 8;
 
   // ---------- master: the mix through the tape ----------
   const mainIn = ctx.createGain(), mix = ctx.createGain(), duck = ctx.createGain();
@@ -26,17 +30,16 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
   // the meters read nodes inside the deck: the router disconnects everything leaving a registered output
   const outA = ctx.createAnalyser(); outA.fftSize = 1024; mOut.connect(outA);
   const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
-  AudioCore.register("Recorder", { in: mainIn, out: tOut });
+  AudioCore.register(NAME, { in: mainIn, out: tOut });
 
   // ---------- capture worklet ----------
-  let capReady = null;
-  const capLoad = () => capReady || (capReady = ctx.audioWorklet.addModule(root.dataset.tape + "tape-cap.js"));
+  const capLoad = () => tapeCapReady || (tapeCapReady = ctx.audioWorklet.addModule(root.dataset.tape + "tape-cap.js"));
 
   // ---------- state ----------
   const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
   let tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
-  let srcs = [], startT = 0, startPos = 0, rec = null, undo = [], tapeName = localStorage.getItem("patchbay-tape-name") || "Side A";
-  const name = (t) => `Track ${tracks.indexOf(t) + 1}`;
+  let srcs = [], startT = 0, startPos = 0, rec = null, undo = [], tapeName = localStorage.getItem("patchbay-tape-name:" + NAME) || "Side A";
+  const tn = (i) => `${NAME} T${i}`, name = (t) => tn(tracks.indexOf(t) + 1);
   const cablesNow = () => AudioCore.cables() || [];
   const lenS = () => tracks.reduce((m, t) => Math.max(m, t.len), 0);
   const dB = (d) => Math.pow(10, d / 20);
@@ -89,8 +92,9 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
   }
   const applyAll = () => tracks.forEach(applyTrack);
   function registerAll(extra = 0) {
+    if (CASSETTE) return;
     tracks.forEach((t) => AudioCore.register(name(t), { in: t.inNode, out: t.out }));
-    for (let i = tracks.length; i < tracks.length + extra; i++) AudioCore.register(`Track ${i + 1}`, { in: null, out: null });
+    for (let i = tracks.length; i < tracks.length + extra; i++) AudioCore.unregister(tn(i + 1));
   }
   AudioCore.onChange(applyAll);
 
@@ -118,13 +122,6 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
     else { l.set(t.l.subarray(0, n)); r.set(t.r.subarray(0, n)); }
     t.cache = { key, b };
     return b;
-  }
-  function peaks(t) {
-    if (t.peaks && t.peaks.ver === t.ver) return t.peaks.p;
-    const B = 256, p = new Float32Array(Math.ceil(t.len / B));
-    for (let i = 0; i < p.length; i++) { let m = 0; for (let j = i * B, e = Math.min(t.len, j + B); j < e; j++) m = Math.max(m, Math.abs(t.l[j]), Math.abs(t.r[j])); p[i] = m; }
-    t.peaks = { ver: t.ver, p };
-    return p;
   }
   // writes never change an array in place, so undo can keep references instead of copies
   function write(t, at, l, r) {
@@ -294,22 +291,22 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
   }
 
   // ---------- keeping the tape ----------
-  const saveSet = () => localStorage.setItem("patchbay-tape-set", JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync }));
+  const saveSet = () => localStorage.setItem("patchbay-tape-set:" + NAME, JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync }));
   const idb = () => new Promise((res, rej) => { const q = indexedDB.open("patchy-tape", 1); q.onupgradeneeded = () => q.result.createObjectStore("t"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   let saveT = 0;
   function saveAudio() {
     saveSet();
     clearTimeout(saveT);
     saveT = setTimeout(async () => {
-      try { const db = await idb(), tx = db.transaction("t", "readwrite"); tx.objectStore("t").put(tracks.map((t) => (t.len ? { l: t.l.subarray(0, t.len).slice(), r: t.r.subarray(0, t.len).slice() } : null)), "tracks"); } catch {}
+      try { const db = await idb(), tx = db.transaction("t", "readwrite"); tx.objectStore("t").put(tracks.map((t) => (t.len ? { l: t.l.subarray(0, t.len).slice(), r: t.r.subarray(0, t.len).slice() } : null)), "tracks:" + NAME); } catch {}
     }, 300);
   }
   async function loadAudio() {
     try {
-      const db = await idb(), data = await new Promise((res) => { const q = db.transaction("t").objectStore("t").get("tracks"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+      const db = await idb(), data = await new Promise((res) => { const q = db.transaction("t").objectStore("t").get("tracks:" + NAME); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
       if (!Array.isArray(data)) return;
-      while (tracks.length < data.length) addTrack(false);
-      data.forEach((d, i) => { if (d && d.l && d.l.length) { const t = tracks[i]; t.l = d.l; t.r = d.r; t.len = d.l.length; t.ver++; } });
+      while (!CASSETTE && tracks.length < data.length) addTrack(false);
+      data.slice(0, tracks.length).forEach((d, i) => { if (d && d.l && d.l.length) { const t = tracks[i]; t.l = d.l; t.r = d.r; t.len = d.l.length; t.ver++; } });
       renderStrips(); applyAll();
     } catch {}
   }
@@ -337,8 +334,7 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
   keys.sync.addEventListener("click", () => { sync = !sync; keys.sync.setAttribute("aria-pressed", String(sync)); saveSet(); });
   $("[data-tape-eject]").addEventListener("click", () => eject());
   $("[data-tape-undo]").addEventListener("click", () => doUndo());
-  $("[data-tape-bounce]").addEventListener("click", () => bounce());
-  $("[data-tape-add]").addEventListener("click", () => { addTrack(); renderStrips(); saveSet(); });
+  if ($("[data-tape-bounce]")) $("[data-tape-bounce]").addEventListener("click", () => bounce());
   function doUndo() {
     if (state === "rec" || !undo.length) return;
     const n0 = tracks.length;
@@ -354,18 +350,18 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
     syncing = false;
   });
 
-  // ---------- tracks: strips and lanes ----------
-  const stripsEl = $("[data-tape-strips]"), lanes = $("[data-tape-lanes]"), lg = lanes.getContext("2d");
+  // ---------- tracks: channel strips ----------
+  const stripsEl = $("[data-tape-strips]");
   function addTrack(render = true) {
     const t = makeTrack(); tracks.push(t);
-    AudioCore.register(name(t), { in: t.inNode, out: t.out });
+    if (!CASSETTE) AudioCore.register(name(t), { in: t.inNode, out: t.out });
     if (render) applyTrack(t);
     return t;
   }
   function removeTrack(t) {
     const i = tracks.indexOf(t), n0 = tracks.length, map = {};
     pushUndo();
-    for (let k = i; k < n0; k++) map[`Track ${k + 1}`] = k === i ? null : `Track ${k}`;
+    for (let k = i; k < n0; k++) map[tn(k + 1)] = k === i ? null : tn(k);
     tracks.splice(i, 1); dropTrack(t);
     registerAll(1);
     document.dispatchEvent(new CustomEvent("pb-rename", { detail: map }));
@@ -373,17 +369,19 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
   }
   const knobHTML = (k, label, v, def) => `<label class="rv__knob pb__knob mt__knob" data-mt-knob="${k}" data-ac-knob><input class="wind__input" type="range" min="0" max="100" value="${v}" data-default="${def}" aria-label="${label}"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="rv__rim" cx="24" cy="24" r="15"/><line class="rv__ptr" x1="24" y1="11" x2="24" y2="19" data-ac-pointer/></svg><span class="rv__lbl">${label}</span></label>`;
   function renderStrips() {
+    if (!stripsEl) return;
     stripsEl.innerHTML = tracks.map((t, i) => {
-      const s = t.set, nm = `Track ${i + 1}`;
+      const s = t.set, nm = tn(i + 1);
       return `<div class="mt__strip" data-mt="${i}">
-        <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
+        <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num${t.len ? " has" : ""}">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
         <button class="mt__arm" type="button" data-mt-arm aria-pressed="${s.arm}" aria-label="Arm ${nm}"></button>
         ${knobHTML("hi", "Hi", s.hi, 50)}${knobHTML("lo", "Lo", s.lo, 50)}${knobHTML("comp", "Comp", s.comp, 0)}${knobHTML("pan", "Pan", s.pan, 50)}
         <div class="mt__fader"><div class="mt__slot" data-mt-fader tabindex="0" role="slider" aria-label="${nm} level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.vol}"><i class="mt__cap"></i></div><canvas class="mt__meter" data-mt-meter></canvas></div>
         <div class="mt__ms"><button class="mt__btn" type="button" data-mt-mute aria-pressed="${s.mute}">M</button><button class="mt__btn" type="button" data-mt-solo aria-pressed="${s.solo}">S</button></div>
         <button class="mt__x" type="button" data-mt-x aria-label="${t.len ? "Clear" : "Remove"} ${nm}">\u00d7</button>
       </div>`;
-    }).join("");
+    }).join("") + `<button class="mt__add" type="button" data-tape-add aria-label="Add a track">+</button>`;
+    $("[data-tape-add]").addEventListener("click", () => { addTrack(); renderStrips(); saveSet(); });
     $$("[data-mt]").forEach((el) => {
       const t = tracks[+el.dataset.mt], s = t.set;
       el.querySelectorAll("[data-mt-knob]").forEach((kn) => AudioCore.knob(kn, (v) => { s[kn.dataset.mtKnob] = v; applyTrack(t); saveSet(); }));
@@ -406,21 +404,9 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
       slot.addEventListener("wheel", (e) => { e.preventDefault(); setV(s.vol - Math.sign(e.deltaY) * 3); saveSet(); }, { passive: false });
       slot.addEventListener("keydown", (e) => { const d = { ArrowUp: 2, ArrowDown: -2 }[e.key]; if (d) { e.preventDefault(); setV(s.vol + d); saveSet(); } });
     });
-    lanes.style.height = RULER + tracks.length * LANE_H + "px";
     document.dispatchEvent(new Event("pb-redraw"));
   }
-  stripsEl.addEventListener("scroll", () => document.dispatchEvent(new Event("pb-redraw")), { passive: true });
-  // click or drag on the lanes to move the tape
-  let scrub = false;
-  const viewS = () => Math.max(20, lenS() / SR, rec ? curPos() + 4 : 0) * 1.04;
-  const locate = (e) => {
-    const r = lanes.getBoundingClientRect(), p = Math.max(0, Math.min(lenS() / SR, ((e.clientX - r.left) / r.width) * viewS()));
-    if (state === "play") play(p); else { if (state === "rew") stopSources(); pos = p; if (state === "rew") setState("stop"); }
-  };
-  lanes.addEventListener("pointerdown", (e) => { if (state === "rec") return; scrub = true; lanes.setPointerCapture(e.pointerId); locate(e); });
-  lanes.addEventListener("pointermove", (e) => { if (scrub && state !== "play") locate(e); });
-  ["pointerup", "pointercancel"].forEach((ev) => lanes.addEventListener(ev, (e) => { if (scrub && state === "play") locate(e); scrub = false; }));
-
+  if (stripsEl) stripsEl.addEventListener("scroll", () => document.dispatchEvent(new Event("pb-redraw")), { passive: true });
   // ---------- the deck: cassette, counter, REC lamp, VU ----------
   const deck = $("[data-tape-deck]"), dg = deck.getContext("2d"), td = new Float32Array(1024), tdS = new Float32Array(512);
   let labelBox = null;
@@ -428,7 +414,7 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
   deck.addEventListener("click", (e) => {
     if (!inLabel(e)) return;
     const n = (prompt("Name this tape", tapeName) || "").trim().slice(0, 28);
-    if (n) { tapeName = n; localStorage.setItem("patchbay-tape-name", n); }
+    if (n) { tapeName = n; localStorage.setItem("patchbay-tape-name:" + NAME, n); }
   });
   deck.addEventListener("pointermove", (e) => { deck.style.cursor = inLabel(e) ? "text" : ""; });
   const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${String(m).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
@@ -443,7 +429,6 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
     if (state === "rew" && p <= 0) { stopSources(); pos = 0; setState("stop"); }
     if (!root.isConnected || !deck.clientWidth) return;
     drawDeck(dt, now, p, Ls);
-    drawLanes(p);
     // strip meters: the input on armed tracks, what the fader passes on the rest
     $$("[data-mt-meter]").forEach((c, i) => {
       const t = tracks[i]; if (!t) return;
@@ -528,50 +513,18 @@ document.querySelectorAll("[data-tape]").forEach((root) => {
     dg.fillStyle = gl; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
   }
 
-  function drawLanes(p) {
-    const dpr = Math.min(2, window.devicePixelRatio || 1), W = lanes.clientWidth, H = lanes.clientHeight;
-    if (!W) return;
-    if (lanes.width !== Math.round(W * dpr) || lanes.height !== Math.round(H * dpr)) { lanes.width = Math.round(W * dpr); lanes.height = Math.round(H * dpr); }
-    lg.setTransform(dpr, 0, 0, dpr, 0, 0);
-    lg.fillStyle = "#21170f"; lg.fillRect(0, 0, W, H);
-    const vs = viewS(), px = W / vs;
-    // ruler: a tick every second, a number every five
-    lg.fillStyle = "#7a5a3a"; lg.font = "8px ui-monospace, monospace"; lg.textAlign = "left";
-    const step = vs > 120 ? 10 : vs > 50 ? 5 : 1;
-    for (let s = 0; s <= vs; s += step) { const x = Math.round(s * px) + 0.5; lg.fillRect(x, RULER - (s % (step * 5) === 0 ? 5 : 3), 1, s % (step * 5) === 0 ? 5 : 3); if (s % (step * 5) === 0 && s) lg.fillText(`${s}s`, x + 2, 8); }
-    const anySolo = tracks.some((t) => t.set.solo);
-    tracks.forEach((t, i) => {
-      const y = RULER + i * LANE_H, mid = y + LANE_H / 2, quiet = t.set.mute || (anySolo && !t.set.solo);
-      lg.fillStyle = i % 2 ? "#2a1d12" : "#271a10"; lg.fillRect(0, y, W, LANE_H - 1);
-      if (t.set.arm) { lg.fillStyle = "rgba(214,35,15,0.12)"; lg.fillRect(0, y, W, LANE_H - 1); }
-      if (t.len) {
-        const pk = peaks(t), bins = pk.length, bps = SR / 256;
-        lg.fillStyle = quiet ? "rgba(255,179,71,0.3)" : "#ffb347";
-        for (let x = 0; x < W; x++) {
-          const a = Math.floor((x / px) * bps), b = Math.min(bins, Math.floor(((x + 1) / px) * bps) + 1);
-          if (a >= bins) break;
-          let m = 0; for (let k = a; k < b; k++) m = Math.max(m, pk[k]);
-          const h = Math.max(0.5, Math.min(1, m) * (LANE_H / 2 - 2));
-          lg.fillRect(x, mid - h, 1, h * 2);
-        }
-      }
-      lg.fillStyle = t.set.arm ? "#ff6a4d" : "#7a5a3a"; lg.font = "bold 8px ui-monospace, monospace"; lg.fillText(String(i + 1), 4, y + 10);
-    });
-    if (rec) {
-      const a = Math.min(rec.from, p), b = Math.max(rec.from, p);
-      rec.takes.forEach(({ t }) => { const i = tracks.indexOf(t); if (i < 0) return; lg.fillStyle = "rgba(255,74,42,0.35)"; lg.fillRect(a * px, RULER + i * LANE_H, (b - a) * px, LANE_H - 1); });
-    }
-    lg.fillStyle = state === "rec" ? "#ff4a2a" : "#ffd27a"; lg.fillRect(Math.round(p * px), 0, 1.5, H);
-  }
-
   // ---------- start ----------
   let saved = null;
-  try { saved = JSON.parse(localStorage.getItem("patchbay-tape-set") || "null"); } catch {}
-  const sets = saved && Array.isArray(saved.tracks) && saved.tracks.length ? saved.tracks : [{}, {}, {}, {}];
+  try { saved = JSON.parse(localStorage.getItem("patchbay-tape-set:" + NAME) || "null"); } catch {}
+  // a Cassette is one track, always armed, heard through the tape (an insert) unless MON is turned off
+  const sets = CASSETTE ? [{ ...((saved && saved.tracks && saved.tracks[0]) || {}), arm: true }] : saved && Array.isArray(saved.tracks) && saved.tracks.length ? saved.tracks : [{}, {}, {}, {}];
   sets.forEach((s) => { const t = makeTrack(s); tracks.push(t); });
   registerAll();
-  if (saved) { monitor = !!saved.monitor; sync = !!saved.sync; }
+  monitor = saved ? !!saved.monitor : CASSETTE; sync = !!(saved && saved.sync);
   keys.mon.setAttribute("aria-pressed", String(monitor)); keys.sync.setAttribute("aria-pressed", String(sync));
   applyTape(); renderStrips(); applyAll(); loadAudio();
   requestAnimationFrame(function loop(now) { requestAnimationFrame(loop); try { frame(now); } catch {} });
-});
+}
+AudioCore.defineType("Multitrack", initTape);
+AudioCore.defineType("Cassette", initTape);
+document.querySelectorAll("[data-tape]").forEach((r) => initTape(r));

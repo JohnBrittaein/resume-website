@@ -26,6 +26,10 @@ const AudioCore = (() => {
       if (c.state === "suspended") await c.resume();
       return c;
     },
+    // module types the patch bay can make more of: init(root, name) builds one on fresh markup
+    types: {},
+    defineType(type, init) { this.types[type] = init; },
+    unregister(name) { const m = mods.get(name); if (m && m.out) { try { m.out.disconnect(); } catch {} } mods.delete(name); this.route(); notify(); },
     register(name, mod) { mods.set(name, { ...(mods.get(name) || {}), ...mod }); this.route(); notify(); },
     publish(name, node) { this.register(name, { out: node }); },
     modules() { return [...mods.keys()].filter((n) => mods.get(n).out || mods.get(n).in || mods.get(n).midiIn || mods.get(n).midiOut); },

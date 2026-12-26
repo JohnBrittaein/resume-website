@@ -1570,9 +1570,11 @@
 .pb__key--audio { background: #ffb070; }
 .pb__key--midi { background: #c792ff; }
 .pb__space { position: relative; min-height: 40rem; margin-bottom: 2rem; }
-.pb__space > .pb__cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1000; overflow: visible; }
+/* cables run under the windows; the ones in use (hovered window, open jack list, a cable being drawn) come up on top */
+.pb__space > .pb__cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; overflow: visible; }
+.pb__space > .pb__cables--top { z-index: 1000; }
 .pb__cable--midi { stroke-dasharray: 2 6; stroke-width: 3; }
-.pb__win { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; border: 1px solid #000; border-radius: 6px; background: #121216; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); }
+.pb__win { z-index: 2; position: absolute; left: 0; top: 0; display: flex; flex-direction: column; border: 1px solid #000; border-radius: 6px; background: #121216; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); }
 .pb__win-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.5rem; padding: 0.3rem 0.45rem; border-bottom: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px 6px 0 0; background: linear-gradient(180deg, #24242b, #1a1a1f); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
 .pb__win-head:active { cursor: grabbing; }
 .pb__win-name { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: #efe6cd; text-align: center; }
@@ -1671,7 +1673,7 @@
 .tape__knobs { justify-content: space-around; }
 
 /* Recorder: warm and retro (cream body, square keys, brown knobs) */
-[data-pb-win="Recorder"] .pb__win-body { background: linear-gradient(180deg, #eadfc6, #d5c5a1); border-radius: 0 0 6px 6px; }
+.pb__win:is([data-pb-type="Multitrack"], [data-pb-type="Cassette"]) .pb__win-body { background: linear-gradient(180deg, #eadfc6, #d5c5a1); border-radius: 0 0 6px 6px; }
 .tape__deck { height: 9rem; }
 .tape__keys { gap: 0.3rem; padding: 0.2rem 0.1rem; }
 .tape__key { aspect-ratio: 1; padding: 0; border: 1px solid #5e4b33; border-radius: 2px; background: linear-gradient(180deg, #f7efd9 0%, #e6d8b6 70%, #cdbb93 100%); color: #3b2f22; font-size: 1rem; font-weight: 700; box-shadow: 0 3px 0 #6e5a3e, 0 4px 4px rgba(60, 40, 20, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.8); }
@@ -1702,14 +1704,10 @@
 .tape__key[data-tape-rew] { font-size: 1rem; letter-spacing: -0.12em; }
 
 /* Recorder: multitrack */
-[data-pb-win="Recorder"] .pb__win-body { container-type: inline-size; }
-.mt { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); gap: 0.8rem; }
-.mt__desk { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
 .mt__bar { display: flex; gap: 0.3rem; flex-wrap: wrap; }
 .mt__dbtn { padding: 0.25rem 0.6rem; border: 1px solid #120c07; border-radius: 3px; background: #2a1d12; color: #ffb347; font: 600 0.62rem/1.2 ui-monospace, monospace; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 210, 122, 0.12); }
 .mt__dbtn:hover { color: #ffd27a; }
 .mt__dbtn[aria-pressed="true"] { background: #4a2a12; color: #ffd27a; text-shadow: 0 0 6px rgba(255, 179, 71, 0.8); }
-.mt__lanes { display: block; width: 100%; border-radius: 4px; cursor: text; touch-action: none; box-shadow: inset 0 0 0 1px #120c07; }
 .mt__strips { display: flex; gap: 0.3rem; overflow-x: auto; padding-bottom: 0.2rem; }
 .mt__strip { flex: 0 0 4.4rem; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; padding: 0.35rem 0.2rem; border: 1px solid rgba(94, 75, 51, 0.45); border-radius: 4px; background: linear-gradient(180deg, #efe4c9, #ddcda8); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6); }
 .mt__top { display: flex; align-items: center; justify-content: space-between; width: 100%; }
@@ -1735,5 +1733,35 @@
 .mt__btn[data-mt-solo][aria-pressed="true"] { background: linear-gradient(180deg, #ffd27a, #e0a030); color: #3b2f22; }
 .mt__x { padding: 0 0.3rem; border: 0; background: none; color: #8a6a48; font-size: 0.9rem; line-height: 1; cursor: pointer; }
 .mt__x:hover { color: #b8341f; }
-[data-pb-win="Recorder"] .mt__strip .pb__jack { width: 1rem; height: 1rem; }
-@container (max-width: 44rem) { .mt { grid-template-columns: 1fr; } }
+.pb__win:is([data-pb-type="Multitrack"], [data-pb-type="Cassette"]) .mt__strip .pb__jack { width: 1rem; height: 1rem; }
+
+/* window title bar: jacks, name, fold, close */
+.pb__win-head { grid-template-columns: auto 1fr auto auto; }
+.pb__ctl { display: flex; gap: 0.15rem; }
+.pb__ctl-b { width: 1.15rem; height: 1.15rem; padding: 0; border: 0; border-radius: 3px; background: none; color: #77777f; font: 0.8rem/1 var(--font-mono); cursor: pointer; }
+.pb__ctl-b:hover { background: rgba(255, 255, 255, 0.08); color: #efe6cd; }
+.pb__ctl-b[aria-pressed="true"] { color: #efe6cd; }
+.pb__win.is-folded > .pb__win-body { display: none; }
+.pb__win.is-folded > .pb__win-head { border-bottom: 0; border-radius: 6px; }
+.pb__win[hidden] { display: none; }
+.pb__add { max-width: 9rem; }
+.pb__cable.is-lit { opacity: 1; stroke-width: 3.5; filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.9)); }
+/* while a cable is being drawn, the jacks it can go to light up */
+.pb__space[data-seek="data-pb-in"] [data-pb-in], .pb__space[data-seek="data-pb-out"] [data-pb-out], .pb__space[data-seek="data-pb-min"] [data-pb-min], .pb__space[data-seek="data-pb-mout"] [data-pb-mout] { box-shadow: 0 0 0 3px rgba(239, 230, 205, 0.35); }
+/* a jack's list */
+.pb__menu { position: absolute; z-index: 1001; min-width: 9rem; max-height: 18rem; overflow-y: auto; padding: 0.25rem; border: 1px solid #000; border-radius: 5px; background: #1a1a1f; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6); }
+.pb__menu-h { margin: 0; padding: 0.25rem 0.45rem; color: #77777f; font: 0.6rem/1.3 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.pb__menu-i { display: flex; align-items: center; gap: 0.45rem; width: 100%; padding: 0.3rem 0.45rem; border: 0; border-radius: 3px; background: none; color: #d8d2c0; font: 0.72rem/1.2 var(--font-mono); text-align: left; cursor: pointer; }
+.pb__menu-i::before { content: ""; width: 0.6rem; height: 0.6rem; border: 1px solid #55555c; border-radius: 2px; flex: none; }
+.pb__menu-i[aria-pressed="true"]::before { background: #ffb070; border-color: #ffb070; }
+.pb__menu-i:hover { background: rgba(255, 255, 255, 0.07); }
+
+/* tape modules: Multitrack is the strips then the deck; Cassette is the deck alone */
+.mt { display: flex; gap: 0.8rem; align-items: flex-start; }
+.mt > .tape { flex: 0 0 23rem; width: 23rem; }
+.mt__strips { display: flex; gap: 0.3rem; overflow-x: auto; max-width: calc(8 * 4.7rem + 2.2rem); padding-bottom: 0.2rem; }
+.mt__num.has { color: #c8632b; }
+.mt__add { flex: 0 0 1.9rem; align-self: stretch; border: 1px dashed rgba(94, 75, 51, 0.6); border-radius: 4px; background: none; color: #6b5236; font: 700 1.1rem/1 ui-monospace, monospace; cursor: pointer; }
+.mt__add:hover { background: rgba(255, 255, 255, 0.25); color: #3b2f22; }
+.mt .mt__bar { justify-content: flex-end; }
+@media (max-width: 900px) { .mt { flex-direction: column-reverse; } .mt > .tape { flex: none; width: 100%; } .mt__strips { max-width: 100%; } }

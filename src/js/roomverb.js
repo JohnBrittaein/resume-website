@@ -3,7 +3,7 @@
 // (image sources to two microphones, then a tail decaying at the room's reverberation time per
 // band); while dragging, only the plan and its echo paths are redrawn, and the new impulse
 // response replaces the old one with a crossfade when it arrives.
-document.querySelectorAll("[data-roomverb]").forEach((root) => {
+function initRoomverb(root, NAME = "Roomverb") {
   const base = root.dataset.roomverb;
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => [...root.querySelectorAll(s)];
@@ -79,7 +79,7 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
     conv.forEach((c, i) => { c.normalize = true; input.connect(c); c.connect(cg[i]).connect(wet); cg[i].gain.value = i ? 0 : 1; });
     input.connect(dry).connect(out); wet.connect(out);
     A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null };
-    AudioCore.register("Roomverb", { out, in: input });
+    AudioCore.register(NAME, { out, in: input });
     A.meter = ctx.createAnalyser(); A.meter.fftSize = 512; input.connect(A.meter);
     setMix();
     if (latest && latest.sr === ctx.sampleRate) applyIR(latest); else request();
@@ -470,4 +470,6 @@ document.querySelectorAll("[data-roomverb]").forEach((root) => {
   fillSources();
   fillPresets("b:Living room");
   loadRoom("Living room");
-});
+}
+AudioCore.defineType("Roomverb", initRoomverb);
+document.querySelectorAll("[data-roomverb]").forEach((r) => initRoomverb(r));
