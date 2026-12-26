@@ -146,19 +146,31 @@ ${pageHead({ title: "Patchy Lab" })}
     ${win("Roomverb", { ins: ["audio"], outs: ["audio"], body: roomverbSection() })}
     ${win("MIDI In", { outs: ["midi"], body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiin aria-label="MIDI input device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiin-act></i></div>` })}
     ${win("MIDI Out", { ins: ["midi"], body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiout aria-label="MIDI output device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiout-act></i></div>` })}
-    ${win("Recorder", { ins: ["audio"], outs: ["audio"], body: html`<div class="tape" data-tape>
-      <canvas class="tape__deck" data-tape-deck aria-label="Cassette: tape counter and level"></canvas>
-      <div class="tape__keys" role="group" aria-label="Transport">
-        <button class="tape__key tape__key--rec" type="button" data-tape-rec aria-pressed="false" title="Record">\u25cf</button>
-        <button class="tape__key" type="button" data-tape-play aria-pressed="false" title="Play">\u25b6</button>
-        <button class="tape__key" type="button" data-tape-stop title="Stop">\u25a0</button>
-        <button class="tape__key" type="button" data-tape-rew aria-pressed="false" title="Rewind">\u25c0\u25c0</button>
-        <button class="tape__key" type="button" data-tape-rev aria-pressed="false" title="Reverse">\u21c4</button>
-        <button class="tape__key" type="button" data-tape-loop aria-pressed="false" title="Loop">\u27f2</button>
-        <button class="tape__key tape__key--mon" type="button" data-tape-mon aria-pressed="false" title="Monitor">MON</button>
-        <button class="tape__key" type="button" data-tape-eject title="Eject">\u23cf</button>
+    ${win("Recorder", { ins: ["audio"], outs: ["audio"], body: html`<div class="mt" data-tape="${url("/tape/")}">
+      <div class="tape">
+        <canvas class="tape__deck" data-tape-deck aria-label="Cassette: tape counter and level"></canvas>
+        <div class="tape__keys" role="group" aria-label="Transport">
+          <button class="tape__key tape__key--rec" type="button" data-tape-rec aria-pressed="false" title="Record">\u25cf</button>
+          <button class="tape__key" type="button" data-tape-play aria-pressed="false" title="Play">\u25b6</button>
+          <button class="tape__key" type="button" data-tape-stop title="Stop">\u25a0</button>
+          <button class="tape__key" type="button" data-tape-rew aria-pressed="false" title="Rewind">\u25c0\u25c0</button>
+          <button class="tape__key" type="button" data-tape-rev aria-pressed="false" title="Reverse">\u21c4</button>
+          <button class="tape__key" type="button" data-tape-loop aria-pressed="false" title="Loop">\u27f2</button>
+          <button class="tape__key tape__key--mon" type="button" data-tape-mon aria-pressed="false" title="Monitor">MON</button>
+          <button class="tape__key" type="button" data-tape-eject title="Eject">\u23cf</button>
+        </div>
+        <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}</div>
       </div>
-      <div class="pb__knobs tape__knobs">${pbknob("speed", "Speed", 50, "data-tape-knob", "data-tape-val")}${pbknob("wow", "Wow", 25, "data-tape-knob", "data-tape-val")}${pbknob("drive", "Drive", 30, "data-tape-knob", "data-tape-val")}${pbknob("hiss", "Hiss", 15, "data-tape-knob", "data-tape-val")}</div>
+      <div class="mt__desk">
+        <div class="mt__bar">
+          <button class="mt__dbtn" type="button" data-tape-add>+ Track</button>
+          <button class="mt__dbtn" type="button" data-tape-undo>Undo</button>
+          <button class="mt__dbtn" type="button" data-tape-bounce>Bounce</button>
+          <button class="mt__dbtn" type="button" data-tape-sync aria-pressed="false">Sync</button>
+        </div>
+        <canvas class="mt__lanes" data-tape-lanes aria-label="Tracks: click to move the tape"></canvas>
+        <div class="mt__strips" data-tape-strips></div>
+      </div>
     </div>` })}
     ${win("Output", { ins: ["audio"], body: html`<div class="pb__knobs">${pbknob("out-vol", "Volume", 80)}<canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas></div>` })}
   </div>

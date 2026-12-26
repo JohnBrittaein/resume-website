@@ -1,0 +1,577 @@
+// Recorder on the patch bay: a multitrack cassette deck after the old four-track portastudios. It starts
+// with four tracks and more can be added. Each track has its own input and output jacks, a record arm,
+// high and low shelving EQ, a one-knob compressor, pan, a fader, mute and solo. The deck runs all of them
+// at once: varispeed (a take recorded slow plays back high), wow and flutter, drive, hiss, reverse and a
+// real rewind. Patching a track's output jack takes it off the mix (a direct out). The Recorder's own
+// input feeds any armed track that has no cable of its own.
+// Digital extras: waveforms you click to locate, undo, bounce to a new track, sync with the patch bay
+// transport, a WAV of the mix on eject, and the tape is kept in this browser.
+// Takes are captured sample-accurately by an AudioWorklet (public/tape/tape-cap.js) so overdubs line up.
+document.querySelectorAll("[data-tape]").forEach((root) => {
+  const ctx = AudioCore.ctx(), SR = ctx.sampleRate;
+  const $ = (s) => root.querySelector(s), $$ = (s) => [...root.querySelectorAll(s)];
+  const REW = 9, UNDO_DEPTH = 8, LANE_H = 24, RULER = 12;
+
+  // ---------- master: the mix through the tape ----------
+  const mainIn = ctx.createGain(), mix = ctx.createGain(), duck = ctx.createGain();
+  const tShape = ctx.createWaveShaper(), tLp = ctx.createBiquadFilter(), tHp = ctx.createBiquadFilter(), tGain = ctx.createGain(), mOut = ctx.createGain(), tOut = ctx.createGain();
+  tLp.type = "lowpass"; tLp.Q.value = 0.5; tHp.type = "highpass"; tHp.frequency.value = 45; tShape.oversample = "2x"; tGain.gain.value = 0.9;
+  mix.connect(duck).connect(tShape).connect(tLp).connect(tHp).connect(tGain).connect(mOut).connect(tOut);
+  const nb = ctx.createBuffer(1, SR * 2, SR), nd = nb.getChannelData(0);
+  for (let i = 0, y = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; y = 0.6 * y + 0.4 * w; nd[i] = (w - y) * 0.5; } // hiss: brighter than white
+  const hissG = ctx.createGain(); hissG.gain.value = 0; hissG.connect(mOut);
+  const hissSrc = ctx.createBufferSource(); hissSrc.buffer = nb; hissSrc.loop = true; hissSrc.connect(hissG); hissSrc.start();
+  const wowO = ctx.createOscillator(), wowG = ctx.createGain(), flutO = ctx.createOscillator(), flutG = ctx.createGain();
+  wowO.frequency.value = 0.55; flutO.frequency.value = 7.3; wowO.connect(wowG); flutO.connect(flutG); wowO.start(); flutO.start();
+  // the meters read nodes inside the deck: the router disconnects everything leaving a registered output
+  const outA = ctx.createAnalyser(); outA.fftSize = 1024; mOut.connect(outA);
+  const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+  AudioCore.register("Recorder", { in: mainIn, out: tOut });
+
+  // ---------- capture worklet ----------
+  let capReady = null;
+  const capLoad = () => capReady || (capReady = ctx.audioWorklet.addModule(root.dataset.tape + "tape-cap.js"));
+
+  // ---------- state ----------
+  const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
+  let tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
+  let srcs = [], startT = 0, startPos = 0, rec = null, undo = [], tapeName = localStorage.getItem("patchbay-tape-name") || "Side A";
+  const name = (t) => `Track ${tracks.indexOf(t) + 1}`;
+  const cablesNow = () => AudioCore.cables() || [];
+  const lenS = () => tracks.reduce((m, t) => Math.max(m, t.len), 0);
+  const dB = (d) => Math.pow(10, d / 20);
+
+  // ---------- a channel strip (also built in the offline context for bounces and the WAV) ----------
+  function stripNodes(c) {
+    const n = { hi: c.createBiquadFilter(), lo: c.createBiquadFilter(), comp: c.createDynamicsCompressor(), makeup: c.createGain(), fader: c.createGain(), pan: c.createStereoPanner() };
+    n.hi.type = "highshelf"; n.hi.frequency.value = 6000; n.lo.type = "lowshelf"; n.lo.frequency.value = 120;
+    n.comp.knee.value = 12; n.comp.attack.value = 0.005; n.comp.release.value = 0.15;
+    n.hi.connect(n.lo).connect(n.comp).connect(n.makeup).connect(n.fader).connect(n.pan);
+    return n;
+  }
+  function stripSet(n, s, smooth) {
+    const put = (p, v) => (smooth ? p.setTargetAtTime(v, ctx.currentTime, 0.02) : (p.value = v));
+    const c = s.comp / 100, ratio = 1 + c * 7;
+    put(n.hi.gain, ((s.hi - 50) / 50) * 12); put(n.lo.gain, ((s.lo - 50) / 50) * 12);
+    n.comp.threshold.value = -c * 36; n.comp.ratio.value = ratio;
+    put(n.makeup.gain, dB(c * 36 * (1 - 1 / ratio) * 0.5));
+    put(n.fader.gain, Math.pow(s.vol / 75, 2));
+    put(n.pan.pan, (s.pan - 50) / 50);
+  }
+
+  function makeTrack(set = {}) {
+    const t = { l: null, r: null, len: 0, ver: 0, cache: {}, peaks: null, cap: null, set: { hi: 50, lo: 50, comp: 0, pan: 50, vol: 75, mute: false, solo: false, arm: false, ...set } };
+    t.inNode = ctx.createGain(); t.busSend = ctx.createGain(); t.busSend.gain.value = 0; mainIn.connect(t.busSend);
+    t.inSum = ctx.createGain(); t.inNode.connect(t.inSum); t.busSend.connect(t.inSum);
+    t.monGate = ctx.createGain(); t.monGate.gain.value = 0; t.play = ctx.createGain();
+    t.n = stripNodes(ctx); t.inSum.connect(t.monGate).connect(t.n.hi); t.play.connect(t.n.hi);
+    t.gate = ctx.createGain(); t.n.pan.connect(t.gate);
+    t.mixSend = ctx.createGain(); t.gate.connect(t.mixSend).connect(mix);
+    t.out = ctx.createGain(); t.gate.connect(t.out);
+    t.ana = ctx.createAnalyser(); t.ana.fftSize = 512; t.n.fader.connect(t.ana);
+    t.inAna = ctx.createAnalyser(); t.inAna.fftSize = 512; t.inSum.connect(t.inAna);
+    return t;
+  }
+  function dropTrack(t) {
+    try { mainIn.disconnect(t.busSend); } catch {}
+    try { t.out.disconnect(); t.mixSend.disconnect(); t.inSum.disconnect(); } catch {}
+    if (t.cap) { t.cap.port.onmessage = null; t.cap.disconnect(); }
+  }
+  function applyTrack(t) {
+    const s = t.set, now = ctx.currentTime, anySolo = tracks.some((x) => x.set.solo), nm = name(t), cs = cablesNow();
+    stripSet(t.n, s, true);
+    const audible = !s.mute && (!anySolo || s.solo), direct = cs.some(([f]) => f === nm), ownIn = cs.some(([, to]) => to === nm);
+    t.gate.gain.setTargetAtTime(audible ? 1 : 0, now, 0.01);
+    t.mixSend.gain.setTargetAtTime(direct ? 0 : 1, now, 0.01);
+    t.busSend.gain.setTargetAtTime(s.arm && !ownIn ? 1 : 0, now, 0.01);
+    t.monGate.gain.setTargetAtTime(s.arm && monitor ? 1 : 0, now, 0.01);
+    t.play.gain.setTargetAtTime(s.arm && state === "rec" ? 0 : 1, now, 0.01);
+  }
+  const applyAll = () => tracks.forEach(applyTrack);
+  function registerAll(extra = 0) {
+    tracks.forEach((t) => AudioCore.register(name(t), { in: t.inNode, out: t.out }));
+    for (let i = tracks.length; i < tracks.length + extra; i++) AudioCore.register(`Track ${i + 1}`, { in: null, out: null });
+  }
+  AudioCore.onChange(applyAll);
+
+  function applyTape() {
+    rate = 0.5 + tape.speed / 100;
+    const w = tape.wow / 100;
+    wowG.gain.value = rate * 0.006 * w; flutG.gain.value = rate * 0.0025 * w;
+    hissG.gain.setTargetAtTime(Math.pow(tape.hiss / 100, 2) * 0.05 * (state === "play" || state === "rec" || monitor ? 1 : 0), ctx.currentTime, 0.03);
+    tLp.frequency.value = 7000 + (1 - tape.drive / 100) * 6000;
+    duck.gain.setTargetAtTime(state === "rew" ? 0.3 : 1, ctx.currentTime, 0.02);
+    tShape.curve = driveCurve(tape.drive);
+  }
+  function driveCurve(d) {
+    const k = 1 + (d / 100) * 6, n = 1024, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+    return c;
+  }
+
+  // ---------- tape data ----------
+  function buf(t, L, reverse) {
+    const key = `${t.ver}:${L}:${reverse ? 1 : 0}`;
+    if (t.cache.key === key) return t.cache.b;
+    const b = ctx.createBuffer(2, Math.max(1, L), SR), l = b.getChannelData(0), r = b.getChannelData(1), n = Math.min(t.len, L);
+    if (reverse) { for (let i = 0; i < n; i++) { l[L - 1 - i] = t.l[i]; r[L - 1 - i] = t.r[i]; } }
+    else { l.set(t.l.subarray(0, n)); r.set(t.r.subarray(0, n)); }
+    t.cache = { key, b };
+    return b;
+  }
+  function peaks(t) {
+    if (t.peaks && t.peaks.ver === t.ver) return t.peaks.p;
+    const B = 256, p = new Float32Array(Math.ceil(t.len / B));
+    for (let i = 0; i < p.length; i++) { let m = 0; for (let j = i * B, e = Math.min(t.len, j + B); j < e; j++) m = Math.max(m, Math.abs(t.l[j]), Math.abs(t.r[j])); p[i] = m; }
+    t.peaks = { ver: t.ver, p };
+    return p;
+  }
+  // writes never change an array in place, so undo can keep references instead of copies
+  function write(t, at, l, r) {
+    const n = Math.max(t.len, at + l.length), nl = new Float32Array(n), nr = new Float32Array(n);
+    if (t.len) { nl.set(t.l.subarray(0, t.len)); nr.set(t.r.subarray(0, t.len)); }
+    nl.set(l, at); nr.set(r, at);
+    t.l = nl; t.r = nr; t.len = n; t.ver++;
+  }
+  const resample = (x, f) => {
+    const n = Math.round(x.length * f), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const p = i / f, j = Math.floor(p), a = p - j; y[i] = (x[j] || 0) * (1 - a) + (x[j + 1] || 0) * a; }
+    return y;
+  };
+  const snapshot = () => tracks.map((t) => ({ l: t.l, r: t.r, len: t.len, set: { ...t.set } }));
+  const pushUndo = () => { undo.push(snapshot()); if (undo.length > UNDO_DEPTH) undo.shift(); };
+  function restore(snap) {
+    while (tracks.length > snap.length) dropTrack(tracks.pop());
+    while (tracks.length < snap.length) tracks.push(makeTrack());
+    snap.forEach((s, i) => { const t = tracks[i]; t.l = s.l; t.r = s.r; t.len = s.len; t.set = { ...s.set }; t.ver++; });
+  }
+
+  // ---------- transport ----------
+  const rewDist = (dt) => (dt < 0.5 ? 1.5 * dt + ((REW - 1.5) * dt * dt) / 1 : 0.75 + (REW - 1.5) * 0.25 + REW * (dt - 0.5));
+  function curPos() {
+    const now = ctx.currentTime, Ls = lenS() / SR;
+    if (state === "play" || state === "rec") {
+      let p = startPos + dir * Math.max(0, now - startT) * rate;
+      if (state === "play" && loop && Ls > 0) p = ((p % Ls) + Ls) % Ls;
+      return Math.max(0, p);
+    }
+    if (state === "rew") return Math.max(0, startPos - rewDist(Math.max(0, now - startT)));
+    return pos;
+  }
+  function stopSources() { srcs.forEach((s) => { try { s.stop(); } catch {} s.disconnect(); }); srcs = []; }
+  function startSources(when, from, direction, rew) {
+    stopSources();
+    const L = lenS(), Ls = L / SR;
+    if (!L) return;
+    for (const t of tracks) {
+      if (!t.len) continue;
+      const s = ctx.createBufferSource(); s.buffer = buf(t, L, direction < 0);
+      s.loop = loop && !rew && state === "play";
+      if (rew) { s.playbackRate.setValueAtTime(1.5, when); s.playbackRate.linearRampToValueAtTime(REW, when + 0.5); }
+      else { s.playbackRate.value = rate; wowG.connect(s.playbackRate); flutG.connect(s.playbackRate); }
+      s.connect(t.play);
+      const off = direction > 0 ? from : Ls - from;
+      if (off >= Ls - 1e-3 && !s.loop) continue;
+      s.start(when, Math.max(0, Math.min(off, Ls - 1e-3)));
+      srcs.push(s);
+    }
+  }
+  function setState(s) {
+    state = s;
+    keys.rec.setAttribute("aria-pressed", String(s === "rec")); keys.play.setAttribute("aria-pressed", String(s === "play")); keys.rew.setAttribute("aria-pressed", String(s === "rew"));
+    applyTape(); applyAll();
+  }
+  let syncing = false;
+  const syncTransport = (on) => { if (!sync || syncing) return; syncing = true; if (AudioCore.transport().playing !== on) AudioCore.play(on); syncing = false; };
+  function play(from = curPos()) {
+    const Ls = lenS() / SR;
+    if (!Ls) return;
+    if (dir > 0 && from >= Ls - 0.05) from = 0;
+    if (dir < 0 && from <= 0.05) from = Ls;
+    const when = ctx.currentTime + 0.03;
+    state = "play"; startSources(when, from, dir, false); startT = when; startPos = from;
+    setState("play"); syncTransport(true);
+  }
+  function stop() {
+    if (state === "rec") return stopRec();
+    pos = curPos(); stopSources(); setState("stop"); syncTransport(false);
+  }
+  function rewind() {
+    if (state === "rec") return;
+    if (state === "rew") return stop();
+    const from = curPos(); pos = from; stopSources();
+    if (from <= 0.02 || !lenS()) { pos = 0; setState("stop"); return; }
+    const when = ctx.currentTime + 0.02;
+    startSources(when, from, -1, true); startT = when; startPos = from;
+    setState("rew"); syncTransport(false);
+  }
+  async function record() {
+    await AudioCore.wake(); await capLoad();
+    if (state === "rec") return stopRec();
+    if (!tracks.some((t) => t.set.arm)) { (tracks.find((t) => !t.len) || addTrack()).set.arm = true; renderStrips(); }
+    const armed = tracks.filter((t) => t.set.arm);
+    for (const t of armed) if (!t.cap) { t.cap = new AudioWorkletNode(ctx, "tape-cap", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); t.inSum.connect(t.cap); t.cap.connect(sink); }
+    const from = state === "play" ? curPos() + dir * 0.06 * rate : pos, when = ctx.currentTime + 0.06, frame = Math.round(when * SR);
+    if (dir < 0 && from <= 0.05) return;
+    rec = { from, dir, rate, frame, takes: armed.map((t) => ({ t, chunks: [] })) };
+    for (const k of rec.takes) { k.t.cap.port.onmessage = (e) => k.chunks.push(e.data); k.t.cap.port.postMessage(frame); }
+    state = "rec"; startSources(when, from, dir, false); startT = when; startPos = from;
+    setState("rec"); syncTransport(true);
+  }
+  function stopRec() {
+    const r = rec, end = Math.round(ctx.currentTime * SR);
+    pos = curPos(); rec = null; stopSources();
+    for (const k of r.takes) k.t.cap.port.postMessage(Infinity);
+    setState("stop"); syncTransport(false);
+    // the last blocks are still on their way from the audio thread
+    setTimeout(() => {
+      pushUndo();
+      for (const k of r.takes) {
+        const n = end - r.frame; if (n <= 0) continue;
+        let l = new Float32Array(n), rr = new Float32Array(n);
+        for (const c of k.chunks) { const o = c.t - r.frame; for (let i = 0; i < c.l.length; i++) { const j = o + i; if (j >= 0 && j < n) { l[j] = c.l[i]; rr[j] = c.r[i]; } } }
+        // at varispeed the take goes onto the tape stretched, so it plays back pitched at normal speed
+        if (Math.abs(r.rate - 1) > 1e-3) { l = resample(l, r.rate); rr = resample(rr, r.rate); }
+        if (r.dir < 0) { l.reverse(); rr.reverse(); }
+        let at = Math.round(r.from * SR) - (r.dir < 0 ? l.length : 0);
+        if (at < 0) { l = l.subarray(-at); rr = rr.subarray(-at); at = 0; }
+        write(k.t, at, l, rr);
+        k.t.cap.port.onmessage = null;
+      }
+      renderStrips(); saveAudio();
+    }, 120);
+  }
+
+  // ---------- offline mix: bounces and the WAV ----------
+  async function renderMix(master) {
+    const L = lenS(); if (!L) return null;
+    const r = master ? rate : 1, n = Math.ceil(L / r) + Math.round(SR * 0.05), oc = new OfflineAudioContext(2, n, SR), cs = cablesNow();
+    const bus = oc.createGain(); let tail = bus;
+    let wo = null, fo = null;
+    if (master) {
+      const sh = oc.createWaveShaper(), lp = oc.createBiquadFilter(), hp = oc.createBiquadFilter(), g = oc.createGain(), out = oc.createGain();
+      sh.curve = driveCurve(tape.drive); sh.oversample = "2x"; lp.type = "lowpass"; lp.Q.value = 0.5; lp.frequency.value = tLp.frequency.value; hp.type = "highpass"; hp.frequency.value = 45; g.gain.value = 0.9;
+      bus.connect(sh).connect(lp).connect(hp).connect(g).connect(out); tail = out;
+      const hs = oc.createBufferSource(), hg = oc.createGain(); hs.buffer = nb; hs.loop = true; hg.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05; hs.connect(hg).connect(out); hs.start();
+      const w = tape.wow / 100;
+      wo = oc.createGain(); fo = oc.createGain(); wo.gain.value = r * 0.006 * w; fo.gain.value = r * 0.0025 * w;
+      const o1 = oc.createOscillator(), o2 = oc.createOscillator(); o1.frequency.value = 0.55; o2.frequency.value = 7.3; o1.connect(wo); o2.connect(fo); o1.start(); o2.start();
+    }
+    tail.connect(oc.destination);
+    const anySolo = tracks.some((t) => t.set.solo);
+    for (const t of tracks) {
+      const s = t.set;
+      if (!t.len || s.mute || (anySolo && !s.solo) || cs.some(([f]) => f === name(t))) continue;
+      const src = oc.createBufferSource(); src.buffer = buf(t, L, false); src.playbackRate.value = r;
+      if (wo) { wo.connect(src.playbackRate); fo.connect(src.playbackRate); }
+      const sn = stripNodes(oc); stripSet(sn, s, false);
+      src.connect(sn.hi); sn.pan.connect(bus); src.start(0);
+    }
+    return oc.startRendering();
+  }
+  async function bounce() {
+    const b = await renderMix(false); if (!b) return;
+    pushUndo();
+    const used = tracks.filter((t) => t.len && !t.set.mute);
+    const t = tracks.find((x) => !x.len && !x.set.arm) || addTrack();
+    write(t, 0, b.getChannelData(0).slice(0, lenS()), b.getChannelData(1).slice(0, lenS()));
+    used.forEach((u) => { if (u !== t) u.set.mute = true; });
+    renderStrips(); applyAll(); saveAudio();
+  }
+  function wav(b) {
+    const n = b.length, ch = b.numberOfChannels, v = new DataView(new ArrayBuffer(44 + n * ch * 2));
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, "RIFF"); v.setUint32(4, 36 + n * ch * 2, true); ws(8, "WAVE"); ws(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+    v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); ws(36, "data"); v.setUint32(40, n * ch * 2, true);
+    const d = [...Array(ch)].map((_, c) => b.getChannelData(c));
+    for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, d[c][i])) * 32767, true);
+    return new Blob([v], { type: "audio/wav" });
+  }
+  async function eject() {
+    const b = await renderMix(true); if (!b) return;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(wav(b)); a.download = `${tapeName.replace(/[^\w\- ]+/g, "").trim() || "tape"}.wav`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------- keeping the tape ----------
+  const saveSet = () => localStorage.setItem("patchbay-tape-set", JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync }));
+  const idb = () => new Promise((res, rej) => { const q = indexedDB.open("patchy-tape", 1); q.onupgradeneeded = () => q.result.createObjectStore("t"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+  let saveT = 0;
+  function saveAudio() {
+    saveSet();
+    clearTimeout(saveT);
+    saveT = setTimeout(async () => {
+      try { const db = await idb(), tx = db.transaction("t", "readwrite"); tx.objectStore("t").put(tracks.map((t) => (t.len ? { l: t.l.subarray(0, t.len).slice(), r: t.r.subarray(0, t.len).slice() } : null)), "tracks"); } catch {}
+    }, 300);
+  }
+  async function loadAudio() {
+    try {
+      const db = await idb(), data = await new Promise((res) => { const q = db.transaction("t").objectStore("t").get("tracks"); q.onsuccess = () => res(q.result); q.onerror = () => res(null); });
+      if (!Array.isArray(data)) return;
+      while (tracks.length < data.length) addTrack(false);
+      data.forEach((d, i) => { if (d && d.l && d.l.length) { const t = tracks[i]; t.l = d.l; t.r = d.r; t.len = d.l.length; t.ver++; } });
+      renderStrips(); applyAll();
+    } catch {}
+  }
+
+  // ---------- deck controls ----------
+  const keys = { rec: $("[data-tape-rec]"), play: $("[data-tape-play]"), loop: $("[data-tape-loop]"), rew: $("[data-tape-rew]"), rev: $("[data-tape-rev]"), mon: $("[data-tape-mon]"), sync: $("[data-tape-sync]") };
+  $$("[data-tape-knob]").forEach((el) => {
+    const k = el.dataset.tapeKnob, outEl = el.querySelector("output");
+    const show = (v) => (k === "speed" ? `${v - 50 > 0 ? "+" : ""}${v - 50}%` : `${v}%`);
+    const kn = AudioCore.knob(el, (v) => {
+      const p = curPos();
+      tape[k] = v; outEl.textContent = show(v); applyTape();
+      // varispeed while running: the counter carries on from here at the new speed
+      if (state === "play" || state === "rec") { startPos = p; startT = ctx.currentTime; srcs.forEach((s) => s.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.08)); }
+    });
+    tape[k] = kn.get(); outEl.textContent = show(tape[k]);
+  });
+  keys.rec.addEventListener("click", () => record());
+  keys.play.addEventListener("click", () => { AudioCore.wake(); if (state === "rec") return; if (state === "play") stop(); else play(state === "rew" ? curPos() : pos); });
+  $("[data-tape-stop]").addEventListener("click", () => stop());
+  keys.rew.addEventListener("click", () => { AudioCore.wake(); rewind(); });
+  keys.rev.addEventListener("click", () => { if (state === "rec") return; const p = curPos(); dir = -dir; keys.rev.setAttribute("aria-pressed", String(dir < 0)); if (state === "play") play(p); });
+  keys.loop.addEventListener("click", () => { loop = !loop; keys.loop.setAttribute("aria-pressed", String(loop)); if (state === "play") play(curPos()); });
+  keys.mon.addEventListener("click", () => { AudioCore.wake(); monitor = !monitor; keys.mon.setAttribute("aria-pressed", String(monitor)); applyTape(); applyAll(); saveSet(); });
+  keys.sync.addEventListener("click", () => { sync = !sync; keys.sync.setAttribute("aria-pressed", String(sync)); saveSet(); });
+  $("[data-tape-eject]").addEventListener("click", () => eject());
+  $("[data-tape-undo]").addEventListener("click", () => doUndo());
+  $("[data-tape-bounce]").addEventListener("click", () => bounce());
+  $("[data-tape-add]").addEventListener("click", () => { addTrack(); renderStrips(); saveSet(); });
+  function doUndo() {
+    if (state === "rec" || !undo.length) return;
+    const n0 = tracks.length;
+    stop(); restore(undo.pop());
+    registerAll(Math.max(0, n0 - tracks.length)); renderStrips(); applyAll(); saveAudio();
+  }
+  root.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "z" && !e.target.matches("input[type=text], textarea")) { e.preventDefault(); doUndo(); } });
+  AudioCore.onTransport((tr) => {
+    if (!sync || syncing) return;
+    syncing = true;
+    if (tr.playing && state === "stop") { if (tracks.some((t) => t.set.arm)) record(); else play(pos); }
+    else if (!tr.playing && (state === "play" || state === "rec")) stop();
+    syncing = false;
+  });
+
+  // ---------- tracks: strips and lanes ----------
+  const stripsEl = $("[data-tape-strips]"), lanes = $("[data-tape-lanes]"), lg = lanes.getContext("2d");
+  function addTrack(render = true) {
+    const t = makeTrack(); tracks.push(t);
+    AudioCore.register(name(t), { in: t.inNode, out: t.out });
+    if (render) applyTrack(t);
+    return t;
+  }
+  function removeTrack(t) {
+    const i = tracks.indexOf(t), n0 = tracks.length, map = {};
+    pushUndo();
+    for (let k = i; k < n0; k++) map[`Track ${k + 1}`] = k === i ? null : `Track ${k}`;
+    tracks.splice(i, 1); dropTrack(t);
+    registerAll(1);
+    document.dispatchEvent(new CustomEvent("pb-rename", { detail: map }));
+    renderStrips(); applyAll(); saveAudio();
+  }
+  const knobHTML = (k, label, v, def) => `<label class="rv__knob pb__knob mt__knob" data-mt-knob="${k}" data-ac-knob><input class="wind__input" type="range" min="0" max="100" value="${v}" data-default="${def}" aria-label="${label}"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="rv__rim" cx="24" cy="24" r="15"/><line class="rv__ptr" x1="24" y1="11" x2="24" y2="19" data-ac-pointer/></svg><span class="rv__lbl">${label}</span></label>`;
+  function renderStrips() {
+    stripsEl.innerHTML = tracks.map((t, i) => {
+      const s = t.set, nm = `Track ${i + 1}`;
+      return `<div class="mt__strip" data-mt="${i}">
+        <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
+        <button class="mt__arm" type="button" data-mt-arm aria-pressed="${s.arm}" aria-label="Arm ${nm}"></button>
+        ${knobHTML("hi", "Hi", s.hi, 50)}${knobHTML("lo", "Lo", s.lo, 50)}${knobHTML("comp", "Comp", s.comp, 0)}${knobHTML("pan", "Pan", s.pan, 50)}
+        <div class="mt__fader"><div class="mt__slot" data-mt-fader tabindex="0" role="slider" aria-label="${nm} level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.vol}"><i class="mt__cap"></i></div><canvas class="mt__meter" data-mt-meter></canvas></div>
+        <div class="mt__ms"><button class="mt__btn" type="button" data-mt-mute aria-pressed="${s.mute}">M</button><button class="mt__btn" type="button" data-mt-solo aria-pressed="${s.solo}">S</button></div>
+        <button class="mt__x" type="button" data-mt-x aria-label="${t.len ? "Clear" : "Remove"} ${nm}">\u00d7</button>
+      </div>`;
+    }).join("");
+    $$("[data-mt]").forEach((el) => {
+      const t = tracks[+el.dataset.mt], s = t.set;
+      el.querySelectorAll("[data-mt-knob]").forEach((kn) => AudioCore.knob(kn, (v) => { s[kn.dataset.mtKnob] = v; applyTrack(t); saveSet(); }));
+      const tog = (sel, k, after) => { const b = el.querySelector(sel); b.addEventListener("click", () => { s[k] = !s[k]; b.setAttribute("aria-pressed", String(s[k])); if (after) after(); applyAll(); saveSet(); }); };
+      tog("[data-mt-arm]", "arm"); tog("[data-mt-mute]", "mute"); tog("[data-mt-solo]", "solo");
+      el.querySelector("[data-mt-x]").addEventListener("click", () => {
+        if (state === "rec") return;
+        if (t.len) { pushUndo(); t.l = t.r = null; t.len = 0; t.ver++; if (state !== "stop") stop(); renderStrips(); saveAudio(); }
+        else if (tracks.length > 1) removeTrack(t);
+      });
+      // fader: drag the cap, wheel, arrow keys; double-click goes back to unity
+      const slot = el.querySelector("[data-mt-fader]"), cap = slot.firstElementChild;
+      const setV = (v) => { s.vol = Math.round(Math.max(0, Math.min(100, v))); cap.style.bottom = `calc(${s.vol}% - ${s.vol / 100} * 0.9rem)`; slot.setAttribute("aria-valuenow", s.vol); applyTrack(t); };
+      setV(s.vol);
+      let drag = null;
+      slot.addEventListener("pointerdown", (e) => { e.preventDefault(); slot.setPointerCapture(e.pointerId); const r = slot.getBoundingClientRect(); drag = { y: e.clientY, v: e.target === cap ? s.vol : ((r.bottom - e.clientY) / r.height) * 100, h: r.height }; setV(drag.v); });
+      slot.addEventListener("pointermove", (e) => { if (drag) setV(drag.v + ((drag.y - e.clientY) / drag.h) * 100); });
+      ["pointerup", "pointercancel"].forEach((ev) => slot.addEventListener(ev, () => { if (drag) saveSet(); drag = null; }));
+      slot.addEventListener("dblclick", () => { setV(75); saveSet(); });
+      slot.addEventListener("wheel", (e) => { e.preventDefault(); setV(s.vol - Math.sign(e.deltaY) * 3); saveSet(); }, { passive: false });
+      slot.addEventListener("keydown", (e) => { const d = { ArrowUp: 2, ArrowDown: -2 }[e.key]; if (d) { e.preventDefault(); setV(s.vol + d); saveSet(); } });
+    });
+    lanes.style.height = RULER + tracks.length * LANE_H + "px";
+    document.dispatchEvent(new Event("pb-redraw"));
+  }
+  stripsEl.addEventListener("scroll", () => document.dispatchEvent(new Event("pb-redraw")), { passive: true });
+  // click or drag on the lanes to move the tape
+  let scrub = false;
+  const viewS = () => Math.max(20, lenS() / SR, rec ? curPos() + 4 : 0) * 1.04;
+  const locate = (e) => {
+    const r = lanes.getBoundingClientRect(), p = Math.max(0, Math.min(lenS() / SR, ((e.clientX - r.left) / r.width) * viewS()));
+    if (state === "play") play(p); else { if (state === "rew") stopSources(); pos = p; if (state === "rew") setState("stop"); }
+  };
+  lanes.addEventListener("pointerdown", (e) => { if (state === "rec") return; scrub = true; lanes.setPointerCapture(e.pointerId); locate(e); });
+  lanes.addEventListener("pointermove", (e) => { if (scrub && state !== "play") locate(e); });
+  ["pointerup", "pointercancel"].forEach((ev) => lanes.addEventListener(ev, (e) => { if (scrub && state === "play") locate(e); scrub = false; }));
+
+  // ---------- the deck: cassette, counter, REC lamp, VU ----------
+  const deck = $("[data-tape-deck]"), dg = deck.getContext("2d"), td = new Float32Array(1024), tdS = new Float32Array(512);
+  let labelBox = null;
+  const inLabel = (e) => { if (!labelBox) return false; const r = deck.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [lx, ly, lw, lh] = labelBox; return x >= lx && x <= lx + lw && y >= ly && y <= ly + lh; };
+  deck.addEventListener("click", (e) => {
+    if (!inLabel(e)) return;
+    const n = (prompt("Name this tape", tapeName) || "").trim().slice(0, 28);
+    if (n) { tapeName = n; localStorage.setItem("patchbay-tape-name", n); }
+  });
+  deck.addEventListener("pointermove", (e) => { deck.style.cursor = inLabel(e) ? "text" : ""; });
+  const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${String(m).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+  const peakOf = (a, arr) => { a.getFloatTimeDomainData(arr); let p = 0; for (const x of arr) p = Math.max(p, Math.abs(x)); return p; };
+  const level = (pk) => Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 24) / 27));
+  let spin = 0, vu = 0, lastT = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    const p = curPos(), Ls = lenS() / SR;
+    if (state === "play" && !loop && (dir > 0 ? p >= Ls : p <= 0)) { stopSources(); pos = dir > 0 ? Ls : 0; setState("stop"); syncTransport(false); }
+    if (state === "rec" && dir < 0 && p <= 0) stopRec();
+    if (state === "rew" && p <= 0) { stopSources(); pos = 0; setState("stop"); }
+    if (!root.isConnected || !deck.clientWidth) return;
+    drawDeck(dt, now, p, Ls);
+    drawLanes(p);
+    // strip meters: the input on armed tracks, what the fader passes on the rest
+    $$("[data-mt-meter]").forEach((c, i) => {
+      const t = tracks[i]; if (!t) return;
+      const pk = Math.max(peakOf(t.ana, tdS), t.set.arm ? peakOf(t.inAna, tdS) : 0), lv = level(pk);
+      t.mv = Math.max(lv, (t.mv || 0) * 0.9);
+      const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 14, sh = H / segs;
+      for (let k = 0; k < segs; k++) {
+        const on = (k + 1) / segs <= t.mv + 0.001, hot = k >= segs - 2, warm = k >= segs - 5;
+        c.getContext("2d").fillStyle = on ? (hot ? "#ff4a2a" : warm ? "#ffb347" : "#ffd27a") : "rgba(60,40,20,0.18)";
+        c.getContext("2d").fillRect(0, H - (k + 1) * sh + 1, W, sh - 2);
+      }
+    });
+  }
+
+  function drawDeck(dt, now, p, Ls) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = deck.clientWidth, H = deck.clientHeight;
+    if (W < 200 || H < 80) return;
+    if (deck.width !== Math.round(W * dpr) || deck.height !== Math.round(H * dpr)) { deck.width = Math.round(W * dpr); deck.height = Math.round(H * dpr); }
+    dg.setTransform(dpr, 0, 0, dpr, 0, 0); dg.clearRect(0, 0, W, H);
+    const cw = Math.min(W - 16, 230), ch = Math.min(H - 30, cw * 0.58), cx = 8, cy = 8;
+    dg.fillStyle = "#4a3a2c"; dg.beginPath(); dg.roundRect(cx, cy, cw, ch, 6); dg.fill();
+    dg.strokeStyle = "#2c2118"; dg.lineWidth = 1.5; dg.stroke();
+    dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.roundRect(cx + 8, cy + 6, cw - 16, ch * 0.24, 3); dg.fill();
+    dg.fillStyle = "#c8102e"; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 4, cw - 16, 3);
+    labelBox = [cx + 8, cy + 6, cw - 16, ch * 0.24];
+    dg.fillStyle = "#2b2219"; dg.font = "italic 600 11px Georgia, 'Times New Roman', serif"; dg.textAlign = "left";
+    dg.fillText(tapeName, cx + 14, cy + 6 + ch * 0.16);
+    dg.font = "bold 8px ui-monospace, monospace"; dg.textAlign = "right"; dg.fillStyle = "#6b5236";
+    dg.fillText(Ls ? fmtT(Ls) : "C-60", cx + cw - 14, cy + 6 + ch * 0.16);
+    // window with reels; tape moves from the left reel to the right one
+    const wy = cy + ch * 0.38, wh = ch * 0.44, wx = cx + cw * 0.14, ww = cw * 0.72;
+    dg.fillStyle = "#1e1610"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
+    const span = Math.max(Ls, 60), frac = Math.min(1, p / span);
+    const rMax = wh * 0.46, rMin = wh * 0.2, rl = rMin + (rMax - rMin) * Math.sqrt(1 - frac), rr = rMin + (rMax - rMin) * Math.sqrt(frac);
+    if (state === "play" || state === "rec") spin += dt * rate * dir * 4;
+    else if (state === "rew") spin -= dt * Math.min(REW, 1.5 + (ctx.currentTime - startT) * 15) * 4;
+    [[wx + wh / 2, rl, 1], [wx + ww - wh / 2, rr, 1.3]].forEach(([x, r, f]) => {
+      const y = wy + wh / 2;
+      dg.fillStyle = "#6b5a48"; dg.beginPath(); dg.arc(x, y, r, 0, Math.PI * 2); dg.fill();
+      dg.fillStyle = "#f3ead2"; dg.beginPath(); dg.arc(x, y, rMin * 0.8, 0, Math.PI * 2); dg.fill();
+      dg.strokeStyle = "#3b2f22"; dg.lineWidth = 2;
+      for (let k = 0; k < 6; k++) { const a = spin * f * (rMin / Math.max(r, 1)) * 3 + (k * Math.PI) / 3; dg.beginPath(); dg.moveTo(x + Math.cos(a) * rMin * 0.25, y + Math.sin(a) * rMin * 0.25); dg.lineTo(x + Math.cos(a) * rMin * 0.7, y + Math.sin(a) * rMin * 0.7); dg.stroke(); }
+    });
+    // counter and the square REC lamp
+    const lcdX = cx + cw + 10, lcdW0 = W - lcdX - 8, lcdW = lcdW0 - 30;
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 26, 3); dg.fill();
+    dg.save(); dg.shadowColor = state === "rec" ? "rgba(255,90,60,0.8)" : "rgba(255,170,60,0.8)"; dg.shadowBlur = 8;
+    dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffb347"; dg.font = "bold 14px ui-monospace, monospace"; dg.textAlign = "center";
+    dg.fillText(fmtT(p), lcdX + lcdW / 2, cy + 18); dg.restore();
+    const lx = lcdX + lcdW + 8, ly = cy + 3, ls = 20;
+    dg.fillStyle = "#2a1d12"; dg.fillRect(lx - 2, ly - 2, ls + 4, ls + 4);
+    dg.save(); if (state === "rec") { dg.shadowColor = "rgba(255,60,30,0.9)"; dg.shadowBlur = 12; }
+    const lgr = dg.createLinearGradient(0, ly, 0, ly + ls);
+    if (state === "rec") { lgr.addColorStop(0, "#ff8a6a"); lgr.addColorStop(1, "#d6230f"); } else { lgr.addColorStop(0, "#6e2a1c"); lgr.addColorStop(1, "#4a1a10"); }
+    dg.fillStyle = lgr; dg.fillRect(lx, ly, ls, ls); dg.restore();
+    dg.fillStyle = "rgba(255,255,255,0.25)"; dg.fillRect(lx + 2, ly + 2, ls - 4, 4);
+    // VU: the deck's output (playback and monitoring), or the armed inputs, whichever is louder
+    let pk = peakOf(outA, td);
+    for (const t of tracks) if (t.set.arm) pk = Math.max(pk, peakOf(t.inAna, tdS));
+    const lv = level(pk);
+    vu += (lv - vu) * (lv > vu ? 0.35 : 0.12);
+    const bx = lcdX, by = cy + 34, bw = lcdW0, bh = cy + ch - by;
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(bx, by, bw, bh, 4); dg.fill();
+    const glow = dg.createRadialGradient(bx + bw / 2, by + bh * 0.95, 4, bx + bw / 2, by + bh * 0.7, Math.max(5, bw * 0.75));
+    glow.addColorStop(0, "#ffd27a"); glow.addColorStop(0.55, "#f2a03c"); glow.addColorStop(1, "#b9661c");
+    dg.fillStyle = glow; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
+    const vx = bx + bw / 2, vy = by + bh - 6, vr = Math.max(8, Math.min(bw / 2 - 10, bh - 14)), ang = (t) => Math.PI + 0.35 + t * (Math.PI - 0.7);
+    dg.lineWidth = 1.2; dg.font = "6px ui-monospace, monospace"; dg.textAlign = "center";
+    [[-20, 0], [-10, 0.3], [-7, 0.42], [-5, 0.52], [-3, 0.63], [0, 0.8], [3, 1]].forEach(([d, t]) => {
+      const a = ang(t), r0 = vr - 6, r1 = vr;
+      dg.strokeStyle = dg.fillStyle = d > 0 ? "#b01e10" : "#3b2414";
+      dg.beginPath(); dg.moveTo(vx + Math.cos(a) * r0, vy + Math.sin(a) * r0); dg.lineTo(vx + Math.cos(a) * r1, vy + Math.sin(a) * r1); dg.stroke();
+      dg.fillText(String(d), vx + Math.cos(a) * (r0 - 6), vy + Math.sin(a) * (r0 - 6) + 2);
+    });
+    dg.strokeStyle = "#b01e10"; dg.lineWidth = 3; dg.beginPath(); dg.arc(vx, vy, vr - 2, ang(0.8), ang(1)); dg.stroke();
+    dg.fillStyle = "#3b2414"; dg.font = "bold 8px ui-monospace, monospace"; dg.fillText("VU", vx, vy - vr * 0.38);
+    const na = ang(vu);
+    dg.save(); dg.shadowColor = "rgba(40,20,5,0.5)"; dg.shadowBlur = 3; dg.shadowOffsetY = 1;
+    dg.strokeStyle = "#1a0f08"; dg.lineWidth = 1.6; dg.beginPath(); dg.moveTo(vx, vy); dg.lineTo(vx + Math.cos(na) * (vr - 2), vy + Math.sin(na) * (vr - 2)); dg.stroke(); dg.restore();
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.arc(vx, vy, 4, Math.PI, 2 * Math.PI); dg.fill();
+    const gl = dg.createLinearGradient(0, by, 0, by + bh); gl.addColorStop(0, "rgba(255,255,255,0.22)"); gl.addColorStop(0.4, "rgba(255,255,255,0)");
+    dg.fillStyle = gl; dg.beginPath(); dg.roundRect(bx + 3, by + 3, bw - 6, bh - 6, 3); dg.fill();
+  }
+
+  function drawLanes(p) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = lanes.clientWidth, H = lanes.clientHeight;
+    if (!W) return;
+    if (lanes.width !== Math.round(W * dpr) || lanes.height !== Math.round(H * dpr)) { lanes.width = Math.round(W * dpr); lanes.height = Math.round(H * dpr); }
+    lg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    lg.fillStyle = "#21170f"; lg.fillRect(0, 0, W, H);
+    const vs = viewS(), px = W / vs;
+    // ruler: a tick every second, a number every five
+    lg.fillStyle = "#7a5a3a"; lg.font = "8px ui-monospace, monospace"; lg.textAlign = "left";
+    const step = vs > 120 ? 10 : vs > 50 ? 5 : 1;
+    for (let s = 0; s <= vs; s += step) { const x = Math.round(s * px) + 0.5; lg.fillRect(x, RULER - (s % (step * 5) === 0 ? 5 : 3), 1, s % (step * 5) === 0 ? 5 : 3); if (s % (step * 5) === 0 && s) lg.fillText(`${s}s`, x + 2, 8); }
+    const anySolo = tracks.some((t) => t.set.solo);
+    tracks.forEach((t, i) => {
+      const y = RULER + i * LANE_H, mid = y + LANE_H / 2, quiet = t.set.mute || (anySolo && !t.set.solo);
+      lg.fillStyle = i % 2 ? "#2a1d12" : "#271a10"; lg.fillRect(0, y, W, LANE_H - 1);
+      if (t.set.arm) { lg.fillStyle = "rgba(214,35,15,0.12)"; lg.fillRect(0, y, W, LANE_H - 1); }
+      if (t.len) {
+        const pk = peaks(t), bins = pk.length, bps = SR / 256;
+        lg.fillStyle = quiet ? "rgba(255,179,71,0.3)" : "#ffb347";
+        for (let x = 0; x < W; x++) {
+          const a = Math.floor((x / px) * bps), b = Math.min(bins, Math.floor(((x + 1) / px) * bps) + 1);
+          if (a >= bins) break;
+          let m = 0; for (let k = a; k < b; k++) m = Math.max(m, pk[k]);
+          const h = Math.max(0.5, Math.min(1, m) * (LANE_H / 2 - 2));
+          lg.fillRect(x, mid - h, 1, h * 2);
+        }
+      }
+      lg.fillStyle = t.set.arm ? "#ff6a4d" : "#7a5a3a"; lg.font = "bold 8px ui-monospace, monospace"; lg.fillText(String(i + 1), 4, y + 10);
+    });
+    if (rec) {
+      const a = Math.min(rec.from, p), b = Math.max(rec.from, p);
+      rec.takes.forEach(({ t }) => { const i = tracks.indexOf(t); if (i < 0) return; lg.fillStyle = "rgba(255,74,42,0.35)"; lg.fillRect(a * px, RULER + i * LANE_H, (b - a) * px, LANE_H - 1); });
+    }
+    lg.fillStyle = state === "rec" ? "#ff4a2a" : "#ffd27a"; lg.fillRect(Math.round(p * px), 0, 1.5, H);
+  }
+
+  // ---------- start ----------
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("patchbay-tape-set") || "null"); } catch {}
+  const sets = saved && Array.isArray(saved.tracks) && saved.tracks.length ? saved.tracks : [{}, {}, {}, {}];
+  sets.forEach((s) => { const t = makeTrack(s); tracks.push(t); });
+  registerAll();
+  if (saved) { monitor = !!saved.monitor; sync = !!saved.sync; }
+  keys.mon.setAttribute("aria-pressed", String(monitor)); keys.sync.setAttribute("aria-pressed", String(sync));
+  applyTape(); renderStrips(); applyAll(); loadAudio();
+  requestAnimationFrame(function loop(now) { requestAnimationFrame(loop); try { frame(now); } catch {} });
+});
