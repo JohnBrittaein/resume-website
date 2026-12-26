@@ -1823,3 +1823,4 @@
 @keyframes pb-learn { to { outline-color: rgba(199, 146, 255, 0.25); } }
 .pb__space.is-learning [data-cc] { position: relative; }
 .pb__space.is-learning [data-cc]::after { content: attr(data-cc); position: absolute; top: -0.55rem; right: -0.45rem; z-index: 5; padding: 0 0.2rem; border-radius: 2px; background: #c792ff; color: #120a1c; font: 700 0.5rem/1.35 var(--font-mono); pointer-events: none; }
+.mt__meter { width: 0.55rem; border: 1px solid #0b0805; border-radius: 2px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5); }

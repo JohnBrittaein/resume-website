@@ -438,11 +438,13 @@ function initTape(root, instName) {
       const t = tracks[i]; if (!t) return;
       const pk = Math.max(peakOf(t.ana, tdS), t.set.arm ? peakOf(t.inAna, tdS) : 0), lv = level(pk);
       t.mv = Math.max(lv, (t.mv || 0) * 0.9);
-      const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 14, sh = H / segs;
+      // LEDs in a dark box
+      const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 14, pad = 3, sh = (H - pad * 2) / segs, g = c.getContext("2d");
+      g.fillStyle = "#16110c"; g.fillRect(0, 0, W, H);
       for (let k = 0; k < segs; k++) {
         const on = (k + 1) / segs <= t.mv + 0.001, hot = k >= segs - 2;
-        c.getContext("2d").fillStyle = on ? (hot ? "#ff3b2f" : "#34d058") : "rgba(60,40,20,0.18)";
-        c.getContext("2d").fillRect(0, H - (k + 1) * sh + 1, W, sh - 2);
+        g.fillStyle = on ? (hot ? "#ff3b2f" : "#34d058") : hot ? "rgba(255,59,47,0.14)" : "rgba(52,208,88,0.12)";
+        g.fillRect(pad, H - pad - (k + 1) * sh + 1, W - pad * 2, sh - 2);
       }
     });
   }
