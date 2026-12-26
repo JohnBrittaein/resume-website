@@ -42,20 +42,32 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   biq.type = ftype.value;
   // ---------- Recorder: a cassette deck ----------
   // Records whatever is patched in. Plays the take back like a cassette: varispeed (pitch and time together),
-  // wow and flutter (slow and fast speed wobble), tape drive (saturation), hiss and a soft top end. Its output
-  // can be patched anywhere; Eject saves the take as a WAV.
+  // wow and flutter (slow and fast speed wobble), tape drive (saturation), hiss and a soft top end, forward or
+  // reversed. Rewind winds back fast with the tape against the head. Monitor sends the input through the same
+  // tape colour (wow and flutter by a modulated delay). Eject saves the take as a WAV.
   const tOut = ctx.createGain(), tShape = ctx.createWaveShaper(), tLp = ctx.createBiquadFilter(), tHp = ctx.createBiquadFilter(), tGain = ctx.createGain();
   tLp.type = "lowpass"; tLp.frequency.value = 11000; tLp.Q.value = 0.5; tHp.type = "highpass"; tHp.frequency.value = 45;
   tShape.oversample = "2x"; tShape.connect(tLp).connect(tHp).connect(tGain).connect(tOut);
-  const hissG = ctx.createGain(); hissG.connect(tOut);
+  const hissG = ctx.createGain(); hissG.gain.value = 0; hissG.connect(tOut);
   const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0);
   for (let i = 0, y = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; y = 0.6 * y + 0.4 * w; nd[i] = (w - y) * 0.5; } // hiss: brighter than white
   const wowO = ctx.createOscillator(), wowG = ctx.createGain(), flutO = ctx.createOscillator(), flutG = ctx.createGain();
   wowO.frequency.value = 0.55; flutO.frequency.value = 7.3; wowO.connect(wowG); flutO.connect(flutG); wowO.start(); flutO.start();
+  const hissSrc = ctx.createBufferSource(); hissSrc.buffer = nb; hissSrc.loop = true; hissSrc.connect(hissG); hissSrc.start();
+  const rewG = ctx.createGain(); rewG.gain.value = 0.3; rewG.connect(tShape);
+  const monG = ctx.createGain(), monD = ctx.createDelay(0.05), wowD = ctx.createGain(), flutD = ctx.createGain();
+  monG.gain.value = 0; monD.delayTime.value = 0.012; wowO.connect(wowD).connect(monD.delayTime); flutO.connect(flutD).connect(monD.delayTime);
+  rIn.connect(monG).connect(monD).connect(tShape);
   const inA = ctx.createAnalyser(), outA = ctx.createAnalyser(); inA.fftSize = outA.fftSize = 1024;
   rIn.connect(inA); tOut.connect(outA);
   AudioCore.register("Recorder", { in: rIn, out: tOut });
-  let take = null, rec = null, chunks = [], src = null, hiss = null, state = "stop", pos = 0, recStart = 0, loop = false, rate = 1;
+  let take = null, revTake = null, rec = null, chunks = [], src = null, state = "stop", pos = 0, recStart = 0, loop = false, rate = 1, dir = 1, monitor = false, rewStart = 0;
+  const REW = 9, rewRate = (now) => Math.min(REW, 1.5 + ((now - rewStart) / 500) * (REW - 1.5));
+  const reverseOf = (b) => {
+    const r = ctx.createBuffer(b.numberOfChannels, b.length, b.sampleRate);
+    for (let c = 0; c < b.numberOfChannels; c++) { const s = b.getChannelData(c), d = r.getChannelData(c); for (let i = 0, n = s.length; i < n; i++) d[i] = s[n - 1 - i]; }
+    return r;
+  };
   const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
   function setDrive() {
     const k = 1 + (tape.drive / 100) * 6, n = 1024, c = new Float32Array(n);
@@ -66,7 +78,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     rate = 0.5 + tape.speed / 100;
     const w = tape.wow / 100;
     wowG.gain.value = rate * 0.006 * w; flutG.gain.value = rate * 0.0025 * w;
-    hissG.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05 * (state === "play" ? 1 : 0);
+    wowD.gain.value = (0.006 * w) / (2 * Math.PI * 0.55); flutD.gain.value = (0.0025 * w) / (2 * Math.PI * 7.3);
+    hissG.gain.setTargetAtTime(Math.pow(tape.hiss / 100, 2) * 0.05 * (state === "play" || monitor ? 1 : 0), ctx.currentTime, 0.03);
+    monG.gain.setTargetAtTime(monitor ? 1 : 0, ctx.currentTime, 0.02);
     tLp.frequency.value = 7000 + (1 - tape.drive / 100) * 6000;
     if (src) src.playbackRate.setTargetAtTime(rate, ctx.currentTime, 0.08);
     setDrive();
@@ -78,22 +92,38 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const k = AudioCore.knob(el, (v) => { tape[name] = v; outEl.textContent = show(v); applyTape(); });
     tape[name] = k.get(); outEl.textContent = show(tape[name]);
   });
-  const keys = { rec: $("[data-tape-rec]"), play: $("[data-tape-play]"), loop: $("[data-tape-loop]") };
-  function setState(s) { state = s; keys.rec.setAttribute("aria-pressed", String(s === "rec")); keys.play.setAttribute("aria-pressed", String(s === "play")); applyTape(); }
+  const keys = { rec: $("[data-tape-rec]"), play: $("[data-tape-play]"), loop: $("[data-tape-loop]"), rew: $("[data-tape-rew]"), rev: $("[data-tape-rev]"), mon: $("[data-tape-mon]") };
+  function setState(s) {
+    state = s;
+    keys.rec.setAttribute("aria-pressed", String(s === "rec")); keys.play.setAttribute("aria-pressed", String(s === "play")); keys.rew.setAttribute("aria-pressed", String(s === "rew"));
+    applyTape();
+  }
   function stopPlay() {
-    if (src) { try { src.stop(); } catch {} src.disconnect(); src = null; }
-    if (hiss) { try { hiss.stop(); } catch {} hiss = null; }
+    if (src) { src.onended = null; try { src.stop(); } catch {} src.disconnect(); src = null; }
   }
   function play() {
     if (!take) return;
     stopPlay();
-    if (pos >= take.duration - 0.05) pos = 0;
-    src = ctx.createBufferSource(); src.buffer = take; src.loop = loop; src.playbackRate.value = rate;
+    if (dir > 0 && pos >= take.duration - 0.05) pos = 0;
+    if (dir < 0 && pos <= 0.05) pos = take.duration;
+    src = ctx.createBufferSource(); src.buffer = dir > 0 ? take : revTake; src.loop = loop; src.playbackRate.value = rate;
     wowG.connect(src.playbackRate); flutG.connect(src.playbackRate);
-    src.connect(tShape); src.start(ctx.currentTime, pos);
-    hiss = ctx.createBufferSource(); hiss.buffer = nb; hiss.loop = true; hiss.connect(hissG); hiss.start();
-    src.onended = () => { if (state === "play" && !loop) { stopPlay(); pos = take.duration; setState("stop"); } };
+    src.connect(tShape); src.start(ctx.currentTime, dir > 0 ? pos : take.duration - pos);
+    src.onended = () => { if (state === "play" && !loop) { stopPlay(); pos = dir > 0 ? take.duration : 0; setState("stop"); } };
     setState("play");
+  }
+  // rewind: the reels speed up and the tape squeals backwards past the head, then it stops at the start
+  function rewind() {
+    if (!take || state === "rec") return;
+    if (state === "rew") { stopPlay(); setState("stop"); return; }
+    stopPlay();
+    if (pos <= 0.02) { pos = 0; setState("stop"); return; }
+    const t = ctx.currentTime;
+    src = ctx.createBufferSource(); src.buffer = revTake;
+    src.playbackRate.setValueAtTime(1.5, t); src.playbackRate.linearRampToValueAtTime(REW, t + 0.5);
+    src.connect(rewG); src.start(t, take.duration - pos);
+    src.onended = () => { if (state === "rew") { stopPlay(); pos = 0; setState("stop"); } };
+    rewStart = performance.now(); setState("rew");
   }
   keys.rec.addEventListener("click", async () => {
     await AudioCore.wake();
@@ -103,14 +133,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.onstop = async () => {
       setState("stop");
-      try { take = await ctx.decodeAudioData(await new Blob(chunks, { type: rec.mimeType || "audio/webm" }).arrayBuffer()); pos = 0; } catch { take = null; }
+      try { take = await ctx.decodeAudioData(await new Blob(chunks, { type: rec.mimeType || "audio/webm" }).arrayBuffer()); revTake = reverseOf(take); pos = 0; } catch { take = revTake = null; }
       rec = null;
     };
     rec.start(); recStart = performance.now(); setState("rec");
   });
-  keys.play.addEventListener("click", () => { AudioCore.wake(); if (state === "rec") return; if (state === "play") { pos = src ? pos : 0; stopPlay(); setState("stop"); } else play(); });
+  keys.play.addEventListener("click", () => { AudioCore.wake(); if (state === "rec") return; if (state === "play") { stopPlay(); setState("stop"); } else play(); });
   $("[data-tape-stop]").addEventListener("click", () => { if (state === "rec" && rec) rec.stop(); else { stopPlay(); setState("stop"); } });
-  $("[data-tape-rew]").addEventListener("click", () => { pos = 0; if (state === "play") play(); });
+  keys.rew.addEventListener("click", () => { AudioCore.wake(); rewind(); });
+  keys.rev.addEventListener("click", () => { dir = -dir; keys.rev.setAttribute("aria-pressed", String(dir < 0)); if (state === "play") play(); });
+  keys.mon.addEventListener("click", () => { AudioCore.wake(); monitor = !monitor; keys.mon.setAttribute("aria-pressed", String(monitor)); applyTape(); });
   keys.loop.addEventListener("click", () => { loop = !loop; keys.loop.setAttribute("aria-pressed", String(loop)); if (src) src.loop = loop; });
   $("[data-tape-eject]").addEventListener("click", () => {
     if (!take) return;
@@ -141,7 +173,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   (function drawDeck(now) {
     requestAnimationFrame(drawDeck);
     const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
-    if (state === "play" && take) { pos += dt * rate; if (pos >= take.duration) pos = loop ? pos % take.duration : take.duration; }
+    if (state === "play" && take) {
+      pos += dt * rate * dir;
+      if (pos >= take.duration) pos = loop ? pos % take.duration : take.duration;
+      if (pos < 0) pos = loop ? take.duration + pos : 0;
+    }
+    if (state === "rew" && take) pos = Math.max(0, pos - dt * rewRate(now));
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = deck.clientWidth, H = deck.clientHeight;
     if (deck.width !== Math.round(W * dpr)) { deck.width = Math.round(W * dpr); deck.height = Math.round(H * dpr); }
     dg.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -162,8 +199,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     dg.fillStyle = "#1e1610"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
     const frac = take ? Math.min(1, pos / take.duration) : state === "rec" ? Math.min(1, (now - recStart) / 600000) : 0;
     const rMax = wh * 0.46, rMin = wh * 0.2, rl = rMin + (rMax - rMin) * Math.sqrt(1 - frac), rr = rMin + (rMax - rMin) * Math.sqrt(frac);
-    const moving = state === "play" || state === "rec";
-    if (moving) spin += dt * (state === "play" ? rate : 1) * 4;
+    if (state === "play") spin += dt * rate * dir * 4;
+    else if (state === "rec") spin += dt * 4;
+    else if (state === "rew") spin -= dt * rewRate(now) * 4;
     [[wx + wh / 2, rl, 1], [wx + ww - wh / 2, rr, 1.3]].forEach(([x, r, f]) => {
       const y = wy + wh / 2;
       dg.fillStyle = "#4a3a2a"; dg.beginPath(); dg.arc(x, y, r, 0, 2 * Math.PI); dg.fill();
@@ -185,7 +223,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffb347"; dg.font = "bold 14px ui-monospace, monospace"; dg.textAlign = "center";
     dg.fillText(state === "rec" ? fmtT((now - recStart) / 1000) : fmtT(pos), lcdX + lcdW / 2, cy + 18); dg.restore();
     // VU: input while recording, the tape while playing; a backlit amber meter with a red zone
-    (state === "play" ? outA : inA).getFloatTimeDomainData(tdA);
+    (state === "play" || state === "rew" || monitor ? outA : inA).getFloatTimeDomainData(tdA);
     let pk = 0; for (const x of tdA) pk = Math.max(pk, Math.abs(x));
     const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 24) / 27));
     vu += (lv - vu) * (lv > vu ? 0.35 : 0.12);

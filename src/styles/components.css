@@ -1694,3 +1694,9 @@
 .tape .pb__knob .rv__val { font-size: 0.75rem; }
 .tape .pb__knob .rv__lbl { font-size: 0.6rem; }
 .wind__turb .wind__label { font-size: 0.72rem; }
+.tape__keys { grid-template-columns: repeat(8, 1fr); gap: 0.25rem; }
+.tape__key { font-size: 1rem; }
+.tape__key[data-tape-loop], .tape__key[data-tape-rew], .tape__key[data-tape-rev] { font-size: 1.3rem; }
+.tape__key--mon { font-size: 0.62rem; letter-spacing: 0.04em; }
+.tape__key[data-tape-rev][aria-pressed="true"], .tape__key--mon[aria-pressed="true"], .tape__key[data-tape-rew][aria-pressed="true"] { color: #b8341f; }
+.tape__key[data-tape-rew] { font-size: 1rem; letter-spacing: -0.12em; }
