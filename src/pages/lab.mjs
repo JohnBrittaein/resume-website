@@ -58,12 +58,12 @@ const pbknob = (name, label, value, attr = "data-pb-knob", valAttr = "data-pb-va
     </label>`;
 const ATTR = { "audio-in": "data-pb-in", "audio-out": "data-pb-out", "midi-in": "data-pb-min", "midi-out": "data-pb-mout" };
 const port = (kind, dir, name) => html`<button class="pb__jack pb__jack--${dir} pb__jack--${kind}" type="button" ${ATTR[kind + "-" + dir]}="${name}" aria-label="${name} ${kind === "midi" ? "MIDI " : ""}${dir}put" title="${kind === "midi" ? "MIDI " : "Audio "}${dir}"></button>`;
-const win = (name, { type = name, ins = [], outs = [], body = "", closable = true }) => html`<div class="pb__win" data-pb-win="${name}" data-pb-type="${type}">
+const win = (name, { type = name, ins = [], outs = [], body = "", closable = true, sends = false }) => html`<div class="pb__win" data-pb-win="${name}" data-pb-type="${type}">
     <div class="pb__win-head" data-pb-drag>
       <span class="pb__ports">${ins.map((k) => port(k, "in", name))}</span>
       <span class="pb__win-name">${name}<i class="pb__dot" data-pb-live="${name}"></i></span>
       <span class="pb__ctl"><button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold ${name}">\u2013</button>${closable ? html`<button class="pb__ctl-b" type="button" data-pb-close aria-label="Close ${name}">\u00d7</button>` : ""}</span>
-      <span class="pb__ports">${outs.map((k) => port(k, "out", name))}</span>
+      <span class="pb__ports">${sends ? html`<button class="pb__jack pb__jack--out pb__jack--audio pb__jack--send" type="button" data-pb-out="${name} Send" aria-label="${name} send output" title="Send"></button>` : ""}${outs.map((k) => port(k, "out", name))}</span>
     </div>
     <div class="pb__win-body">${body}</div>
   </div>`;
@@ -139,6 +139,11 @@ const tapePanel = (mode) => html`<div class="mt mt--${mode}" data-tape="${url("/
           <button class="tape__ico" type="button" data-tape-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
           ${mode === "multi" ? html`<button class="tape__ico" type="button" data-tape-bounce title="Bounce" aria-label="Bounce the mix to a new track"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v4l5 4 5-4V3"/><path d="M10 11v6"/><path d="m7 14 3 3 3-3"/></svg></button>` : ""}
           <button class="tape__ico" type="button" data-tape-sync aria-pressed="false" title="Sync with the transport" aria-label="Sync with the transport"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 12 4-4"/><path d="m9 5.5 1-1a3.5 3.5 0 0 1 5 5l-1 1"/><path d="m11 14.5-1 1a3.5 3.5 0 0 1-5-5l1-1"/></svg></button>
+          <button class="tape__ico" type="button" data-tape-dub aria-pressed="false" title="Overdub" aria-label="Overdub"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3 7 3.5-7 3.5-7-3.5z"/><path d="m3 10 7 3.5 7-3.5"/><path d="m3 13.5 7 3.5 7-3.5"/></svg></button>
+          <button class="tape__ico" type="button" data-tape-count aria-pressed="false" title="Count-in" aria-label="Count-in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15v-2M7.5 15v-4.5M12 15V8M16.5 15V5"/></svg></button>
+          <button class="tape__ico" type="button" data-tape-click aria-pressed="false" title="Click" aria-label="Click"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3h5l3 14h-11z"/><path d="m10 13 4-7"/></svg></button>
+          <button class="tape__ico" type="button" data-tape-in aria-pressed="false" title="Loop in" aria-label="Loop in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 4H5v12h3"/><path d="m10 7 4 3-4 3"/></svg></button>
+          <button class="tape__ico" type="button" data-tape-out aria-pressed="false" title="Loop out" aria-label="Loop out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4h3v12h-3"/><path d="m10 7-4 3 4 3"/></svg></button>
         </div>
       </div>
     </div>
@@ -153,7 +158,7 @@ const MODULES = {
   Roomverb: { ins: ["audio"], outs: ["audio"], body: () => roomverbSection() },
   Delay: { ins: ["audio"], outs: ["audio"], body: delayBody },
   Filter: { ins: ["audio"], outs: ["audio"], body: filterBody },
-  Multitrack: { ins: ["audio"], outs: ["audio"], body: () => tapePanel("multi") },
+  Multitrack: { ins: ["audio"], outs: ["audio"], sends: true, body: () => tapePanel("multi") },
   Cassette: { ins: ["audio"], outs: ["audio"], body: () => tapePanel("cassette") },
 };
 const modWin = (type, name = type) => win(name, { type, ...MODULES[type], body: MODULES[type].body(name) });
@@ -171,6 +176,7 @@ ${pageHead({ title: "Patchy Lab" })}
       <label class="seq__bpm mono"><input class="rv__select" type="number" min="30" max="300" value="110" data-pb-bpm aria-label="Tempo"> BPM</label>
       <span class="pb__grow"></span>
       <select class="rv__select pb__add" data-pb-add aria-label="Add a module"></select>
+      <button class="rv__btn pb__ibtn" type="button" data-pb-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
       <button class="rv__btn" type="button" data-pb-tidy>Tidy</button>
       <button class="rv__btn pb__ibtn" type="button" data-pb-learn aria-pressed="false" title="MIDI learn" aria-label="MIDI learn"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle class="dot" cx="5.8" cy="9.2" r="1.1"/><circle class="dot" cx="14.2" cy="9.2" r="1.1"/><circle class="dot" cx="7.4" cy="13" r="1.1"/><circle class="dot" cx="12.6" cy="13" r="1.1"/><circle class="dot" cx="10" cy="6.2" r="1.1"/></svg></button>
       <button class="rv__btn pb__ibtn" type="button" data-pb-settings aria-pressed="false" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.4"/><path d="M8.6 2.5h2.8l.4 2.1 1.5.8 2-.8 1.4 2.4-1.6 1.4v1.7l1.6 1.4-1.4 2.4-2-.8-1.5.8-.4 2.1H8.6l-.4-2.1-1.5-.8-2 .8-1.4-2.4 1.6-1.4V9.2L3.3 7.8l1.4-2.4 2 .8 1.5-.8z"/></svg></button>

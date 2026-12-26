@@ -1824,3 +1824,11 @@
 .pb__space.is-learning [data-cc] { position: relative; }
 .pb__space.is-learning [data-cc]::after { content: attr(data-cc); position: absolute; top: -0.55rem; right: -0.45rem; z-index: 5; padding: 0 0.2rem; border-radius: 2px; background: #c792ff; color: #120a1c; font: 700 0.5rem/1.35 var(--font-mono); pointer-events: none; }
 .mt__meter { width: 0.55rem; border: 1px solid #0b0805; border-radius: 2px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5); }
+/* the deck's small keys: two columns */
+.tape__aux { display: grid; grid-template-columns: repeat(2, 1.5rem); gap: 0.25rem; }
+.tape__aux .tape__ico { width: 1.5rem; height: 1.5rem; }
+.tape__aux .tape__ico svg { width: 0.9rem; height: 0.9rem; }
+.tape__ico[aria-pressed="true"] { color: #b8341f; background: linear-gradient(180deg, #f3e2c4, #d6bf94); }
+/* the send jack: a smaller out */
+.pb__jack--send { width: 0.9rem; height: 0.9rem; border-style: dotted; }
+.pb__ibtn:disabled { opacity: 0.35; cursor: default; }

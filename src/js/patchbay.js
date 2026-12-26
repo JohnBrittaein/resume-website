@@ -6,7 +6,8 @@
 // picks which way round the windows a new cable starts and how long each cable should be (or, in the
 // Grid setting, is drawn as it is). Settings (the gear) are kept for the whole patcher; Learn maps any
 // knob, fader, button or menu to a MIDI controller; a map of the workspace shows when it is too tall to
-// see at once; saved patches keep everything, the tape included. Windows move, fold and close; + Module adds another of most modules (each module type has an
+// see at once; saved patches keep everything, the tape included. Undo steps back through cable, window
+// and patch changes (Cmd/Ctrl+Z when the patcher was clicked last; inside a module its own undo). Windows move, fold and close; + Module adds another of most modules (each module type has an
 // init(root, name) and a template on the page). Layout, instances and the current patch stay in this browser.
 document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const space = document.querySelector("[data-pb-space]"), under = space.querySelector("[data-pb-cables]"), over = space.querySelector("[data-pb-cables-top]");
@@ -143,7 +144,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       e.preventDefault(); head.setPointerCapture(e.pointerId);
       w.style.zIndex = ++z;
       const sx = e.clientX, sy = e.clientY, ox = w.offsetLeft, oy = w.offsetTop;
+      let moved = false;
       const move = (ev) => {
+        if (!moved) { moved = true; remember(); }
         const snap = (v) => (prefs.snap ? Math.round(v / 10) * 10 : Math.round(v));
         const x = Math.max(0, Math.min(space.clientWidth - w.offsetWidth, snap(ox + ev.clientX - sx)));
         const y = Math.max(0, snap(oy + ev.clientY - sy));
@@ -153,7 +156,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       head.addEventListener("pointermove", move); head.addEventListener("pointerup", up);
     });
     const fold = w.querySelector("[data-pb-fold]"), close = w.querySelector("[data-pb-close]");
-    fold.addEventListener("click", () => { const f = !w.classList.contains("is-folded"); w.classList.toggle("is-folded", f); fold.setAttribute("aria-pressed", String(f)); st(name).fold = f; saveLayout(); fit(); });
+    fold.addEventListener("click", () => { remember(); const f = !w.classList.contains("is-folded"); w.classList.toggle("is-folded", f); fold.setAttribute("aria-pressed", String(f)); st(name).fold = f; saveLayout(); fit(); });
     if (close) close.addEventListener("click", () => closeWin(name));
     w.addEventListener("pointerenter", () => { hot = name; draw(); });
     w.addEventListener("pointerleave", () => { if (hot === name) { hot = null; draw(); } });
@@ -186,6 +189,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const rect = (n) => ({ x: wins[n].offsetLeft, y: wins[n].offsetTop, w: wins[n].offsetWidth, h: wins[n].offsetHeight });
   const rank = (n) => { const t = wins[n].dataset.pbType, i = ORDER.indexOf(t), m = n.match(/ (\d+)$/); return (i < 0 ? 99 : i) * 100 + (m && n !== t ? +m[1] : 1); };
   function tidy() {
+    remember();
     const W = space.clientWidth, placed = [];
     for (const n of shown().sort((a, b) => rank(a) - rank(b))) {
       const wd = sizeWin(n, W), h = wins[n].offsetHeight;
@@ -222,14 +226,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     if (opened) w.querySelectorAll("[data-roomverb]").forEach((r) => r.dispatchEvent(new Event("ac-open")));
     return w;
   }
-  function show(n) { wins[n].hidden = false; st(n).hidden = false; placeNew(n); fillAdd(); }
+  function show(n) { remember(); wins[n].hidden = false; st(n).hidden = false; placeNew(n); fillAdd(); }
   function openType(type) {
+    remember();
     let n = Object.keys(wins).find((k) => wins[k].dataset.pbType === type && wins[k].hidden);
     if (n) show(n);
     else if (MULTI.has(type)) { n = freeName(type); instantiate(type, n); placeNew(n); fillAdd(); }
     if (n) wins[n].scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   function closeWin(n) {
+    remember();
     const w = wins[n], mine = new Set([...w.querySelectorAll(".pb__jack")].map(jackName));
     w.hidden = true; st(n).hidden = true;
     cables = cables.filter(([f, t]) => !mine.has(f) && !mine.has(t)); midi = midi.filter(([f, t]) => !mine.has(f) && !mine.has(t));
@@ -497,7 +503,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const connect = (kind, from, to) => {
     const list = kind === "midi" ? midi : cables;
     if (!from || !to || from === to || list.some(([f, t]) => f === from && t === to)) return;
-    list.push([from, to]); patchSel.value = "custom";
+    remember(); list.push([from, to]); patchSel.value = "custom";
   };
   // a click on a jack opens its list; a drag draws a cable (out of an input: moves or unplugs the cable in it)
   space.addEventListener("pointerdown", (e) => {
@@ -513,7 +519,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const kind = kindOf(j), name = jackName(j);
     if (isOutJack(j)) return startCable(kind, name, null, e);
     const list = kind === "midi" ? midi : cables, i = list.map((c) => c[1]).lastIndexOf(name);
-    if (i >= 0) { const from = list.splice(i, 1)[0][0]; patchSel.value = "custom"; apply(); return startCable(kind, from, null, e); }
+    if (i >= 0) { remember(); const from = list.splice(i, 1)[0][0]; patchSel.value = "custom"; apply(); return startCable(kind, from, null, e); }
     startCable(kind, null, name, e);
   }
   function startCable(kind, from, to, e) {
@@ -562,7 +568,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const b = e.target.closest("[data-n]"); if (!b || !menuJack) return;
     const out = isOutJack(menuJack), kind = kindOf(menuJack), me = jackName(menuJack), n = b.dataset.n, list = kind === "midi" ? midi : cables;
     const [from, to] = out ? [me, n] : [n, me], i = list.findIndex(([f, t]) => f === from && t === to);
-    if (i >= 0) { list.splice(i, 1); patchSel.value = "custom"; } else connect(kind, from, to);
+    if (i >= 0) { remember(); list.splice(i, 1); patchSel.value = "custom"; } else connect(kind, from, to);
     apply(); renderMenu();
   });
   document.addEventListener("pointerdown", (e) => { if (menuJack && !e.target.closest(".pb__menu, .pb__jack")) closeMenu(); });
@@ -630,6 +636,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   patchSel.addEventListener("change", () => {
     const v = patchSel.value, cur = patchSel.dataset.current;
+    if (v.startsWith("b:") || v.startsWith("u:")) remember();
     if (v.startsWith("b:")) { fill(v); load(BUILT[v.slice(2)]); return; }
     if (v.startsWith("u:")) { const p = mine.find((x) => x.name === v.slice(2)); fill(v); if (p && p.v === 2) loadSession(p.name); else if (p) load(p); return; }
     if (v === "custom") return;
@@ -671,7 +678,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const now = performance.now(), k = h.dataset.k;
     if (lastHit.k === k && now - lastHit.t < 450) {
       const [kind, from, to] = k.split("|"), list = kind === "midi" ? midi : cables, i = list.findIndex(([f, t]) => f === from && t === to);
-      if (i >= 0) { list.splice(i, 1); patchSel.value = "custom"; apply(); }
+      if (i >= 0) { remember(); list.splice(i, 1); patchSel.value = "custom"; apply(); }
       lastHit = { k: "", t: 0 };
     } else lastHit = { k, t: now };
   });
@@ -827,6 +834,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   document.addEventListener("pointerdown", (e) => { if (!panel.hidden && !e.target.closest(".pb__set, [data-pb-settings]")) { panel.hidden = true; gear.setAttribute("aria-pressed", "false"); } });
   // Reset layout: the starting windows, open and unfolded, packed; added ones put away
   function resetLayout() {
+    remember();
     for (const n of Object.keys(wins)) {
       if (!baseNames.has(n)) { if (!wins[n].hidden) closeWin(n); continue; }
       wins[n].hidden = false; wins[n].classList.remove("is-folded"); wins[n].querySelector("[data-pb-fold]").setAttribute("aria-pressed", "false");
@@ -871,6 +879,40 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     saveLayout();
   }
 
+  // ---------- undo for the patcher ----------
+  const past = [], future = [], undoBtn = $("[data-pb-undo]");
+  let booting = true, restoring = false, lastZone = "page";
+  const snapP = () => JSON.stringify({ cables, midi, wins: layout.wins });
+  function remember() {
+    if (booting || restoring) return;
+    const s = snapP(); if (past[past.length - 1] === s) return;
+    past.push(s); if (past.length > 60) past.shift(); future.length = 0; undoBtn.disabled = false;
+  }
+  function restoreP(json) {
+    restoring = true;
+    const s = JSON.parse(json);
+    for (const n of Object.keys(wins)) {
+      // windows made after that point are put away again
+      const ws = s.wins[n] || { type: wins[n].dataset.pbType, hidden: !baseNames.has(n) }, w = wins[n];
+      w.hidden = !!ws.hidden; w.classList.toggle("is-folded", !!ws.fold); w.querySelector("[data-pb-fold]").setAttribute("aria-pressed", String(!!ws.fold));
+      if (ws.x != null && !narrow()) { sizeWin(n, space.clientWidth); w.style.left = ws.x + "px"; w.style.top = ws.y + "px"; }
+      s.wins[n] = ws;
+    }
+    layout.wins = s.wins; cables = s.cables; midi = s.midi;
+    if (menuJack) closeMenu();
+    patchSel.value = "custom"; apply(); fit(); saveLayout(); fillAdd();
+    restoring = false;
+  }
+  function undoP() { if (!past.length) return; future.push(snapP()); restoreP(past.pop()); undoBtn.disabled = !past.length; }
+  function redoP() { if (!future.length) return; past.push(snapP()); restoreP(future.pop()); undoBtn.disabled = false; }
+  undoBtn.disabled = true;
+  undoBtn.addEventListener("click", undoP);
+  document.addEventListener("pointerdown", (e) => { lastZone = e.target.closest(".pb__win-body") ? "module" : e.target.closest("[data-pb-space], [data-patchbay]") ? "patcher" : "page"; }, true);
+  document.addEventListener("keydown", (e) => {
+    if (lastZone !== "patcher" || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range") return;
+    e.preventDefault(); if (e.shiftKey) redoP(); else undoP();
+  });
+
   // ---------- start ----------
   $$(".pb__space > [data-pb-win]").forEach((w) => { baseNames.add(w.dataset.pbWin); setupWindow(w.dataset.pbWin, w); });
   if (Object.keys(maps).length && navigator.permissions) navigator.permissions.query({ name: "midi" }).then((q) => { if (q.state === "granted") listenCtl(); }).catch(() => {});
@@ -886,5 +928,6 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     fill(sel);
     load(cur && Array.isArray(cur.cables) ? cur : BUILT["Sequenced Resynth"], false);
     fillAdd();
+    booting = false;
   }));
 });

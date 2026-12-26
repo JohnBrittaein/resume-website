@@ -7,6 +7,8 @@ function initResynth(root, NAME = "Resynth") {
   if (!resynthActive) resynthActive = root;
   root.addEventListener("pointerdown", () => { resynthActive = root; }, true);
   const mine = () => resynthActive === root;
+  let here = true; // its undo answers Cmd/Ctrl+Z only when it was the last thing clicked
+  document.addEventListener("pointerdown", (e) => { here = root.contains(e.target); }, true);
   const base = root.dataset.synth;
   const $ = (s) => root.querySelector(s);
   const $$ = (s) => [...root.querySelectorAll(s)];
@@ -591,7 +593,7 @@ function initResynth(root, NAME = "Resynth") {
   }
   undoBtn.addEventListener("click", undo);
   document.addEventListener("keydown", (e) => {
-    if (mine() && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing(e.target) && undoStack.length) { e.preventDefault(); undo(); }
+    if (mine() && here && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !typing(e.target) && undoStack.length) { e.preventDefault(); undo(); }
   });
   function changed() {
     renderZones();

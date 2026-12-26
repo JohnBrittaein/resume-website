@@ -5,8 +5,10 @@
 // real rewind. Patching a track's output jack takes it off the mix (a direct out). The Recorder's own
 // input feeds any armed track that has no cable of its own.
 // Cassette: the same deck with one track and no strips, a tape recorder and tape-colour insert on its own.
-// Digital extras: undo, bounce to a new track, sync with the patch bay transport, a WAV of the mix on
-// eject, and the tape is kept in this browser.
+// Digital extras: undo, bounce to a new track, sync with the patch bay transport, overdub (layer onto a
+// track instead of replacing it), a count-in and a click at the transport tempo, a loop region (in and out
+// points; recording inside a region punches in and out there), a send per track to its own jack, a WAV
+// of the mix on eject, and the tape is kept in this browser.
 // Takes are captured sample-accurately by an AudioWorklet (public/tape/tape-cap.js) so overdubs line up.
 let tapeCapReady = null; // the capture processor can only be registered once per audio context
 function initTape(root, instName) {
@@ -31,12 +33,16 @@ function initTape(root, instName) {
   const outA = ctx.createAnalyser(); outA.fftSize = 1024; mOut.connect(outA);
   const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
   AudioCore.register(NAME, { in: mainIn, out: tOut });
+  // the sends: a bus with a jack of its own (Multitrack only)
+  const sendBus = CASSETTE ? null : ctx.createGain(), sendOut = CASSETTE ? null : ctx.createGain();
+  if (sendBus) { sendBus.connect(sendOut); AudioCore.register(NAME + " Send", { out: sendOut }); }
 
   // ---------- capture worklet ----------
   const capLoad = () => tapeCapReady || (tapeCapReady = ctx.audioWorklet.addModule(root.dataset.tape + "tape-cap.js"));
 
   // ---------- state ----------
   const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
+  let overdub = false, countIn = false, clickOn = false, region = null;
   let restored = false, tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
   let srcs = [], startT = 0, startPos = 0, rec = null, undo = [], tapeName = localStorage.getItem("patchbay-tape-name:" + NAME) || "Side A";
   const tn = (i) => `${NAME} T${i}`, name = (t) => tn(tracks.indexOf(t) + 1);
@@ -63,12 +69,13 @@ function initTape(root, instName) {
   }
 
   function makeTrack(set = {}) {
-    const t = { l: null, r: null, len: 0, ver: 0, cache: {}, peaks: null, cap: null, set: { hi: 50, lo: 50, comp: 0, pan: 50, vol: 75, mute: false, solo: false, arm: false, ...set } };
+    const t = { l: null, r: null, len: 0, ver: 0, cache: {}, peaks: null, cap: null, set: { hi: 50, lo: 50, comp: 0, pan: 50, vol: 75, send: 0, mute: false, solo: false, arm: false, ...set } };
     t.inNode = ctx.createGain(); t.busSend = ctx.createGain(); t.busSend.gain.value = 0; mainIn.connect(t.busSend);
     t.inSum = ctx.createGain(); t.inNode.connect(t.inSum); t.busSend.connect(t.inSum);
     t.monGate = ctx.createGain(); t.monGate.gain.value = 0; t.play = ctx.createGain();
     t.n = stripNodes(ctx); t.inSum.connect(t.monGate).connect(t.n.hi); t.play.connect(t.n.hi);
     t.gate = ctx.createGain(); t.n.pan.connect(t.gate);
+    t.sendG = ctx.createGain(); t.sendG.gain.value = 0; t.gate.connect(t.sendG); if (sendBus) t.sendG.connect(sendBus);
     t.mixSend = ctx.createGain(); t.gate.connect(t.mixSend).connect(mix);
     t.out = ctx.createGain(); t.gate.connect(t.out);
     t.ana = ctx.createAnalyser(); t.ana.fftSize = 512; t.n.fader.connect(t.ana);
@@ -77,6 +84,7 @@ function initTape(root, instName) {
   }
   function dropTrack(t) {
     try { mainIn.disconnect(t.busSend); } catch {}
+    try { t.sendG.disconnect(); } catch {}
     try { t.out.disconnect(); t.mixSend.disconnect(); t.inSum.disconnect(); } catch {}
     if (t.cap) { t.cap.port.onmessage = null; t.cap.disconnect(); }
   }
@@ -88,7 +96,9 @@ function initTape(root, instName) {
     t.mixSend.gain.setTargetAtTime(direct ? 0 : 1, now, 0.01);
     t.busSend.gain.setTargetAtTime(s.arm && !ownIn ? 1 : 0, now, 0.01);
     t.monGate.gain.setTargetAtTime(s.arm && monitor ? 1 : 0, now, 0.01);
-    t.play.gain.setTargetAtTime(s.arm && state === "rec" ? 0 : 1, now, 0.01);
+    // an armed track goes quiet while recording over it, unless overdubbing (then you hear what you play on)
+    t.play.gain.setTargetAtTime(s.arm && state === "rec" && !overdub ? 0 : 1, now, 0.01);
+    t.sendG.gain.setTargetAtTime(Math.pow((s.send || 0) / 100, 2), now, 0.02);
   }
   const applyAll = () => tracks.forEach(applyTrack);
   function registerAll(extra = 0) {
@@ -130,6 +140,13 @@ function initTape(root, instName) {
     nl.set(l, at); nr.set(r, at);
     t.l = nl; t.r = nr; t.len = n; t.ver++;
   }
+  // overdub: the new pass is added to what is there
+  function writeMix(t, at, l, r) {
+    const n = Math.max(t.len, at + l.length), nl = new Float32Array(n), nr = new Float32Array(n);
+    if (t.len) { nl.set(t.l.subarray(0, t.len)); nr.set(t.r.subarray(0, t.len)); }
+    for (let i = 0; i < l.length; i++) { nl[at + i] += l[i]; nr[at + i] += r[i]; }
+    t.l = nl; t.r = nr; t.len = n; t.ver++;
+  }
   const resample = (x, f) => {
     const n = Math.round(x.length * f), y = new Float32Array(n);
     for (let i = 0; i < n; i++) { const p = i / f, j = Math.floor(p), a = p - j; y[i] = (x[j] || 0) * (1 - a) + (x[j + 1] || 0) * a; }
@@ -145,11 +162,13 @@ function initTape(root, instName) {
 
   // ---------- transport ----------
   const rewDist = (dt) => (dt < 0.5 ? 1.5 * dt + ((REW - 1.5) * dt * dt) / 1 : 0.75 + (REW - 1.5) * 0.25 + REW * (dt - 0.5));
+  // the stretch Loop goes round: the region if one is set, else the whole tape
+  const loopSpan = (Ls) => (region && region.b > region.a + 0.05 && region.a < Ls ? [region.a, Math.min(region.b, Ls)] : [0, Ls]);
   function curPos() {
     const now = ctx.currentTime, Ls = lenS() / SR;
     if (state === "play" || state === "rec") {
       let p = startPos + dir * Math.max(0, now - startT) * rate;
-      if (state === "play" && loop && Ls > 0) p = ((p % Ls) + Ls) % Ls;
+      if (state === "play" && loop && Ls > 0) { const [A, B] = loopSpan(Ls), L = B - A; p = A + ((((p - A) % L) + L) % L); }
       return Math.max(0, p);
     }
     if (state === "rew") return Math.max(0, startPos - rewDist(Math.max(0, now - startT)));
@@ -164,6 +183,7 @@ function initTape(root, instName) {
       if (!t.len) continue;
       const s = ctx.createBufferSource(); s.buffer = buf(t, L, direction < 0);
       s.loop = loop && !rew && state === "play";
+      if (s.loop) { const [A, B] = loopSpan(Ls); s.loopStart = direction > 0 ? A : Ls - B; s.loopEnd = direction > 0 ? B : Ls - A; }
       if (rew) { s.playbackRate.setValueAtTime(1.5, when); s.playbackRate.linearRampToValueAtTime(REW, when + 0.5); }
       else { s.playbackRate.value = rate; wowG.connect(s.playbackRate); flutG.connect(s.playbackRate); }
       s.connect(t.play);
@@ -172,6 +192,7 @@ function initTape(root, instName) {
       s.start(when, Math.max(0, Math.min(off, Ls - 1e-3)));
       srcs.push(s);
     }
+    clicked.clear();
   }
   function setState(s) {
     state = s;
@@ -185,6 +206,7 @@ function initTape(root, instName) {
     if (!Ls) return;
     if (dir > 0 && from >= Ls - 0.05) from = 0;
     if (dir < 0 && from <= 0.05) from = Ls;
+    if (loop) { const [A, B] = loopSpan(Ls); if (from < A || from > B - 0.02) from = dir > 0 ? A : B; }
     const when = ctx.currentTime + 0.03;
     state = "play"; startSources(when, from, dir, false); startT = when; startPos = from;
     setState("play"); syncTransport(true);
@@ -208,9 +230,12 @@ function initTape(root, instName) {
     if (!tracks.some((t) => t.set.arm)) { (tracks.find((t) => !t.len) || addTrack()).set.arm = true; renderStrips(); }
     const armed = tracks.filter((t) => t.set.arm);
     for (const t of armed) if (!t.cap) { t.cap = new AudioWorkletNode(ctx, "tape-cap", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }); t.inSum.connect(t.cap); t.cap.connect(sink); }
-    const from = state === "play" ? curPos() + dir * 0.06 * rate : pos, when = ctx.currentTime + 0.06, frame = Math.round(when * SR);
+    // a bar of clicks first, if Count-in is on
+    const beat = 60 / AudioCore.transport().bpm, pre = countIn ? 4 * beat : 0;
+    const from = state === "play" ? curPos() + dir * (0.06 + pre) * rate : pos, when = ctx.currentTime + 0.06 + pre, frame = Math.round(when * SR);
+    for (let i = 0; i < (countIn ? 4 : 0); i++) blip(when - pre + i * beat, i === 0);
     if (dir < 0 && from <= 0.05) return;
-    rec = { from, dir, rate, frame, takes: armed.map((t) => ({ t, chunks: [] })) };
+    rec = { from, dir, rate, frame, overdub, region: region && region.b > region.a + 0.05 ? { ...region } : null, takes: armed.map((t) => ({ t, chunks: [] })) };
     for (const k of rec.takes) { k.t.cap.port.onmessage = (e) => k.chunks.push(e.data); k.t.cap.port.postMessage(frame); }
     state = "rec"; startSources(when, from, dir, false); startT = when; startPos = from;
     setState("rec"); syncTransport(true);
@@ -232,12 +257,36 @@ function initTape(root, instName) {
         if (r.dir < 0) { l.reverse(); rr.reverse(); }
         let at = Math.round(r.from * SR) - (r.dir < 0 ? l.length : 0);
         if (at < 0) { l = l.subarray(-at); rr = rr.subarray(-at); at = 0; }
-        write(k.t, at, l, rr);
+        // with a region set, only what falls inside it goes down (punch in and out)
+        if (r.region) {
+          const A = Math.round(r.region.a * SR), B = Math.round(r.region.b * SR), s0 = Math.max(at, A), e0 = Math.min(at + l.length, B);
+          if (e0 <= s0) { k.t.cap.port.onmessage = null; continue; }
+          l = l.subarray(s0 - at, e0 - at); rr = rr.subarray(s0 - at, e0 - at); at = s0;
+        }
+        if (r.overdub) writeMix(k.t, at, l, rr); else write(k.t, at, l, rr);
         k.t.cap.port.onmessage = null;
       }
       renderStrips(); saveAudio();
     }, 120);
   }
+
+  // ---------- click ----------
+  function blip(at, accent) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = accent ? 1760 : 1180; o.type = "triangle";
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.22, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05);
+    o.connect(g).connect(AudioCore.master()); o.start(at); o.stop(at + 0.06);
+  }
+  const clicked = new Set();
+  setInterval(() => {
+    if (!clickOn || !(state === "play" || state === "rec")) return;
+    const beat = 60 / AudioCore.transport().bpm, now = ctx.currentTime, u = startPos + dir * Math.max(0, now - startT) * rate;
+    for (let k = 0; k < 3; k++) {
+      const idx = dir > 0 ? Math.ceil(u / beat) + k : Math.floor(u / beat) - k, at = startT + ((idx * beat - startPos) * dir) / rate;
+      if (idx < 0 || at > now + 0.15 || at < now - 0.005 || clicked.has(idx)) continue;
+      clicked.add(idx); blip(at, ((idx % 4) + 4) % 4 === 0);
+    }
+  }, 25);
 
   // ---------- offline mix: bounces and the WAV ----------
   async function renderMix(master) {
@@ -291,7 +340,7 @@ function initTape(root, instName) {
   }
 
   // ---------- keeping the tape ----------
-  const saveSet = () => localStorage.setItem("patchbay-tape-set:" + NAME, JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync }));
+  const saveSet = () => localStorage.setItem("patchbay-tape-set:" + NAME, JSON.stringify({ tracks: tracks.map((t) => t.set), monitor, sync, overdub, countIn, clickOn, region }));
   const idb = () => new Promise((res, rej) => { const q = indexedDB.open("patchy-tape", 1); q.onupgradeneeded = () => q.result.createObjectStore("t"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
   let saveT = 0;
   function saveAudio() {
@@ -313,7 +362,7 @@ function initTape(root, instName) {
   }
 
   // ---------- deck controls ----------
-  const keys = { rec: $("[data-tape-rec]"), play: $("[data-tape-play]"), loop: $("[data-tape-loop]"), rew: $("[data-tape-rew]"), rev: $("[data-tape-rev]"), mon: $("[data-tape-mon]"), sync: $("[data-tape-sync]") };
+  const keys = { rec: $("[data-tape-rec]"), play: $("[data-tape-play]"), loop: $("[data-tape-loop]"), rew: $("[data-tape-rew]"), rev: $("[data-tape-rev]"), mon: $("[data-tape-mon]"), sync: $("[data-tape-sync]"), dub: $("[data-tape-dub]"), count: $("[data-tape-count]"), click: $("[data-tape-click]"), in: $("[data-tape-in]"), out: $("[data-tape-out]") };
   $$("[data-tape-knob]").forEach((el) => {
     const k = el.dataset.tapeKnob, outEl = el.querySelector("output");
     const show = (v) => (k === "speed" ? `${v - 50 > 0 ? "+" : ""}${v - 50}%` : `${v}%`);
@@ -333,6 +382,20 @@ function initTape(root, instName) {
   keys.loop.addEventListener("click", () => { loop = !loop; keys.loop.setAttribute("aria-pressed", String(loop)); if (state === "play") play(curPos()); });
   keys.mon.addEventListener("click", () => { AudioCore.wake(); monitor = !monitor; keys.mon.setAttribute("aria-pressed", String(monitor)); applyTape(); applyAll(); saveSet(); });
   keys.sync.addEventListener("click", () => { sync = !sync; keys.sync.setAttribute("aria-pressed", String(sync)); saveSet(); });
+  const toggle = (key, get, set) => key.addEventListener("click", () => { set(!get()); key.setAttribute("aria-pressed", String(get())); applyAll(); saveSet(); });
+  toggle(keys.dub, () => overdub, (v) => { overdub = v; });
+  toggle(keys.count, () => countIn, (v) => { countIn = v; });
+  toggle(keys.click, () => clickOn, (v) => { clickOn = v; clicked.clear(); });
+  // loop region: In and Out at the counter; double-click either to clear it
+  const showRegion = () => { const on = !!(region && region.b > region.a + 0.05); keys.in.setAttribute("aria-pressed", String(on)); keys.out.setAttribute("aria-pressed", String(on)); };
+  const setEdge = (k) => {
+    const p = curPos(); region = region || { a: 0, b: lenS() / SR || p };
+    region[k] = p; if (region.b < region.a) [region.a, region.b] = [region.b, region.a];
+    showRegion(); saveSet(); if (state === "play" && loop) play(curPos());
+  };
+  keys.in.addEventListener("click", () => setEdge("a"));
+  keys.out.addEventListener("click", () => setEdge("b"));
+  [keys.in, keys.out].forEach((k) => k.addEventListener("dblclick", () => { region = null; showRegion(); saveSet(); }));
   $("[data-tape-eject]").addEventListener("click", () => eject());
   $("[data-tape-undo]").addEventListener("click", () => doUndo());
   if ($("[data-tape-bounce]")) $("[data-tape-bounce]").addEventListener("click", () => bounce());
@@ -376,7 +439,7 @@ function initTape(root, instName) {
       return `<div class="mt__strip" data-mt="${i}">
         <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num${t.len ? " has" : ""}">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
         <button class="mt__arm" type="button" data-mt-arm aria-pressed="${s.arm}" aria-label="Arm ${nm}"></button>
-        ${knobHTML("hi", "Hi", s.hi, 50, nm)}${knobHTML("lo", "Lo", s.lo, 50, nm)}${knobHTML("comp", "Comp", s.comp, 0, nm)}${knobHTML("pan", "Pan", s.pan, 50, nm)}
+        ${knobHTML("hi", "Hi", s.hi, 50, nm)}${knobHTML("lo", "Lo", s.lo, 50, nm)}${knobHTML("comp", "Comp", s.comp, 0, nm)}${knobHTML("pan", "Pan", s.pan, 50, nm)}${knobHTML("send", "Send", s.send || 0, 0, nm)}
         <div class="mt__fader"><div class="mt__slot" data-mt-fader tabindex="0" role="slider" aria-label="${nm} level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.vol}"><i class="mt__cap"></i></div><canvas class="mt__meter" data-mt-meter></canvas></div>
         <div class="mt__ms"><button class="mt__btn" type="button" data-mt-mute aria-pressed="${s.mute}" aria-label="Mute ${nm}">M</button><button class="mt__btn" type="button" data-mt-solo aria-pressed="${s.solo}" aria-label="Solo ${nm}">S</button></div>
         <button class="mt__x" type="button" data-mt-x aria-label="${t.len ? "Clear" : "Remove"} ${nm}">\u00d7</button>
@@ -413,9 +476,17 @@ function initTape(root, instName) {
   if (stripsEl) stripsEl.addEventListener("scroll", () => document.dispatchEvent(new Event("pb-redraw")), { passive: true });
   // ---------- the deck: cassette, counter, REC lamp, VU ----------
   const deck = $("[data-tape-deck]"), dg = deck.getContext("2d"), td = new Float32Array(1024), tdS = new Float32Array(512);
-  let labelBox = null;
+  let labelBox = null, mapBox = null;
   const inLabel = (e) => { if (!labelBox) return false; const r = deck.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [lx, ly, lw, lh] = labelBox; return x >= lx && x <= lx + lw && y >= ly && y <= ly + lh; };
   deck.addEventListener("click", (e) => {
+    if (mapBox && state !== "rec") {
+      const r = deck.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, [mx, my, mw, mh, span] = mapBox;
+      if (x >= mx - 4 && x <= mx + mw + 4 && y >= my - 6 && y <= my + mh + 6) {
+        const p = Math.max(0, Math.min(lenS() / SR, ((x - mx) / mw) * span));
+        if (state === "play") play(p); else { if (state === "rew") { stopSources(); setState("stop"); } pos = p; }
+        return;
+      }
+    }
     if (!inLabel(e)) return;
     const n = (prompt("Name this tape", tapeName) || "").trim().slice(0, 28);
     if (n) { tapeName = n; localStorage.setItem("patchbay-tape-name:" + NAME, n); }
@@ -468,6 +539,14 @@ function initTape(root, instName) {
     const wy = cy + ch * 0.38, wh = ch * 0.44, wx = cx + cw * 0.14, ww = cw * 0.72;
     dg.fillStyle = "#1e1610"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
     const span = Math.max(Ls, 60), frac = Math.min(1, p / span);
+    {
+      const my = cy + ch * 0.885, mh = 4, tspan = Math.max(Ls, 1);
+      mapBox = [wx, my, ww, mh, tspan];
+      dg.fillStyle = "#2a1f16"; dg.beginPath(); dg.roundRect(wx, my, ww, mh, 2); dg.fill();
+      if (Ls) { dg.fillStyle = "#6b5a48"; dg.fillRect(wx, my, ww * Math.min(1, Ls / tspan), mh); }
+      if (region && region.b > region.a + 0.05) { dg.fillStyle = "rgba(255,179,71,0.75)"; dg.fillRect(wx + (region.a / tspan) * ww, my - 1, ((Math.min(region.b, tspan) - region.a) / tspan) * ww, mh + 2); }
+      dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffd27a"; dg.fillRect(wx + Math.min(1, p / tspan) * ww - 1, my - 3, 2, mh + 6);
+    }
     const rMax = wh * 0.46, rMin = wh * 0.2, rl = rMin + (rMax - rMin) * Math.sqrt(1 - frac), rr = rMin + (rMax - rMin) * Math.sqrt(frac);
     if (state === "play" || state === "rec") spin += dt * rate * dir * 4;
     else if (state === "rew") spin -= dt * Math.min(REW, 1.5 + (ctx.currentTime - startT) * 15) * 4;
@@ -527,6 +606,8 @@ function initTape(root, instName) {
   sets.forEach((s) => { const t = makeTrack(s); tracks.push(t); });
   registerAll();
   monitor = saved ? !!saved.monitor : CASSETTE; sync = !!(saved && saved.sync);
+  if (saved) { overdub = !!saved.overdub; countIn = !!saved.countIn; clickOn = !!saved.clickOn; region = saved.region || null; }
+  keys.dub.setAttribute("aria-pressed", String(overdub)); keys.count.setAttribute("aria-pressed", String(countIn)); keys.click.setAttribute("aria-pressed", String(clickOn)); showRegion();
   keys.mon.setAttribute("aria-pressed", String(monitor)); keys.sync.setAttribute("aria-pressed", String(sync));
   applyTape(); renderStrips(); applyAll(); loadAudio();
   // saved patches take the whole tape with them: tracks, their settings and the audio
