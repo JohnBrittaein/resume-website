@@ -115,8 +115,8 @@ const windSection = () => html`<section class="wind" data-wind="${url("/wind/")}
     <div class="wind__foot">
       <span class="wind__on-wrap"><span class="wind__label">On</span><button class="wind__on" type="button" data-wind-on aria-pressed="false" aria-label="On"></button></span>
       <span class="wind__gov">Property of US Government</span>
-      <select class="wind__snap" data-wind-snapshot aria-label="Snapshot"><option value="">Snapshot</option>${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<option>${s}</option>`)}</select>
-      <button class="wind__color" type="button" data-wind-color title="Noise colour">Pink</button>
+      <select class="wind__snap" data-wind-snapshot aria-label="Preset"><option value="">Default</option>${["Windy Field", "Poorly Sealed Window", "Storms Coming", "Hurricane"].map((s) => html`<option>${s}</option>`)}</select>
+      <button class="wind__color" type="button" data-wind-color data-color="pink" title="Pink noise" aria-label="Noise: pink"></button>
     </div>
   </div>
 </section>`;

@@ -124,8 +124,10 @@ function initWind(root, NAME = "Wind Generator") {
     apply();
   });
   colorBtn.addEventListener("click", () => {
-    const pink = colorBtn.textContent.trim() !== "Pink";
-    colorBtn.textContent = pink ? "Pink" : "White";
+    const pink = colorBtn.dataset.color !== "pink";
+    colorBtn.dataset.color = pink ? "pink" : "white";
+    colorBtn.title = pink ? "Pink noise" : "White noise";
+    colorBtn.setAttribute("aria-label", pink ? "Noise: pink" : "Noise: white");
     if (nodes) nodes.noise.port.postMessage({ pink });
   });
   const SNAP = {
@@ -136,7 +138,8 @@ function initWind(root, NAME = "Wind Generator") {
   };
   const snapSel = $("[data-wind-snapshot]");
   snapSel.addEventListener("change", () => {
-    const s = SNAP[snapSel.value]; if (!s) return;
+    // Default: every knob back where it started
+    const s = SNAP[snapSel.value] || Object.fromEntries(Object.keys(knobs).map((k) => [k, +root.querySelector(`[data-wind-param="${k}"]`)?.dataset.default]).filter(([, v]) => !Number.isNaN(v)));
     for (const [k, v] of Object.entries(s)) if (knobs[k]) knobs[k].set(v);
     if (!nodes || !on) onBtn.click();
   });
