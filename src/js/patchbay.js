@@ -132,10 +132,11 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = deck.clientWidth, H = deck.clientHeight;
     if (deck.width !== Math.round(W * dpr)) { deck.width = Math.round(W * dpr); deck.height = Math.round(H * dpr); }
     dg.setTransform(dpr, 0, 0, dpr, 0, 0);
-    dg.fillStyle = "#1b1b1f"; dg.fillRect(0, 0, W, H);
+    dg.clearRect(0, 0, W, H);
     // cassette shell
     const cw = Math.min(W - 16, 230), ch = Math.min(H - 30, cw * 0.58), cx = 8, cy = 8;
-    dg.fillStyle = "#2b2b31"; dg.beginPath(); dg.roundRect(cx, cy, cw, ch, 6); dg.fill();
+    dg.fillStyle = "#4a3a2c"; dg.beginPath(); dg.roundRect(cx, cy, cw, ch, 6); dg.fill();
+    dg.strokeStyle = "#2c2118"; dg.lineWidth = 1.5; dg.stroke();
     dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.roundRect(cx + 8, cy + 6, cw - 16, ch * 0.24, 3); dg.fill();
     dg.fillStyle = "#c8102e"; dg.fillRect(cx + 8, cy + 6 + ch * 0.24 - 4, cw - 16, 3);
     dg.fillStyle = "#333"; dg.font = "bold 9px ui-monospace, monospace"; dg.textAlign = "left";
@@ -143,7 +144,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     dg.textAlign = "right"; dg.fillText("C-60", cx + cw - 14, cy + 6 + ch * 0.15);
     // window with reels
     const wy = cy + ch * 0.38, wh = ch * 0.44, wx = cx + cw * 0.14, ww = cw * 0.72;
-    dg.fillStyle = "#0d0d10"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
+    dg.fillStyle = "#1e1610"; dg.beginPath(); dg.roundRect(wx, wy, ww, wh, wh / 2); dg.fill();
     const frac = take ? Math.min(1, pos / take.duration) : state === "rec" ? Math.min(1, (now - recStart) / 600000) : 0;
     const rMax = wh * 0.46, rMin = wh * 0.2, rl = rMin + (rMax - rMin) * Math.sqrt(1 - frac), rr = rMin + (rMax - rMin) * Math.sqrt(frac);
     const moving = state === "play" || state === "rec";
@@ -157,10 +158,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     });
     // counter
     const lcdX = cx + cw + 8, lcdW = W - lcdX - 8;
-    dg.fillStyle = "#0e1a10"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 24, 3); dg.fill();
-    dg.fillStyle = state === "rec" ? "#ff6b6b" : "#9dff9d"; dg.font = "bold 13px ui-monospace, monospace"; dg.textAlign = "center";
+    dg.fillStyle = "#2a1d12"; dg.beginPath(); dg.roundRect(lcdX, cy, lcdW, 24, 3); dg.fill();
+    dg.fillStyle = state === "rec" ? "#ff6a4d" : "#ffb347"; dg.font = "bold 13px ui-monospace, monospace"; dg.textAlign = "center";
     dg.fillText(state === "rec" ? fmtT((now - recStart) / 1000) : fmtT(pos), lcdX + lcdW / 2, cy + 17);
-    dg.fillStyle = "#6a8a6a"; dg.font = "8px ui-monospace, monospace";
+    dg.fillStyle = "#7a5a3a"; dg.font = "8px ui-monospace, monospace";
     dg.fillText(state === "rec" ? "REC" : take ? `OF ${fmtT(take.duration)}` : "NO TAKE", lcdX + lcdW / 2, cy + 34);
     // VU needle: input while recording, the tape while playing
     (state === "play" ? outA : inA).getFloatTimeDomainData(tdA);
@@ -168,7 +169,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 30) / 33));
     vu += (lv - vu) * 0.25;
     const vx = lcdX + lcdW / 2, vy = cy + ch + 4, vr = Math.min(lcdW / 2 - 2, 40);
-    dg.fillStyle = "#e9dfc4"; dg.beginPath(); dg.arc(vx, vy, vr, Math.PI, 2 * Math.PI); dg.fill();
+    dg.fillStyle = "#f6e7bf"; dg.beginPath(); dg.arc(vx, vy, vr, Math.PI, 2 * Math.PI); dg.fill();
+    dg.strokeStyle = "#6b5236"; dg.lineWidth = 1.5; dg.stroke();
     dg.strokeStyle = "#c8102e"; dg.lineWidth = 3; dg.beginPath(); dg.arc(vx, vy, vr - 4, Math.PI * 1.78, Math.PI * 1.98); dg.stroke();
     const na = Math.PI + 0.25 + vu * (Math.PI - 0.5);
     dg.strokeStyle = "#111"; dg.lineWidth = 1.5; dg.beginPath(); dg.moveTo(vx, vy); dg.lineTo(vx + Math.cos(na) * (vr - 3), vy + Math.sin(na) * (vr - 3)); dg.stroke();

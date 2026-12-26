@@ -1669,3 +1669,18 @@
 .tape__key--rec { color: #c8102e; }
 .tape__key--rec[aria-pressed="true"] { background: linear-gradient(180deg, #e0583f, #b1261a); color: #fff; }
 .tape__knobs { justify-content: space-around; }
+
+/* Recorder: warm and retro (cream body, square keys, brown knobs) */
+[data-pb-win="Recorder"] .pb__win-body { background: linear-gradient(180deg, #eadfc6, #d5c5a1); border-radius: 0 0 6px 6px; }
+.tape__deck { height: 9rem; }
+.tape__keys { gap: 0.3rem; padding: 0.2rem 0.1rem; }
+.tape__key { aspect-ratio: 1; padding: 0; border: 1px solid #5e4b33; border-radius: 2px; background: linear-gradient(180deg, #f7efd9 0%, #e6d8b6 70%, #cdbb93 100%); color: #3b2f22; font-size: 1rem; font-weight: 700; box-shadow: 0 3px 0 #6e5a3e, 0 4px 4px rgba(60, 40, 20, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.8); }
+.tape__key:active, .tape__key[aria-pressed="true"] { transform: translateY(3px); box-shadow: 0 0 0 #6e5a3e, inset 0 2px 4px rgba(60, 40, 20, 0.45); background: linear-gradient(180deg, #e2d3ae, #cfbd94); }
+.tape__key--rec { color: #b8341f; }
+.tape__key--rec[aria-pressed="true"] { background: linear-gradient(180deg, #d9573c, #a9311d); color: #fff3e0; border-color: #6e2414; }
+.tape .pb__knob .rv__rim { fill: #3b2a1d; stroke: #1d140c; }
+.tape .pb__knob .rv__ptr { stroke: #f3e6c4; }
+.tape .pb__knob .pb__track { stroke: rgba(80, 55, 25, 0.25); }
+.tape .pb__knob .pb__arc { stroke: #c8632b; }
+.tape .pb__knob .rv__val { color: #3b2f22; }
+.tape .pb__knob .rv__lbl { color: #6b5236; }
