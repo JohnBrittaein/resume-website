@@ -16,15 +16,30 @@ function initRoomverb(root, NAME = "Roomverb") {
   const ABSORB = { Concrete: 0.02, Brick: 0.035, Stone: 0.035, Tile: 0.015, Metal: 0.02, Plaster: 0.055, Drywall: 0.045, Wood: 0.085, Glass: 0.035, Carpet: 0.63, Curtains: 0.62, "Acoustic panels": 0.92 };
   const MATERIALS = ["Concrete", "Brick", "Stone", "Tile", "Metal", "Plaster", "Drywall", "Wood", "Glass", "Carpet", "Curtains", "Acoustic panels"];
   const rect = (w, d) => [[0, 0], [w, 0], [w, d], [0, d]];
+  // props: real objects (size, height, material) with a face on the plan
+  const PROPS = {
+    toilet: { icon: "\u{1F6BD}", name: "Toilet", size: [0.45, 0.7], h: 0.8, mat: "Tile" },
+    bath: { icon: "\u{1F6C1}", name: "Bath", size: [0.8, 1.7], h: 0.6, mat: "Tile" },
+    cat: { icon: "\u{1F408}", name: "Cat", size: [0.5, 0.25], h: 0.3, mat: "Carpet" },
+    dog: { icon: "\u{1F415}", name: "Dog", size: [0.8, 0.35], h: 0.6, mat: "Carpet" },
+    sofa: { icon: "\u{1F6CB}\u{FE0F}", name: "Sofa", size: [2.1, 0.9], h: 0.85, mat: "Curtains" },
+    bed: { icon: "\u{1F6CF}\u{FE0F}", name: "Bed", size: [1.6, 2.0], h: 0.6, mat: "Carpet" },
+    plant: { icon: "\u{1FAB4}", name: "Plant", size: [0.45, 0.45], h: 1.2, mat: "Curtains" },
+    piano: { icon: "\u{1F3B9}", name: "Grand piano", size: [1.5, 2.0], h: 1.0, mat: "Wood" },
+    drums: { icon: "\u{1F941}", name: "Drum kit", size: [1.6, 1.3], h: 1.0, mat: "Metal" },
+    duck: { icon: "\u{1F986}", name: "Rubber duck", size: [0.25, 0.25], h: 0.15, mat: "Carpet" },
+  };
+  const prop = (kind, x, y, turn) => { const P = PROPS[kind], [w, d] = turn ? [P.size[1], P.size[0]] : P.size; return { kind, pts: [[x, y], [x + w, y], [x + w, y + d], [x, y + d]], h: P.h, mat: P.mat }; };
   const ROOMS = {
-    Studio: { pts: rect(5, 4), h: 3, walls: "Drywall", wallMats: ["Acoustic panels", null, "Acoustic panels", null], floor: "Carpet", ceiling: "Acoustic panels", furn: 30 },
-    "Living room": { pts: rect(6, 4.5), h: 2.6, walls: "Plaster", wallMats: [null, "Glass", null, null], floor: "Wood", ceiling: "Plaster", furn: 40, objects: [{ pts: [[0.4, 3.4], [2.6, 3.4], [2.6, 4.2], [0.4, 4.2]], h: 0.85, mat: "Curtains" }, { pts: [[3.6, 1.2], [4.8, 1.2], [4.8, 2], [3.6, 2]], h: 0.75, mat: "Wood" }] },
-    Bathroom: { pts: rect(2.6, 2), h: 2.4, walls: "Tile", floor: "Tile", ceiling: "Plaster", furn: 12 },
+    Studio: { pts: rect(5, 4), h: 3, walls: "Drywall", wallMats: ["Acoustic panels", null, "Acoustic panels", null], floor: "Carpet", ceiling: "Acoustic panels", furn: 30, objects: [prop("drums", 3.0, 0.4)] },
+    "Living room": { pts: rect(6, 4.5), h: 2.6, walls: "Plaster", wallMats: [null, "Glass", null, null], floor: "Wood", ceiling: "Plaster", furn: 40, objects: [prop("sofa", 0.4, 3.4), { pts: [[3.6, 1.2], [4.8, 1.2], [4.8, 2], [3.6, 2]], h: 0.75, mat: "Wood" }, prop("plant", 5.3, 0.2), prop("cat", 2.9, 3.7)] },
+    Bedroom: { pts: rect(4, 3.6), h: 2.5, walls: "Plaster", wallMats: [null, null, "Glass", null], floor: "Carpet", ceiling: "Plaster", furn: 35, objects: [prop("bed", 0.2, 0.2), prop("cat", 0.7, 2.5), prop("plant", 3.4, 3.0)] },
+    Bathroom: { pts: rect(2.6, 2), h: 2.4, walls: "Tile", floor: "Tile", ceiling: "Plaster", furn: 12, objects: [prop("toilet", 0.15, 0.1), prop("bath", 0.8, 1.12, true)] },
     "L-shape": { pts: [[0, 0], [9, 0], [9, 4], [4, 4], [4, 9], [0, 9]], h: 3, walls: "Brick", floor: "Wood", ceiling: "Plaster", furn: 30 },
-    "Metal tank": { pts: rect(8, 6), h: 5, walls: "Metal", floor: "Metal", ceiling: "Metal", furn: 0 },
-    Hall: { pts: [[0, 0], [24, 0], [26, 7], [24, 16], [0, 16], [-2, 8]], h: 12, walls: "Wood", floor: "Wood", ceiling: "Plaster", furn: 50 },
+    "Metal tank": { pts: rect(8, 6), h: 5, walls: "Metal", floor: "Metal", ceiling: "Metal", furn: 0, objects: [prop("duck", 6.4, 4.8)] },
+    Hall: { pts: [[0, 0], [24, 0], [26, 7], [24, 16], [0, 16], [-2, 8]], h: 12, walls: "Wood", floor: "Wood", ceiling: "Plaster", furn: 50, objects: [prop("piano", 20.5, 6.5)] },
     Cathedral: { pts: [[0, 6], [18, 6], [18, 0], [26, 0], [26, 6], [44, 6], [44, 14], [26, 14], [26, 20], [18, 20], [18, 14], [0, 14]], h: 24, walls: "Stone", floor: "Stone", ceiling: "Stone", furn: 15, objects: [6, 12, 32, 38].flatMap((x) => [7.6, 11.4].map((y) => ({ pts: [[x - 0.6, y - 0.6], [x + 0.6, y - 0.6], [x + 0.6, y + 0.6], [x - 0.6, y + 0.6]], h: 24, mat: "Stone" }))) },
-    Corridor: { pts: rect(30, 2.2), h: 2.8, walls: "Concrete", floor: "Tile", ceiling: "Concrete", furn: 0 },
+    Corridor: { pts: rect(30, 2.2), h: 2.8, walls: "Concrete", floor: "Tile", ceiling: "Concrete", furn: 0, objects: [prop("dog", 24, 1.5)] },
   };
   let room = null, src = null, lis = null, mic = "ortf";
   let spk = "mono", srcL = null, srcR = null, micL = null, micR = null, tool = "move", sel = null, paint = "Wood";
@@ -254,7 +269,7 @@ function initRoomverb(root, NAME = "Roomverb") {
   }
   function applyPreset(p) {
     const r = p.room;
-    room = { pts: r.pts.map((q) => q.slice()), h: r.h, walls: r.walls, wallMats: (r.wallMats || []).slice(), floor: r.floor, ceiling: r.ceiling, furn: r.furn ?? 30, objects: (r.objects || []).map((o) => ({ pts: o.pts.map((q) => q.slice()), h: o.h, mat: o.mat })) };
+    room = { pts: r.pts.map((q) => q.slice()), h: r.h, walls: r.walls, wallMats: (r.wallMats || []).slice(), floor: r.floor, ceiling: r.ceiling, furn: r.furn ?? 30, objects: (r.objects || []).map((o) => ({ pts: o.pts.map((q) => q.slice()), h: o.h, mat: o.mat, kind: o.kind })) };
     src = p.src.slice(); lis = p.lis.slice(); sel = null;
     srcL = p.srcL ? p.srcL.slice() : null; srcR = p.srcR ? p.srcR.slice() : null; micL = p.micL ? p.micL.slice() : null; micR = p.micR ? p.micR.slice() : null;
     spk = p.spk || spk; mic = p.mic || mic;
@@ -271,7 +286,7 @@ function initRoomverb(root, NAME = "Roomverb") {
   const presetSel = $("[data-rv-preset]"), importIn = $("[data-rv-import]");
   let mine = [];
   try { mine = JSON.parse(localStorage.getItem("roomverb-presets") || "[]"); } catch {}
-  const snapshot = (name) => ({ name, room: { ...room, pts: room.pts.map((q) => q.slice()), wallMats: (room.wallMats || []).slice(), objects: (room.objects || []).map((o) => ({ pts: o.pts.map((q) => q.slice()), h: o.h, mat: o.mat })) }, src: src.slice(), lis: lis.slice(), mic, spk, srcL, srcR, micL, micR, mix: mixK.get() });
+  const snapshot = (name) => ({ name, room: { ...room, pts: room.pts.map((q) => q.slice()), wallMats: (room.wallMats || []).slice(), objects: (room.objects || []).map((o) => ({ pts: o.pts.map((q) => q.slice()), h: o.h, mat: o.mat, kind: o.kind })) }, src: src.slice(), lis: lis.slice(), mic, spk, srcL, srcR, micL, micR, mix: mixK.get() });
   function fillPresets(value) {
     const og = (label, opts) => { const g = document.createElement("optgroup"); g.label = label; g.append(...opts); return g; };
     presetSel.replaceChildren(
@@ -404,7 +419,8 @@ function initRoomverb(root, NAME = "Roomverb") {
       pg.strokeStyle = hot ? "#ffd27a" : look(o.mat).c; pg.lineWidth = sel === i ? 2.5 : 1.5; pg.setLineDash(sel === i ? [5, 3] : []); pg.stroke(); pg.setLineDash([]);
       const [cx, cy] = toPx(centroid(o.pts));
       pg.fillStyle = "rgba(233,223,196,0.85)"; pg.font = "10px ui-monospace, monospace"; pg.textAlign = "center";
-      const ob = o.pts.map(toPx), ow = Math.max(...ob.map((q) => q[0])) - Math.min(...ob.map((q) => q[0]));
+      const ob = o.pts.map(toPx), ow = Math.max(...ob.map((q) => q[0])) - Math.min(...ob.map((q) => q[0])), ohh = Math.max(...ob.map((q) => q[1])) - Math.min(...ob.map((q) => q[1]));
+      if (o.kind && PROPS[o.kind]) { const fs = Math.max(13, Math.min(54, Math.min(ow, ohh) * 0.8)); pg.font = `${fs}px system-ui, sans-serif`; pg.textAlign = "center"; pg.textBaseline = "middle"; pg.fillText(PROPS[o.kind].icon, cx, cy); pg.textBaseline = "alphabetic"; pg.font = "10px ui-monospace, monospace"; return; }
       if (ow > 44 || sel === i || (hover && hover.kind === "obj" && hover.o === i)) pg.fillText(`${o.h.toFixed(1)} m`, cx, cy + 3);
       if (sel === i) o.pts.forEach((p) => { const [x, y] = toPx(p); pg.fillStyle = "#ffd27a"; pg.fillRect(x - 3.5, y - 3.5, 7, 7); });
     });
@@ -426,7 +442,7 @@ function initRoomverb(root, NAME = "Roomverb") {
       pg.fillText(showMat ? `${L.toFixed(1)} m \u00b7 ${wallMat(i)}` : `${L.toFixed(1)} m`, x + nx * off, y + ny * off + 4);
     });
     if (hover && hover.kind === "floor" && tool === "paint") { const [x, y] = toPx(centroid(room.pts)); pg.fillStyle = "#ffd27a"; pg.fillText(`Floor \u00b7 ${room.floor}`, x, y - 10); }
-    if (hover && hover.kind === "obj") { const o = room.objects[hover.o], [x, y] = toPx(centroid(o.pts)); pg.fillStyle = "#ffd27a"; pg.fillText(o.mat, x, y - 9); }
+    if (hover && hover.kind === "obj") { const o = room.objects[hover.o], c0 = toPx(centroid(o.pts)), top = Math.min(...o.pts.map((q) => toPx(q)[1])); pg.fillStyle = "#ffd27a"; pg.fillText(o.kind && PROPS[o.kind] ? `${PROPS[o.kind].name} \u00b7 ${o.mat}` : o.mat, c0[0], o.kind ? top - 6 : c0[1] - 9); }
     if (tool !== "paint" && tool !== "object") room.pts.forEach((p, i) => { const [x, y] = toPx(p); pg.fillStyle = hover && hover.kind === "pt" && hover.i === i ? "#ffd27a" : "#efe6cd"; pg.fillRect(x - 4, y - 4, 8, 8); });
     // speakers: orange, L and R when a pair
     const spkGlyph = (p, label) => {
@@ -487,7 +503,7 @@ function initRoomverb(root, NAME = "Roomverb") {
   function showObj() {
     const o = sel != null && room && room.objects[sel];
     objbar.hidden = !o; if (!o) return;
-    $("[data-rv-objname]").textContent = o.mat;
+    $("[data-rv-objname]").textContent = o.kind && PROPS[o.kind] ? PROPS[o.kind].name : o.mat;
     objH.max = String(Math.max(0.5, Math.min(room.h, 12))); objH.value = String(o.h); objHv.textContent = `${o.h.toFixed(1)} m`;
   }
   objH.addEventListener("input", () => { const o = room.objects[sel]; if (!o) return; o.h = +objH.value; objHv.textContent = `${o.h.toFixed(1)} m`; drawPlan(); soon(); });
@@ -497,9 +513,13 @@ function initRoomverb(root, NAME = "Roomverb") {
   const swatches = $("[data-rv-swatches]");
   swatches.replaceChildren(...MATERIALS.map((name) => { const b = document.createElement("button"); b.type = "button"; b.className = "rv__swatch"; b.title = name; b.setAttribute("aria-label", name); b.dataset.mat = name; b.style.setProperty("--sw", look(name).c); b.setAttribute("aria-pressed", String(name === paint)); return b; }));
   swatches.addEventListener("click", (e) => { const b = e.target.closest("[data-mat]"); if (!b) return; paint = b.dataset.mat; swatches.querySelectorAll("[data-mat]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); });
+  const propsEl = $("[data-rv-props]");
+  let propPick = null;
+  propsEl.replaceChildren(...Object.entries(PROPS).map(([k, P]) => { const b = document.createElement("button"); b.type = "button"; b.className = "rv__prop"; b.dataset.prop = k; b.title = P.name; b.setAttribute("aria-label", P.name); b.setAttribute("aria-pressed", "false"); b.textContent = P.icon; return b; }));
+  propsEl.addEventListener("click", (e) => { const b = e.target.closest("[data-prop]"); if (!b) return; propPick = propPick === b.dataset.prop ? null : b.dataset.prop; propsEl.querySelectorAll("[data-prop]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.prop === propPick))); });
   function setTool(t) {
     tool = t; $$("[data-rv-tool]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rvTool === t)));
-    swatches.hidden = t !== "paint" && t !== "object";
+    swatches.hidden = t !== "paint" && t !== "object"; propsEl.hidden = t !== "object";
     plan.style.cursor = t === "object" ? "crosshair" : t === "paint" ? "cell" : "";
     drawPlan();
   }
@@ -524,6 +544,13 @@ function initRoomverb(root, NAME = "Roomverb") {
     if (tool === "object") {
       if (!inside(room.pts, m[0], m[1])) return;
       remember();
+      if (propPick) {
+        // a prop, dropped where clicked (centred), if it fits in the room
+        const P = PROPS[propPick], o = prop(propPick, +(m[0] - P.size[0] / 2).toFixed(1), +(m[1] - P.size[1] / 2).toFixed(1));
+        if (o.pts.every((q) => inside(room.pts, q[0], q[1]))) { room.objects.push(o); sel = room.objects.length - 1; showObj(); redraw(); request(); }
+        else past.pop();
+        return;
+      }
       room.objects.push({ pts: [m.slice(), m.slice(), m.slice(), m.slice()], h: 1, mat: paint });
       sel = room.objects.length - 1; plan.setPointerCapture(e.pointerId); drag = { kind: "new", a: m }; showObj(); return;
     }
