@@ -31,8 +31,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const clipState = (n) => { const s = clipSt[n]; return !s || prefs.clips === "off" ? "" : s.hold >= 4 ? "hard" : s.hold >= 1 ? "soft" : ""; };
   const dbfs = (v) => { if (v < 1e-5) return "silent"; const d = 20 * Math.log10(v); return `${d >= 0 ? "+" : ""}${d.toFixed(1)} dBFS`; };
   // cable flow state (drawn by draw(), moved by the flow clock further down)
-  const flowOff = {}, flowLvl = {}, flowMidi = {}, flowTaps = new Map();
-  const flowOp = (kind, from) => (kind === "midi" ? Math.max(0.06, Math.min(1, flowMidi[from] || 0)) : 0.08 + 0.92 * (flowLvl[from] || 0));
+  const flowGeo = new Map(), flowTaps = new Map(), flowPulses = [];
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
   const ORDER = ["Sequencer", "AV Color", "Master", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Tape Loop", "Bounce", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
@@ -445,6 +444,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const curve = ([x1, y1], [x2, y2]) => { const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(x2 - x1) * 0.45)), sag = 40 + Math.abs(x2 - x1) * 0.06, c1 = Math.min(W - 4, x1 + dx), c2 = Math.max(4, x2 - dx); return `M ${x1} ${y1} C ${c1} ${y1 + sag}, ${c2} ${y2 + sag}, ${x2} ${y2}`; };
   function draw(full = true) {
     if (SOLO) return;
+    flowGeo.clear();
     const W = space.clientWidth, H = space.clientHeight;
     under.setAttribute("viewBox", `0 0 ${W} ${H}`); over.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const lo = [], hi = [];
@@ -469,7 +469,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to), cs = kind === "audio" ? clipState(from) : "";
       const tip = kind === "audio" && clipSt[from] && prefs.clips !== "off" ? `: peak ${dbfs(clipSt[from].hold)}${cs ? `, ${cs} clipping` : ""}` : "";
       (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ""} d="${d}" stroke="${cs === "hard" ? "#ff3b30" : cs === "soft" ? "#ffb020" : color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
-      if (prefs.flow === "on" && !off) (lit ? hi : lo).push(`<path class="pb__flow${kind === "midi" ? " pb__flow--midi" : ""}" data-f="${from}" d="${d}" style="stroke-dashoffset:${(-(flowOff[from] || 0)).toFixed(1)}px;opacity:${flowOp(kind, from).toFixed(2)}"/>`);
+      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color, pts: flowPts(kind, from, to, key) });
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
@@ -1287,32 +1287,89 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (const id of [...modBase.keys()]) if (!sum.has(id)) restoreBase(id); // a source switched off lets its knobs go back
   }, 16);
 
-  // ---------- cable flow (a setting): dots run along each cable from output to input, faster and brighter the louder
-  // the sound in it; MIDI cables pulse when a message passes. Each source is listened to through a small tap.
-  let flowOn = false, flowLast = 0, flowMeas = 0;
-  AudioCore.onMidi((from) => { if (flowOn) flowMidi[from] = 1; });
+  // ---------- cable flow (a setting): each audio cable vibrates with the sound in it, the actual waveform laid
+  // along the wire (like the print on Tape Loop's tape), so a quiet cable lies still and a loud one shakes; a MIDI
+  // message runs down its cable as a spark. Drawn on one canvas over the visible part of the workspace (cheap: no
+  // SVG changes per frame). Each audio source is listened to through a small tap while flow is on.
+  let flowOn = false;
+  const flowCv = document.createElement("canvas"); flowCv.className = "pb__flowcv"; flowCv.setAttribute("aria-hidden", "true"); flowCv.hidden = true;
+  over.after(flowCv);
+  const fg = flowCv.getContext("2d");
+  AudioCore.onMidi((from) => { if (flowOn && flowPulses.length < 60) flowPulses.push({ from, t: performance.now() }); });
+  // the points a cable is drawn through: the rope, the routed path, or the plain curve
+  function flowPts(kind, from, to, key) {
+    if (prefs.cables === "rope") { const r = ropes.get(key); return r && r.on ? r.p.map((p) => [p[0], p[1]]) : null; }
+    const A = jackPos(jackEl(ATTR[kind][0], from)), B = jackPos(jackEl(ATTR[kind][1], to)); if (!A || !B) return null;
+    if (routes[key] && routedFor === routeSig()) return routes[key].map((p) => [p[0], p[1]]);
+    const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(B[0] - A[0]) * 0.45)), sag = 40 + Math.abs(B[0] - A[0]) * 0.06;
+    const c1 = [Math.min(W - 4, A[0] + dx), A[1] + sag], c2 = [Math.max(4, B[0] - dx), B[1] + sag], out = [];
+    for (let i = 0; i <= 24; i++) { const t = i / 24, u = 1 - t; out.push([u * u * u * A[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * B[0], u * u * u * A[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * B[1]]); }
+    return out;
+  }
+  // a polyline evenly respaced (every ~5 px), with the unit normal at each point
+  function flowLine(pts) {
+    const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const total = L[L.length - 1], n = Math.max(8, Math.min(400, Math.round(total / 5))), out = [];
+    for (let k = 0, j = 0; k <= n; k++) {
+      const d = (k / n) * total; while (j < pts.length - 2 && L[j + 1] < d) j++;
+      const seg = L[j + 1] - L[j] || 1, f = (d - L[j]) / seg, p = pts[j], q = pts[j + 1] || p, tx = (q[0] - p[0]) / seg, ty = (q[1] - p[1]) / seg;
+      out.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, -ty, tx]);
+    }
+    return { pts: out, total };
+  }
   function flowSet() {
     const want = prefs.flow === "on";
-    if (!want) { for (const [n, a] of flowTaps) AudioCore.untap(n, a.an); flowTaps.clear(); }
-    if (want && !flowOn) { flowOn = true; flowLast = performance.now(); requestAnimationFrame(flowTick); }
+    if (!want) { for (const [n, a] of flowTaps) AudioCore.untap(n, a.an); flowTaps.clear(); flowPulses.length = 0; flowCv.hidden = true; }
+    if (want && !flowOn) { flowOn = true; flowCv.hidden = false; requestAnimationFrame(flowTick); }
     flowOn = want; draw();
   }
-  function flowTick(now) {
+  let flowClean = true;
+  function flowTick() {
     if (!flowOn) return;
     requestAnimationFrame(flowTick);
-    const dt = Math.min(0.1, (now - flowLast) / 1000); flowLast = now;
     if (AudioCore.idle(space)) return;
-    // tap what each audio cable carries (made as cables appear, let go when they go)
     const srcs = new Set(cables.map(([f]) => f));
-    for (const n of srcs) if (!flowTaps.has(n) && AudioCore.module(n) && AudioCore.module(n).out) { const an = ctx.createAnalyser(); an.fftSize = 512; AudioCore.tap(n, an); flowTaps.set(n, { an, buf: new Float32Array(512) }); }
-    for (const [n, a] of flowTaps) if (!srcs.has(n)) { AudioCore.untap(n, a.an); flowTaps.delete(n); }
-    if (now - flowMeas > 50) {
-      flowMeas = now;
-      for (const [n, a] of flowTaps) { a.an.getFloatTimeDomainData(a.buf); let s = 0; for (let i = 0; i < a.buf.length; i += 2) s += a.buf[i] * a.buf[i]; const db = 10 * Math.log10(s / (a.buf.length / 2) + 1e-12); const v = Math.max(0, Math.min(1, (db + 54) / 42)); flowLvl[n] = v > (flowLvl[n] || 0) ? v : (flowLvl[n] || 0) * 0.8 + v * 0.2; }
+    for (const n of srcs) if (!flowTaps.has(n) && AudioCore.module(n) && AudioCore.module(n).out) { const an = ctx.createAnalyser(); an.fftSize = 1024; AudioCore.tap(n, an); flowTaps.set(n, { an, buf: new Float32Array(1024) }); }
+    for (const [n, t] of flowTaps) if (!srcs.has(n)) { AudioCore.untap(n, t.an); flowTaps.delete(n); }
+    // the canvas covers only the part of the workspace on screen
+    const r = space.getBoundingClientRect(), top = Math.max(0, -r.top), h = Math.max(0, Math.min(r.height - top, innerHeight - Math.max(0, r.top))), w = r.width, dpr = Math.min(2, devicePixelRatio || 1);
+    if (h <= 0) return;
+    const W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (flowCv.width !== W || flowCv.height !== H) { flowCv.width = W; flowCv.height = H; flowCv.style.height = h + "px"; }
+    flowCv.style.top = top + "px";
+    const now = performance.now();
+    while (flowPulses.length && now - flowPulses[0].t > 700) flowPulses.shift();
+    // read each source once; quiet sources are left lying still
+    let loud = false;
+    for (const t of flowTaps.values()) { t.an.getFloatTimeDomainData(t.buf); let pk = 0; for (let i = 0; i < t.buf.length; i += 4) { const v = t.buf[i] < 0 ? -t.buf[i] : t.buf[i]; if (v > pk) pk = v; } t.pk = pk; if (pk > 0.002) loud = true; }
+    if (!loud && !flowPulses.length) { if (!flowClean) { fg.clearRect(0, 0, W, H); flowClean = true; } return; }
+    flowClean = false;
+    fg.setTransform(dpr, 0, 0, dpr, 0, -top * dpr); fg.clearRect(0, top, w, h);
+    fg.lineCap = "round"; fg.lineJoin = "round";
+    for (const g of flowGeo.values()) {
+      if (!g.pts || g.pts.length < 2) continue;
+      if (g.kind === "midi") {
+        const ps = flowPulses.filter((p) => p.from === g.from); if (!ps.length) continue;
+        const line = flowLine(g.pts);
+        for (const p of ps) { const f = (now - p.t) / 700, k = Math.min(line.pts.length - 1, Math.round(f * (line.pts.length - 1))), q = line.pts[k]; fg.fillStyle = g.color; fg.globalAlpha = 1 - f * 0.6; fg.shadowColor = g.color; fg.shadowBlur = 10; fg.beginPath(); fg.arc(q[0], q[1], 3.5, 0, 6.2832); fg.fill(); }
+        fg.globalAlpha = 1; fg.shadowBlur = 0; continue;
+      }
+      const t = flowTaps.get(g.from); if (!t || t.pk <= 0.002) continue;
+      const line = flowLine(g.pts), n = line.pts.length, buf = t.buf, span = Math.min(buf.length, Math.max(128, Math.round(line.total * 1.5)));
+      // the newest sound at the output end, older along the wire; the swing is compressed so quiet sound still shows
+      const amp = Math.min(7, 2 + line.total / 120), ends = (k) => Math.min(1, k / 6, (n - 1 - k) / 6);
+      fg.beginPath();
+      for (let k = 0; k < n; k++) {
+        const x = buf[buf.length - 1 - Math.floor((k / (n - 1)) * (span - 1))], v = Math.sign(x) * Math.min(1, Math.sqrt(Math.abs(x)) * 1.3) * amp * ends(k), q = line.pts[k];
+        const X = q[0] + q[2] * v, Y = q[1] + q[3] * v;
+        k ? fg.lineTo(X, Y) : fg.moveTo(X, Y);
+      }
+      // a soft halo and the wire itself (two strokes: much cheaper than a canvas blur)
+      const al = 0.55 + 0.45 * Math.min(1, t.pk * 2);
+      fg.strokeStyle = g.color; fg.globalAlpha = al * 0.25; fg.lineWidth = 5; fg.stroke();
+      fg.globalAlpha = al; fg.lineWidth = 1.7; fg.stroke();
+      fg.globalAlpha = 1;
     }
-    for (const n of srcs) flowOff[n] = ((flowOff[n] || 0) + dt * (14 + 110 * (flowLvl[n] || 0))) % 1000;
-    for (const [n, v] of Object.entries(flowMidi)) { flowOff[n] = ((flowOff[n] || 0) + dt * (20 + 90 * v)) % 1000; flowMidi[n] = v * Math.pow(0.02, dt); }
-    over.querySelectorAll(".pb__flow").forEach((el) => { const f = el.dataset.f, m = el.classList.contains("pb__flow--midi"); el.style.strokeDashoffset = `${-(flowOff[f] || 0)}px`; el.style.opacity = flowOp(m ? "midi" : "audio", f); });
   }
   if (prefs.flow === "on") setTimeout(flowSet);
 
@@ -1381,6 +1438,64 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     clipOut.classList.toggle("is-clip", clip); clipOut.classList.toggle("is-lim", red < -0.3);
   }, 150);
   if (prefs.clips !== "off") setTimeout(clipSet);
+  // ---------- performance meter: audio load (public/dsp/perf.js measures how long each block takes to render),
+  // late blocks, frame rate, and the latency from input to output: the input device, the browser's processing
+  // and the output device as the browser reports them, plus the round trip if it has been measured.
+  {
+    const btn = $("[data-pb-perf]"), dspEl = $("[data-pb-perf-dsp]"), fpsEl = $("[data-pb-perf-fps]");
+    const pop = document.createElement("div"); pop.className = "pb__perfpop"; pop.hidden = true; bar.append(pop);
+    const loads = [], fr = { n: 0, worst: 0, last: performance.now(), t0: performance.now(), fps: 0, worstShown: 0 };
+    let late = 0, node = null, lastLoad = null;
+    if (!SOLO) dspLoad("perf.js").then(() => {
+      const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+      node = new AudioWorkletNode(ctx, "pb-perf", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+      node.connect(sink);
+      node.port.postMessage({ k: Math.round((ctx.baseLatency || 0) * ctx.sampleRate / 128) || 1 });
+      node.port.onmessage = (e) => {
+        const d = e.data;
+        lastLoad = d.render >= 0 ? Math.min(1.5, d.render / d.budget) : null;
+        if (lastLoad != null) { loads.push(lastLoad); if (loads.length > 20) loads.shift(); }
+        // blocks the audio thread did not get to in time (it ran behind the clock)
+        if (ctx.state === "running" && d.q < (d.span / d.budget) * 0.96) late++;
+        show();
+      };
+    }).catch(() => {});
+    (function count(t) {
+      requestAnimationFrame(count);
+      fr.n++; fr.worst = Math.max(fr.worst, t - fr.last); fr.last = t;
+      if (t - fr.t0 >= 1000) { fr.fps = Math.round((fr.n * 1000) / (t - fr.t0)); fr.worstShown = Math.round(fr.worst); fr.n = 0; fr.worst = 0; fr.t0 = t; if (SOLO) return; fpsEl.textContent = `${fr.fps} fps`; fpsEl.classList.toggle("is-warn", fr.fps < 45); if (!pop.hidden) fill(); }
+    })(performance.now());
+    const pct = (v) => (v == null ? "\u2013" : `${Math.round(v * 100)}%`), ms = (v) => (v == null ? "\u2013" : `${(v * 1000).toFixed(1)} ms`);
+    function show() {
+      dspEl.textContent = `DSP ${pct(lastLoad)}`;
+      dspEl.classList.toggle("is-warn", lastLoad != null && lastLoad >= 0.6 && lastLoad < 0.85);
+      dspEl.classList.toggle("is-hot", lastLoad != null && lastLoad >= 0.85);
+      if (!pop.hidden) fill();
+    }
+    function fill() {
+      const peak = loads.length ? Math.max(...loads) : null;
+      const ins = AudioCore.modules().map((n) => AudioCore.module(n)).filter((m) => m && m.inLatency).map((m) => m.inLatency()).filter((v) => v != null);
+      const inL = ins.length ? Math.max(...ins) : null, base = ctx.baseLatency || 0, out = ctx.outputLatency || 0;
+      const total = base + out + (inL || 0), rt = localStorage.getItem("patchbay-latency");
+      const row = (k, v, cls = "") => `<div class="pb__perfrow${cls}"><span>${k}</span><b>${v}</b></div>`;
+      pop.innerHTML =
+        `<div class="pb__set-head">Load</div>` +
+        row("Audio", `${pct(lastLoad)} <i>peak ${pct(peak)}</i>`, lastLoad != null && lastLoad >= 0.85 ? " is-hot" : "") +
+        row("Late blocks", String(late), late ? " is-warn" : "") +
+        row("Frame rate", `${fr.fps} fps <i>worst ${fr.worstShown} ms</i>`) +
+        `<div class="pb__set-head">Latency</div>` +
+        row("Input device", inL == null ? "\u2013" : ms(inL)) +
+        row("Processing", ms(base)) +
+        row("Output device", out ? ms(out) : "\u2013") +
+        row("Total", ms(total), " is-total") +
+        row("Measured round trip", rt ? `${Math.round(+rt)} ms` : "\u2013") +
+        `<div class="pb__perfrow"><span>${(ctx.sampleRate / 1000).toFixed(1)} kHz, ${Math.round(base * ctx.sampleRate)}-sample buffer</span><button type="button" class="rv__btn" data-perf-reset>Reset</button></div>`;
+    }
+    btn.addEventListener("click", () => { pop.hidden = !pop.hidden; btn.setAttribute("aria-expanded", String(!pop.hidden)); if (!pop.hidden) { pop.style.left = btn.offsetLeft + "px"; fill(); } });
+    pop.addEventListener("click", (e) => { if (e.target.closest("[data-perf-reset]")) { late = 0; loads.length = 0; fill(); } });
+    document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !e.target.closest(".pb__perfpop, [data-pb-perf]")) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); } });
+  }
+
   // ---------- links: the patch (windows, cables, controls; not the tape) in the address ----------
   const shareBtn = $("[data-pb-share]");
   const b64u = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
