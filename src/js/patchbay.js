@@ -484,8 +484,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       if (prefs.show === "hover" && !lit) return;
       const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to), cs = kind === "audio" ? clipState(from) : "";
       const tip = kind === "audio" && clipSt[from] && prefs.clips !== "off" ? `: peak ${dbfs(clipSt[from].hold)}${cs === "hot" ? ", close to clipping" : cs ? `, ${cs} clipping` : ""}` : "";
-      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ` data-m="${from}"`} d="${d}" stroke="${kind === "midi" ? (LEVEL_MODE() ? MIDI_DIM : color) : LEVEL_MODE() && cs !== "soft" && cs !== "hard" ? levelColor(from) : clipColor(cs, color)}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
-      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color: clipColor(cs, color), pts: flowPts(kind, from, to, key) });
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ` data-m="${from}"`} data-k="${key}" d="${d}" stroke="${kind === "midi" ? (LEVEL_MODE() ? MIDI_DIM : color) : LEVEL_MODE() && cs !== "soft" && cs !== "hard" ? levelColor(from) : clipColor(cs, color)}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
+      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color: clipColor(cs, color), pts: null });
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
@@ -496,6 +496,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     }
     if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : temp.kind === "mod" ? MOD_COLOR : "#efe6cd"}"/>`);
     under.innerHTML = ""; over.innerHTML = lo.join("") + hi.join("");
+    // the flow runs along each cable exactly as it is drawn (corners included): points sampled from the path itself
+    if (flowGeo.size) for (const [k, g] of flowGeo) { const el = over.querySelector(`path[data-k="${CSS.escape(k)}"]`); g.pts = el ? pathPts(el) : null; }
     drawMap();
     if (!full) return;
     const used = new Set([...cables, ...midi, ...modc].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
@@ -1317,14 +1319,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   over.after(flowCv);
   const fg = flowCv.getContext("2d");
   AudioCore.onMidi((from) => { if (flowOn && flowPulses.length < 60) flowPulses.push({ from, t: performance.now() }); });
-  // the points a cable is drawn through: the rope, the routed path, or the plain curve
-  function flowPts(kind, from, to, key) {
-    if (prefs.cables === "rope") { const r = ropes.get(key); return r && r.on ? r.p.map((p) => [p[0], p[1]]) : null; }
-    const A = jackPos(jackEl(ATTR[kind][0], from)), B = jackPos(jackEl(ATTR[kind][1], to)); if (!A || !B) return null;
-    if (routes[key] && routedFor === routeSig()) return routes[key].map((p) => [p[0], p[1]]);
-    const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(B[0] - A[0]) * 0.45)), sag = 40 + Math.abs(B[0] - A[0]) * 0.06;
-    const c1 = [Math.min(W - 4, A[0] + dx), A[1] + sag], c2 = [Math.max(4, B[0] - dx), B[1] + sag], out = [];
-    for (let i = 0; i <= 24; i++) { const t = i / 24, u = 1 - t; out.push([u * u * u * A[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * B[0], u * u * u * A[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * B[1]]); }
+  function pathPts(el) {
+    const L = el.getTotalLength(); if (!L) return null;
+    const n = Math.max(8, Math.min(300, Math.round(L / 5))), out = [];
+    for (let i = 0; i <= n; i++) { const p = el.getPointAtLength((i / n) * L); out.push([p.x, p.y]); }
     return out;
   }
   // a polyline evenly respaced (every ~5 px), with the unit normal at each point
@@ -1334,7 +1332,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (let k = 0, j = 0; k <= n; k++) {
       const d = (k / n) * total; while (j < pts.length - 2 && L[j + 1] < d) j++;
       const seg = L[j + 1] - L[j] || 1, f = (d - L[j]) / seg, p = pts[j], q = pts[j + 1] || p, tx = (q[0] - p[0]) / seg, ty = (q[1] - p[1]) / seg;
-      out.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, -ty, tx]);
+      out.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, -ty, tx, 1]);
+    }
+    // normals averaged over neighbours (no flips at a corner), and how straight the cable runs here
+    const sm = out.map((o, k) => { let nx = 0, ny = 0; for (let j = Math.max(0, k - 3); j <= Math.min(out.length - 1, k + 3); j++) { nx += out[j][2]; ny += out[j][3]; } const l = Math.hypot(nx, ny) || 1; return [nx / l, ny / l]; });
+    for (let k = 0; k < out.length; k++) {
+      const a = out[Math.max(0, k - 2)], b = out[Math.min(out.length - 1, k + 2)], dot = a[2] * b[2] + a[3] * b[3];
+      out[k][2] = sm[k][0]; out[k][3] = sm[k][1]; out[k][4] = Math.max(0, Math.min(1, (dot - 0.7) / 0.3));
     }
     return { pts: out, total };
   }
@@ -1346,26 +1350,29 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   let flowClean = true, flowFrame = 0;
   const FLOW_HZ = 30, HOSE_SPEED = 360; // history samples a second; how fast a bulge travels (px a second)
+  let flowScrolled = false;
+  addEventListener("scroll", () => { flowScrolled = true; }, { passive: true });
+  addEventListener("resize", () => { flowScrolled = true; });
   function flowTick() {
     if (!flowOn) return;
     requestAnimationFrame(flowTick);
-    const tnow = performance.now();
-    if (AudioCore.idle(space) || tnow - flowFrame < 1000 / FLOW_HZ - 2) return; // 30 a second, in real time
-    flowFrame = tnow;
+    const tnow = performance.now(), sample = tnow - flowFrame >= 1000 / FLOW_HZ - 2;
+    if (document.hidden || (!sample && !flowScrolled)) return; // 30 a second, in real time, and with the page as it scrolls
+    flowScrolled = false;
+    if (sample) flowFrame = tnow;
     const srcs = new Set(cables.map(([f]) => f));
     for (const n of srcs) if (!flowTaps.has(n) && AudioCore.module(n) && AudioCore.module(n).out) { const an = ctx.createAnalyser(); an.fftSize = 1024; AudioCore.tap(n, an); flowTaps.set(n, { an, buf: new Float32Array(1024) }); }
     for (const [n, t] of flowTaps) if (!srcs.has(n)) { AudioCore.untap(n, t.an); flowTaps.delete(n); }
-    // the canvas covers only the part of the workspace on screen
-    const r = space.getBoundingClientRect(), top = Math.max(0, -r.top), h = Math.max(0, Math.min(r.height - top, innerHeight - Math.max(0, r.top))), w = r.width, dpr = Math.min(1.5, devicePixelRatio || 1);
-    if (h <= 0) return;
-    const W = Math.round(w * dpr), H = Math.round(h * dpr);
-    if (flowCv.width !== W || flowCv.height !== H) { flowCv.width = W; flowCv.height = H; flowCv.style.height = h + "px"; }
-    flowCv.style.top = top + "px";
+    // the canvas is the window (fixed in place); the workspace is drawn into it where it sits right now
+    const r = space.getBoundingClientRect(), dpr = Math.min(1.5, devicePixelRatio || 1), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+    if (flowCv.width !== W || flowCv.height !== H) { flowCv.width = W; flowCv.height = H; }
+    if (r.bottom < 0 || r.top > innerHeight) { if (!flowClean) { fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, W, H); flowClean = true; } return; }
     const now = performance.now();
     while (flowPulses.length && now - flowPulses[0].t > 700) flowPulses.shift();
     // read each source once; quiet sources are left lying still
     let loud = false;
     for (const t of flowTaps.values()) {
+      if (!sample) { if ((t.quietFor || 0) < FLOW_HZ * 8) loud = true; continue; }
       t.an.getFloatTimeDomainData(t.buf); let pk = 0; for (let i = 0; i < t.buf.length; i += 4) { const v = t.buf[i] < 0 ? -t.buf[i] : t.buf[i]; if (v > pk) pk = v; }
       // a rounded envelope (quick to swell, slower to shrink), so a note makes a ball rather than a spike
       t.env = pk > (t.env || 0) ? (t.env || 0) + (pk - (t.env || 0)) * 0.7 : (t.env || 0) * 0.6;
@@ -1377,9 +1384,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       for (let i = 0; i <= 32; i++) { let sum = 0; const b0 = Math.max(0, t.buf.length - (i + 1) * per); for (let j = b0; j < b0 + per; j++) sum += t.buf[j]; t.shape[i] += (Math.max(-1, Math.min(1, (sum / per) * 6)) - t.shape[i]) * 0.4; }
       if (t.quietFor < FLOW_HZ * 8) loud = true; // still something travelling down a long cable
     }
-    if (!loud && !flowPulses.length) { if (!flowClean) { fg.clearRect(0, 0, W, H); flowClean = true; } return; }
+    if (!loud && !flowPulses.length) { if (!flowClean) { fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, W, H); flowClean = true; } return; }
     flowClean = false;
-    fg.setTransform(dpr, 0, 0, dpr, 0, -top * dpr); fg.clearRect(0, top, w, h);
+    fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, W, H);
+    fg.setTransform(dpr, 0, 0, dpr, r.left * dpr, r.top * dpr);
     fg.lineCap = "round"; fg.lineJoin = "round";
     for (const g of flowGeo.values()) {
       if (!g.pts || g.pts.length < 2) continue;
@@ -1403,7 +1411,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       const cx = new Float32Array(n), cy = new Float32Array(n), wd = new Float32Array(n);
       for (let k = 0; k < n; k++) {
         const q = line.pts[k], u = (k / (n - 1)) * 32, i0 = Math.floor(u), f = u - i0;
-        const off = (SH[i0] * (1 - f) + SH[Math.min(32, i0 + 1)] * f) * sway * Math.min(1, k / 10, (n - 1 - k) / 10);
+        const off = (SH[i0] * (1 - f) + SH[Math.min(32, i0 + 1)] * f) * sway * Math.min(1, k / 10, (n - 1 - k) / 10) * q[4];
         cx[k] = q[0] + q[2] * off; cy[k] = q[1] + q[3] * off;
         wd[k] = CW + 4 * Math.min(1, Math.sqrt(at(k)) * 1.5);
       }

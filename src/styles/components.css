@@ -1942,7 +1942,7 @@
 .pb__tile:has(.pb__tile-x) > button:first-child { border-radius: 3px 0 0 3px; }
 .pb__ghost { position: fixed; z-index: 3000; pointer-events: none; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6); }
 .pb__set-head { color: #77777f; font: 0.62rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 0.3rem; padding-top: 0.5rem; border-top: 1px solid #2a2a30; }
-.pb__space > .pb__flowcv { position: absolute; left: 0; width: 100%; z-index: 1001; pointer-events: none; }
+.pb__space > .pb__flowcv { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 1001; pointer-events: none; }
 .pb__jack[data-clip] { position: relative; }
 .pb__jack[data-clip="soft"] { box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.85), 0 0 10px rgba(255, 176, 32, 0.6); }
 .pb__jack[data-clip="hard"] { box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.95), 0 0 12px rgba(255, 59, 48, 0.8); }
