@@ -1844,6 +1844,16 @@
 .mt__strip { background: linear-gradient(180deg, #262522, #1d1c1a); border: 1px solid #0d0c0b; border-top: 3px solid var(--tc, #555); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .mt__num { color: #e9e3d3; }
 .mt__num.has { color: var(--tc); }
+[data-tape] { position: relative; }
+.mt__in { width: 100%; margin: 0.2rem 0 0.1rem; padding: 0.15rem 0.2rem; border: 1px solid #2e2e35; border-radius: 3px; background: #18181c; color: #77777f; font: 0.55rem/1.2 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.mt__in:hover { color: #efe6cd; }
+.mt__in.is-own { color: var(--tc); border-color: color-mix(in srgb, var(--tc) 45%, #2e2e35); }
+.mt__inpop { position: absolute; z-index: 30; display: grid; gap: 0.3rem; min-width: 13rem; max-width: 20rem; padding: 0.5rem; border: 1px solid #000; border-radius: 5px; background: #1a1a1f; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6); }
+.mt__inpop button { padding: 0.3rem 0.45rem; border: 1px solid #2e2e35; border-radius: 3px; background: #222228; color: #d8d8de; font: 0.65rem/1 var(--font-mono); cursor: pointer; }
+.mt__inpop button[aria-pressed="true"] { color: var(--acc, #4dff7a); box-shadow: inset 0 0 0 1px #3a3a43; }
+.mt__inpop-dev { display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 0.25rem; }
+.mt__inpop-dev span { color: #a8a8b0; font: 0.62rem/1.2 var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt__inpop-wait { color: #77777f; font: 0.7rem/1 var(--font-mono); }
 .mt .mt__knob .rv__rim, .tape .pb__knob .rv__rim { fill: #121110; stroke: #000; }
 .mt .mt__knob .rv__ptr, .tape .pb__knob .rv__ptr { stroke: #ece4d2; }
 .mt .mt__knob .pb__track, .tape .pb__knob .pb__track { stroke: rgba(255, 255, 255, 0.1); }

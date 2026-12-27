@@ -122,7 +122,55 @@ function initTape(root, instName) {
     t.ana = pair(t.n.pan); t.inAna = pair(t.inSum);
     return t;
   }
+  // ---------- a track's own input: a device (stereo, left or right) instead of the deck's main input ----------
+  // Streams are opened once per device and shared by the tracks that use it.
+  const devStreams = new Map();
+  async function devSource(id) {
+    if (devStreams.has(id)) return devStreams.get(id);
+    const p = navigator.mediaDevices.getUserMedia({ audio: { deviceId: id === "default" ? undefined : { exact: id }, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } } })
+      .then((stream) => ({ stream, src: ctx.createMediaStreamSource(stream) }));
+    devStreams.set(id, p);
+    try { return await p; } catch (e) { devStreams.delete(id); throw e; }
+  }
+  async function setSource(t, src) {
+    if (t.srcNodes) { t.srcNodes.forEach((n) => { try { n.disconnect(); } catch {} }); t.srcNodes = null; }
+    t.set.src = src || "";
+    applyTrack(t);
+    if (!src) return;
+    const [id, mode] = src.split("|");
+    try {
+      const { src: node } = await devSource(id);
+      if (t.set.src !== src) return;
+      if (mode === "st") { const g = ctx.createGain(); node.connect(g).connect(t.inNode); t.srcNodes = [g]; }
+      else { const sp = ctx.createChannelSplitter(2), g = ctx.createGain(); node.connect(sp); sp.connect(g, mode === "r" ? 1 : 0); g.connect(t.inNode); t.srcNodes = [sp, g]; }
+      // a mono device has no right channel: take its only one
+      if (mode === "r" && node.channelCount < 2) { t.srcNodes[0].disconnect(); node.connect(t.srcNodes[1]); }
+    } catch { t.set.src = ""; applyTrack(t); renderStrips(); }
+  }
+  const srcLabel = (src) => { if (!src) return "Main"; const [id, mode] = src.split("|"), d = devList.find((x) => x.deviceId === id); const nm = id === "default" ? "Default" : d ? d.label || "Input" : "Input"; return nm.replace(/\s*\(.*?\)\s*/g, " ").trim() + (mode === "l" ? " L" : mode === "r" ? " R" : ""); };
+  let devList = [];
+  async function listDevices() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+    let list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput");
+    // names appear once the page may use the microphone
+    if (list.length && !list.some((d) => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((x) => x.stop()); list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput"); } catch {} }
+    return (devList = list.filter((d) => d.deviceId));
+  }
+  // the picker: a list of push buttons under the track's IN button
+  const inPop = document.createElement("div"); inPop.className = "mt__inpop"; inPop.hidden = true; root.append(inPop);
+  let inFor = null;
+  async function openInPop(t, btn) {
+    inFor = t; inPop.hidden = false; inPop.innerHTML = '<span class="mt__inpop-wait">\u2026</span>';
+    const r = btn.getBoundingClientRect(), rr = root.getBoundingClientRect();
+    inPop.style.left = r.left - rr.left + "px"; inPop.style.top = r.bottom - rr.top + 4 + "px";
+    const list = await listDevices(); if (inFor !== t) return;
+    const b = (v, label) => `<button type="button" data-src="${v}" aria-pressed="${(t.set.src || "") === v}">${label}</button>`;
+    inPop.innerHTML = b("", "Main input") + list.map((d) => { const nm = (d.deviceId === "default" ? "Default" : d.label || "Input").replace(/\s*\(.*?\)\s*/g, " ").trim(); return `<div class="mt__inpop-dev"><span>${nm}</span>${b(d.deviceId + "|st", "Stereo")}${b(d.deviceId + "|l", "L")}${b(d.deviceId + "|r", "R")}</div>`; }).join("");
+  }
+  inPop.addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (!b || !inFor) return; AudioCore.wake(); const t = inFor; inPop.hidden = true; inFor = null; setSource(t, b.dataset.src).then(() => { renderStrips(); saveSet(); }); renderStrips(); saveSet(); });
+  document.addEventListener("pointerdown", (e) => { if (!inPop.hidden && !e.target.closest(".mt__inpop, [data-mt-in]")) { inPop.hidden = true; inFor = null; } });
   function dropTrack(t) {
+    if (t.srcNodes) t.srcNodes.forEach((n) => { try { n.disconnect(); } catch {} });
     try { mainIn.disconnect(t.busSend); } catch {}
     try { t.sendG.disconnect(); } catch {}
     try { t.out.disconnect(); t.mixSend.disconnect(); t.inSum.disconnect(); } catch {}
@@ -131,7 +179,7 @@ function initTape(root, instName) {
   function applyTrack(t) {
     const s = t.set, now = ctx.currentTime, anySolo = tracks.some((x) => x.set.solo), nm = name(t), cs = cablesNow();
     stripSet(t.n, s, true);
-    const audible = !s.mute && (!anySolo || s.solo), direct = cs.some(([f]) => f === nm), ownIn = cs.some(([, to]) => to === nm);
+    const audible = !s.mute && (!anySolo || s.solo), direct = cs.some(([f]) => f === nm), ownIn = !!s.src || cs.some(([, to]) => to === nm);
     t.gate.gain.setTargetAtTime(audible ? 1 : 0, now, 0.01);
     t.mixSend.gain.setTargetAtTime(direct ? 0 : 1, now, 0.01);
     t.busSend.gain.setTargetAtTime(s.arm && !ownIn ? 1 : 0, now, 0.01);
@@ -513,6 +561,7 @@ function initTape(root, instName) {
       const s = t.set, nm = tn(i + 1);
       return `<div class="mt__strip" data-mt="${i}" style="--tc: ${TRACK_COLORS[i % 4]}">
         <div class="mt__top"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="${nm}" aria-label="${nm} input" title="Audio in"></button><span class="mt__num${t.len ? " has" : ""}">${i + 1}</span><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="${nm}" aria-label="${nm} output" title="Audio out"></button></div>
+        ${CASSETTE ? "" : `<button class="mt__in${s.src ? " is-own" : ""}" type="button" data-mt-in aria-label="${nm} input: ${srcLabel(s.src)}" title="Input: ${srcLabel(s.src)}">${s.src ? srcLabel(s.src) : "In"}</button>`}
         <button class="mt__arm" type="button" data-mt-arm aria-pressed="${s.arm}" aria-label="Arm ${nm}"></button>
         ${knobHTML("hi", "Hi", s.hi, 50, nm)}${knobHTML("lo", "Lo", s.lo, 50, nm)}${knobHTML("comp", "Comp", s.comp, 0, nm)}${knobHTML("pan", "Pan", s.pan, 50, nm)}${knobHTML("send", "Send", s.send || 0, 0, nm)}
         <div class="mt__fader"><div class="mt__slot" data-mt-fader tabindex="0" role="slider" aria-label="${nm} level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.vol}"><i class="mt__cap"></i></div><canvas class="mt__meter" data-mt-meter></canvas></div>
@@ -526,6 +575,7 @@ function initTape(root, instName) {
       el.querySelectorAll("[data-mt-knob]").forEach((kn) => AudioCore.knob(kn, (v) => { s[kn.dataset.mtKnob] = v; applyTrack(t); saveSet(); }));
       const tog = (sel, k, after) => { const b = el.querySelector(sel); b.addEventListener("click", () => { s[k] = !s[k]; b.setAttribute("aria-pressed", String(s[k])); if (after) after(); applyAll(); saveSet(); }); };
       tog("[data-mt-arm]", "arm"); tog("[data-mt-mute]", "mute"); tog("[data-mt-solo]", "solo");
+      const inBtn = el.querySelector("[data-mt-in]"); if (inBtn) inBtn.addEventListener("click", () => (inPop.hidden || inFor !== t ? openInPop(t, inBtn) : ((inPop.hidden = true), (inFor = null))));
       el.querySelector("[data-mt-x]").addEventListener("click", () => {
         if (state === "rec") return;
         if (t.len) { pushUndo(); t.l = t.r = null; t.len = 0; t.ver++; if (state !== "stop") stop(); renderStrips(); saveAudio(); }
@@ -685,6 +735,11 @@ function initTape(root, instName) {
   // a Cassette is one track, always armed, heard through the tape (an insert) unless MON is turned off
   const sets = CASSETTE ? [{ ...((saved && saved.tracks && saved.tracks[0]) || {}), arm: true }] : saved && Array.isArray(saved.tracks) && saved.tracks.length ? saved.tracks : [{}, {}, {}, {}];
   sets.forEach((s) => { const t = makeTrack(s); tracks.push(t); });
+  // tracks that had their own input get it back, if the page may already use the microphone (no prompt on load)
+  if (tracks.some((t) => t.set.src)) {
+    const back = () => tracks.forEach((t) => { if (t.set.src) setSource(t, t.set.src).then(() => renderStrips()); });
+    if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: "microphone" }).then((q) => { if (q.state === "granted") listDevices().then(back); else tracks.forEach((t) => { t.set.src = ""; }); }).catch(() => {});
+  }
   registerAll();
   monitor = saved ? !!saved.monitor : CASSETTE; sync = !!(saved && saved.sync);
   if (saved) { overdub = !!saved.overdub; countIn = !!saved.countIn; clickOn = !!saved.clickOn; region = saved.region || null; Object.assign(opts, saved.opts || {}); }
