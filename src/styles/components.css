@@ -2071,8 +2071,3 @@
 .pb__scope-btns { justify-content: flex-start; }
 .pb__scope-btns .pb__probe--quiet { margin-left: auto; }
 .pb__crt .pb__scope-view { cursor: ew-resize; touch-action: none; }
-.rv__props { display: flex; flex-wrap: wrap; gap: 0.15rem; padding: 0.2rem; border: 1px solid #000; border-radius: 4px; background: rgba(11, 18, 32, 0.85); }
-.rv__props[hidden] { display: none; }
-.rv__prop { width: 1.7rem; height: 1.7rem; padding: 0; border: 1px solid transparent; border-radius: 3px; background: none; font-size: 1.05rem; line-height: 1; cursor: pointer; }
-.rv__prop:hover { background: rgba(255, 255, 255, 0.07); }
-.rv__prop[aria-pressed="true"] { border-color: #ffd27a; background: rgba(255, 210, 122, 0.12); }
