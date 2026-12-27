@@ -22,8 +22,10 @@ const AudioCore = (() => {
     ctx() {
       if (!ctx) {
         // the sample rate is a setting (the device default, 48 kHz or 96 kHz); a browser that refuses gets its default
-        let rate = 0; try { rate = +JSON.parse(localStorage.getItem("patchbay-settings") || "{}").sampleRate || 0; } catch {}
-        try { ctx = new AudioContext(rate ? { latencyHint: "interactive", sampleRate: rate } : { latencyHint: "interactive" }); } catch { ctx = new AudioContext({ latencyHint: "interactive" }); }
+        // and so is the buffer: Lowest (the smallest the device allows), Balanced, or Safe (fewer dropouts on a busy machine)
+        let rate = 0, hint = "interactive";
+        try { const st = JSON.parse(localStorage.getItem("patchbay-settings") || "{}"); rate = +st.sampleRate || 0; hint = { balanced: "balanced", safe: "playback" }[st.latency] || "interactive"; } catch {}
+        try { ctx = new AudioContext(rate ? { latencyHint: hint, sampleRate: rate } : { latencyHint: hint }); } catch { ctx = new AudioContext({ latencyHint: hint }); }
         // every waveshaper made on this context remembers the oversampling it asked for, so Eco can be switched live
         const make = ctx.createWaveShaper.bind(ctx);
         ctx.createWaveShaper = () => {
@@ -45,7 +47,7 @@ const AudioCore = (() => {
         const clip = c.createWaveShaper(), n = 4096, curve = new Float32Array(n);
         for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4, a = Math.abs(x); curve[i] = a < 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1)); }
         const room = c.createGain(); room.gain.value = 1 / 4;
-        clip.curve = curve; clip.oversample = "4x";
+        clip.curve = curve; clip.oversample = "2x"; // a safety net that only bends what slips past the limiter: 2x is plenty, and it runs on every block
         master.connect(lim).connect(room).connect(clip).connect(c.destination);
         this._post = clip; this._lim = lim;
       }

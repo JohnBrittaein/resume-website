@@ -641,34 +641,49 @@ function initRoomverb(root, NAME = "Roomverb") {
       parts.push({ x: S[0], y: S[1], dx: Math.cos(a), dy: Math.sin(a), e: 1, b: 0, px: S[0], py: S[1] });
     }
   }
+  // the walls as a flat array (x, y, dx, dy, absorption, then the box around each), rebuilt only when the room changes
+  let wallBuf = null, wallKey = "";
+  function wallsNow() {
+    const objs = room.objects || [], key = JSON.stringify([room.pts, room.walls, room.wallMats, objs.map((o) => [o.pts, o.mat])]);
+    if (key === wallKey && wallBuf) return wallBuf;
+    const list = [...room.pts.map((q, i) => [q, room.pts[(i + 1) % room.pts.length], ABSORB[wallMat(i)] ?? 0.05]), ...objs.flatMap((o) => o.pts.map((q, i) => [q, o.pts[(i + 1) % o.pts.length], ABSORB[o.mat] ?? 0.05]))];
+    wallBuf = new Float64Array(list.length * 9);
+    list.forEach(([A, B, ab], i) => { const o = i * 9; wallBuf.set([A[0], A[1], B[0] - A[0], B[1] - A[1], ab, Math.min(A[0], B[0]), Math.max(A[0], B[0]), Math.min(A[1], B[1]), Math.max(A[1], B[1])], o); });
+    wallKey = key;
+    return wallBuf;
+  }
   function stepParts(dt) {
-    const v = speedNow(), objs = room.objects || [];
-    const walls = [...room.pts.map((p, i) => [p, room.pts[(i + 1) % room.pts.length], ABSORB[wallMat(i)] ?? 0.05]), ...objs.flatMap((o) => o.pts.map((p, i) => [p, o.pts[(i + 1) % o.pts.length], ABSORB[o.mat] ?? 0.05]))];
+    const v = speedNow(), objs = room.objects || [], W = wallsNow(), nW = W.length / 9;
     const afc = ((ABSORB[room.floor] ?? 0.05) + (ABSORB[room.ceiling] ?? 0.05)) / 2, earsNow = ears();
     const furn = (room.furn / 100) * 0.35;
+    // the same for every particle this frame
+    const lossFrame = Math.pow(1 - afc, (v * dt) / room.h) * Math.pow(1 - furn, (v * dt) / Math.max(2, room.h * 2)), hearR = 0.35 + 0.02 * v * dt, hearR2 = hearR * hearR;
     let near = 0;
     for (const p of parts) {
       p.px = p.x; p.py = p.y; p.hit = false;
       let left = v * dt, guard = 0;
       while (left > 1e-6 && guard++ < 4) {
-        const qx = p.x + p.dx * left, qy = p.y + p.dy * left;
-        let best = null, bt = 1, aw = 0.05;
-        for (const [a, b, ab] of walls) {
-          const sx = b[0] - a[0], sy = b[1] - a[1], den = (qx - p.x) * sy - (qy - p.y) * sx;
-          if (Math.abs(den) < 1e-12) continue;
-          const t = ((a[0] - p.x) * sy - (a[1] - p.y) * sx) / den, u = ((a[0] - p.x) * (qy - p.y) - (a[1] - p.y) * (qx - p.x)) / den;
-          if (t > 1e-6 && t < bt && u >= 0 && u <= 1) { bt = t; best = [sx, sy]; aw = ab; }
+        const qx = p.x + p.dx * left, qy = p.y + p.dy * left, mx = qx - p.x, my = qy - p.y;
+        // the box this step sweeps: a wall outside it can't be crossed
+        const bx0 = Math.min(p.x, qx), bx1 = Math.max(p.x, qx), by0 = Math.min(p.y, qy), by1 = Math.max(p.y, qy);
+        let hit = -1, bt = 1;
+        for (let w = 0, o = 0; w < nW; w++, o += 9) {
+          if (W[o + 6] < bx0 || W[o + 5] > bx1 || W[o + 8] < by0 || W[o + 7] > by1) continue;
+          const ax = W[o], ay = W[o + 1], sx = W[o + 2], sy = W[o + 3], den = mx * sy - my * sx;
+          if (den > -1e-12 && den < 1e-12) continue;
+          const t = ((ax - p.x) * sy - (ay - p.y) * sx) / den, u = ((ax - p.x) * my - (ay - p.y) * mx) / den;
+          if (t > 1e-6 && t < bt && u >= 0 && u <= 1) { bt = t; hit = o; }
         }
-        if (!best) { p.x = qx; p.y = qy; break; }
+        if (hit < 0) { p.x = qx; p.y = qy; break; }
         p.x += p.dx * left * bt; p.y += p.dy * left * bt; left *= 1 - bt;
-        const L = Math.hypot(best[0], best[1]), nx = -best[1] / L, ny = best[0] / L, dot = p.dx * nx + p.dy * ny;
+        const sx = W[hit + 2], sy = W[hit + 3], L = Math.hypot(sx, sy), nx = -sy / L, ny = sx / L, dot = p.dx * nx + p.dy * ny;
         p.dx -= 2 * dot * nx; p.dy -= 2 * dot * ny;
         p.x += p.dx * 1e-4; p.y += p.dy * 1e-4;
-        p.e *= 1 - aw; p.b++; p.hit = true;
+        p.e *= 1 - W[hit + 4]; p.b++; p.hit = true;
       }
       // floor and ceiling, furniture, and air along the way
-      p.e *= Math.pow(1 - afc, (v * dt) / room.h) * Math.pow(1 - furn, (v * dt) / Math.max(2, room.h * 2));
-      if (earsNow.some((E) => Math.hypot(p.x - E[0], p.y - E[1]) < 0.35 + 0.02 * v * dt)) near += p.e;
+      p.e *= lossFrame;
+      for (const E of earsNow) { const ex = p.x - E[0], ey = p.y - E[1]; if (ex * ex + ey * ey < hearR2) { near += p.e; break; } }
     }
     // only a particle that met a wall this frame can have slipped through one
     parts = parts.filter((p) => p.e > 0.015 && (!p.hit || (inside(room.pts, p.x, p.y) && !objs.some((o) => inside(o.pts, p.x, p.y)))));

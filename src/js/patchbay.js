@@ -23,7 +23,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const SOLO = "pbSolo" in bar.dataset;
   const KP = bar.dataset.pbKey ? `pb-${bar.dataset.pbKey}:` : "";
   const LKEY = KP + "patchbay-layout-3", CKEY = KP + "patchbay-current", SKEY = "patchbay-settings";
-  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on", perf: "on" };
+  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on", perf: "on", latency: "low" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   // clip finder state: the peak held on each audio source (see the clip finder further down)
@@ -1079,6 +1079,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     <div class="pb__set-row"><span>Performance meter</span>${seg("perf", [["on", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Clip finder</span>${seg("clips", [["on", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Cable flow</span>${seg("flow", [["off", "Off"], ["on", "On"]])}</div>
+    <div class="pb__set-row"><span>Latency</span>${seg("latency", [["low", "Lowest"], ["balanced", "Balanced"], ["safe", "Safe"]])}</div>
     <div class="pb__set-row"><span>Sample rate</span>${seg("sampleRate", [["0", "Device"], ["48000", "48k"], ["96000", "96k"]])}</div>
     <div class="pb__set-row"><span>Export</span>${seg("exportBits", [["16", "16-bit"], ["24", "24-bit"], ["32", "32 float"]])}</div>
     <div class="pb__set-row"><span>MIDI controller</span><select class="rv__select" data-set="midiIn" aria-label="MIDI controller"><option value="">All inputs</option></select></div>
@@ -1092,6 +1093,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   function prefChanged(k) {
     // a new sample rate needs a new audio engine: the page reloads (the patch and tapes are kept)
+    // so does a new buffer size
+    if (k === "latency") { setTimeout(() => location.reload(), 150); return; }
     if (k === "sampleRate") { if (AudioCore.ctx().sampleRate !== (prefs.sampleRate || AudioCore.ctx().sampleRate)) setTimeout(() => location.reload(), 150); else if (!prefs.sampleRate) setTimeout(() => location.reload(), 150); return; }
     if (k === "cables") { ropes.clear(); simOn = false; draw(); }
     else if (k === "show") draw();

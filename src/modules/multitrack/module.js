@@ -85,8 +85,17 @@ function initTape(root, instName) {
   function upgradeComp(n, c) {
     if (n.wk) return;
     n.wk = new AudioWorkletNode(c, "pb-comp", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
-    n.lo.disconnect(); n.lo.connect(n.wk).connect(n.fader);
+    n.wkOn = null; routeComp(n, !!(n.set && n.set.comp > 0));
     if (n.set) stripSet(n, n.set, false);
+  }
+  // with Comp at zero the compressor is taken out of the strip altogether (no work on the audio thread); it goes
+  // back in as soon as the knob moves, and comes out again a moment after it returns to zero (once it has let go)
+  function routeComp(n, on) {
+    if (!n.wk || n.wkOn === on) return;
+    n.wkOn = on;
+    try { n.lo.disconnect(); } catch {}
+    try { n.wk.disconnect(); } catch {}
+    if (on) n.lo.connect(n.wk).connect(n.fader); else n.lo.connect(n.fader);
   }
   function stripNodes(c, useWk) {
     const n = { hi: c.createBiquadFilter(), lo: c.createBiquadFilter(), comp: c.createDynamicsCompressor(), makeup: c.createGain(), fader: c.createGain(), pan: c.createStereoPanner() };
@@ -101,7 +110,11 @@ function initTape(root, instName) {
     const c = s.comp / 100, ratio = 1 + c * 7;
     n.set = s;
     put(n.hi.gain, ((s.hi - 50) / 50) * 12); put(n.lo.gain, ((s.lo - 50) / 50) * 12);
-    if (n.wk) n.wk.parameters.get("amount").setValueAtTime(c, n.wk.context.currentTime);
+    if (n.wk) {
+      n.wk.parameters.get("amount").setValueAtTime(c, n.wk.context.currentTime);
+      clearTimeout(n.offT);
+      if (c > 0) routeComp(n, true); else if (n.wkOn) n.offT = setTimeout(() => routeComp(n, false), 1500);
+    }
     n.comp.threshold.value = -c * 36; n.comp.ratio.value = ratio;
     put(n.makeup.gain, dB(c * 36 * (1 - 1 / ratio) * 0.5));
     put(n.fader.gain, Math.pow(s.vol / 75, 2));
@@ -206,7 +219,12 @@ function initTape(root, instName) {
     ease(tLp.frequency, Math.max(2500, (7000 + (1 - tape.drive / 100) * 6000 + TAPE_TYPE[opts.tapeType].hf + NR[opts.nr].hf) * (0.55 + 0.45 * rate)));
     duck.gain.setTargetAtTime(state === "rew" ? 0.3 : 1, ctx.currentTime, 0.02);
     tShape.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k);
+    // stopped and not monitoring, nothing reaches the tape: its saturation (4x oversampled) is taken out of the
+    // path so the audio thread does no work for it, and put back the moment the deck plays, records or monitors
+    const live = state !== "stop" || monitor;
+    if (live !== tapeLive) { tapeLive = live; try { tRoom.disconnect(); } catch {} try { tShape.disconnect(); } catch {} if (live) tRoom.connect(tShape).connect(tDe); }
   }
+  let tapeLive = true;
   function driveCurve(d) {
     const k = 1 + (d / 100) * 6, n = 4096, c = new Float32Array(n);
     // the asymmetric term is held to the nominal range, so far past it the curve stays monotonic
