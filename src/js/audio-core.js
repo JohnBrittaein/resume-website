@@ -12,12 +12,26 @@ const AudioCore = (() => {
   const notify = () => listeners.forEach((f) => f());
   // transport: tempo and play state shared by everything that steps in time
   const transport = { bpm: 110, playing: false, start: 0 };
+  // performance settings (Patchy Lab's gear): visuals draw every frame, every 2nd or every 4th; Eco turns off
+  // the oversampling on every waveshaper (saturation, tape, the master soft clip). Renders keep full quality.
+  const perf = { every: 1, eco: false };
+  try { const s = JSON.parse(localStorage.getItem("patchbay-settings") || "{}"); perf.every = { full: 1, light: 2, low: 4 }[s.visuals] || 1; perf.eco = s.quality === "eco"; } catch {}
+  const shapers = [];
+  const OS = Object.getOwnPropertyDescriptor(WaveShaperNode.prototype, "oversample");
   return {
     ctx() {
       if (!ctx) {
         // the sample rate is a setting (the device default, 48 kHz or 96 kHz); a browser that refuses gets its default
         let rate = 0; try { rate = +JSON.parse(localStorage.getItem("patchbay-settings") || "{}").sampleRate || 0; } catch {}
         try { ctx = new AudioContext(rate ? { latencyHint: "interactive", sampleRate: rate } : { latencyHint: "interactive" }); } catch { ctx = new AudioContext({ latencyHint: "interactive" }); }
+        // every waveshaper made on this context remembers the oversampling it asked for, so Eco can be switched live
+        const make = ctx.createWaveShaper.bind(ctx);
+        ctx.createWaveShaper = () => {
+          const n = make(); let want = "none";
+          Object.defineProperty(n, "oversample", { get: () => OS.get.call(n), set: (v) => { want = v; OS.set.call(n, perf.eco ? "none" : v); } });
+          n._want = () => want; shapers.push(new WeakRef(n));
+          return n;
+        };
       }
       return ctx;
     },
@@ -75,8 +89,14 @@ const AudioCore = (() => {
       return n > 1 && n % 12 !== 0;
     },
     // drawing can rest: the tab is hidden, or the element's window is closed, folded or off screen
+    setPerf(p) {
+      if (p.visuals) perf.every = { full: 1, light: 2, low: 4 }[p.visuals] || 1;
+      if (p.quality) { perf.eco = p.quality === "eco"; for (const r of shapers) { const n = r.deref(); if (n) OS.set.call(n, perf.eco ? "none" : n._want()); } }
+    },
     idle(el) {
       if (document.hidden) return true;
+      // Light and Low visuals: every canvas draws on the same frames, every 2nd or 4th
+      if (perf.every > 1 && Math.round((document.timeline.currentTime || 0) / 16.667) % perf.every) return true;
       const w = el && el.closest && el.closest(".pb__win");
       return !!(w && (w.hidden || w.classList.contains("is-folded") || w.classList.contains("is-off")));
     },

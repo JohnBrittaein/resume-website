@@ -16,9 +16,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
   const LKEY = "patchbay-layout-3", CKEY = "patchbay-current", SKEY = "patchbay-settings";
-  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "" };
+  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
+  // cable flow state (drawn by draw(), moved by the flow clock further down)
+  const flowOff = {}, flowLvl = {}, flowMidi = {}, flowTaps = new Map();
+  const flowOp = (kind, from) => (kind === "midi" ? Math.max(0.06, Math.min(1, flowMidi[from] || 0)) : 0.08 + 0.92 * (flowLvl[from] || 0));
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
   const ORDER = ["Sequencer", "AV Color", "Master", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Tape Loop", "Bounce", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
@@ -848,14 +851,14 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     racks = racks.filter((x) => x.name !== name).concat(r);
     localStorage.setItem(RKEY, JSON.stringify(racks)); fillAdd();
   });
-  function addRack(r) {
+  function addRack(r, at) {
     remember(); clearSel();
     const names = r.mods.map((m) => { const n = freeName(m.type); instantiate(m.type, n); return n; });
     const W = space.clientWidth;
     let cx = 0;
     const offs = names.map((n, i) => { const wd = sizeWin(n, W), m = r.mods[i]; const o = m.dx != null ? [m.dx, m.dy] : [cx, 0]; cx += wd + GAP; return o; });
     const bw = Math.min(W, Math.max(...names.map((n, i) => offs[i][0] + wins[n].offsetWidth))), bh = Math.max(...names.map((n, i) => offs[i][1] + wins[n].offsetHeight));
-    const placed = shown().filter((m) => !names.includes(m)).map(rect), p = narrow() ? { x: 0, y: placed.reduce((m, q) => Math.max(m, q.y + q.h + GAP), 0) } : spot(bw, bh, placed, W);
+    const placed = shown().filter((m) => !names.includes(m)).map(rect), p = at && !narrow() ? { x: Math.max(0, Math.min(at.x - 20, W - bw)), y: Math.max(0, at.y - 14) } : narrow() ? { x: 0, y: placed.reduce((m, q) => Math.max(m, q.y + q.h + GAP), 0) } : spot(bw, bh, placed, W);
     names.forEach((n, i) => { put(n, Math.min(p.x + offs[i][0], Math.max(0, W - wins[n].offsetWidth)), p.y + offs[i][1]); wins[n].style.zIndex = ++z; });
     const els = controlEls();
     names.forEach((n, i) => {
@@ -956,6 +959,75 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const og = (label, opts) => { const g = document.createElement("optgroup"); g.label = label; g.append(...opts); return g; };
     addSel.replaceChildren(new Option("+ Module", ""), og("Modules", types.map((t) => new Option(t, t))), og("Racks", [...Object.keys(RACKS).map((n) => new Option(n, "R:" + n)), ...racks.map((r) => new Option(r.name, "r:" + r.name)), ...(racks.length ? [new Option("Delete a rack…", "rdel")] : [])]));
     addSel.value = "";
+    // the palette: the same list as tiles
+    const pal = bar.querySelector(".pb__pal") || makePal();
+    const tile = (v, label, del) => `<span class="pb__tile"><button type="button" data-add="${v}">${label}</button>${del ? `<button type="button" class="pb__tile-x" data-del="${del}" aria-label="Delete ${del}" title="Delete">\u00d7</button>` : ""}</span>`;
+    pal.innerHTML = `<div class="pb__pal-row">${types.map((t) => tile(t, t)).join("")}</div><div class="pb__pal-head">Racks</div><div class="pb__pal-row">${Object.keys(RACKS).map((n) => tile("R:" + n, n)).join("")}${racks.map((r) => tile("r:" + r.name, r.name, r.name)).join("")}</div>`;
+  }
+  // the palette opens under + Module, or where the workspace was double-clicked; a tile clicked adds the module
+  // (at that spot after a double-click), a tile dragged into the workspace puts it where it is dropped
+  function makePal() {
+    const el = document.createElement("div"), btn = $("[data-pb-pal]");
+    el.className = "pb__pal"; el.hidden = true; bar.append(el);
+    let at = null;
+    const close = () => { el.hidden = true; el.classList.remove("is-float"); btn.setAttribute("aria-pressed", "false"); at = null; };
+    el.open = (p, cx, cy) => {
+      at = p || null; el.hidden = false; btn.setAttribute("aria-pressed", "true");
+      el.classList.toggle("is-float", !!p);
+      if (p) { el.style.left = Math.min(cx, innerWidth - el.offsetWidth - 8) + "px"; el.style.top = Math.min(cy, innerHeight - el.offsetHeight - 8) + "px"; }
+      else { el.style.left = Math.max(0, Math.min(btn.offsetLeft, bar.clientWidth - el.offsetWidth)) + "px"; el.style.top = ""; }
+    };
+    btn.addEventListener("click", () => (el.hidden ? el.open() : close()));
+    document.addEventListener("pointerdown", (e) => { if (!el.hidden && !e.target.closest(".pb__pal, [data-pb-pal]")) close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !el.hidden) close(); });
+    const place = (v, p) => {
+      if (v.startsWith("R:")) return addRack(RACKS[v.slice(2)], p);
+      if (v.startsWith("r:")) { const r = racks.find((x) => x.name === v.slice(2)); return r && addRack(r, p); }
+      if (p) openTypeAt(v, p); else openType(v);
+    };
+    el.addEventListener("click", (e) => {
+      const d = e.target.closest("[data-del]"); if (!d) return;
+      if (!confirm(`Delete the rack "${d.dataset.del}"?`)) return;
+      racks = racks.filter((r) => r.name !== d.dataset.del); localStorage.setItem(RKEY, JSON.stringify(racks)); fillAdd();
+    });
+    el.addEventListener("pointerdown", (e) => {
+      const c = e.target.closest("[data-add]"); if (!c) return;
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY, v = c.dataset.add; let ghost = null;
+      const move = (ev) => {
+        if (!ghost && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 6) { ghost = c.cloneNode(true); ghost.className = "pb__ghost"; document.body.append(ghost); el.classList.add("is-dragging"); }
+        if (ghost) { ghost.style.left = ev.clientX + 10 + "px"; ghost.style.top = ev.clientY + 10 + "px"; }
+      };
+      const up = (ev) => {
+        window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+        el.classList.remove("is-dragging");
+        if (ghost) {
+          ghost.remove();
+          const r = space.getBoundingClientRect();
+          if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) place(v, { x: ev.clientX - r.left, y: ev.clientY - r.top });
+        } else place(v, at);
+        close();
+      };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+    });
+    space.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".pb__win, .pb__menu") || learning) return;
+      const r = space.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (cableNear(x, y)) return;
+      el.open({ x, y }, e.clientX, e.clientY);
+    });
+    return el;
+  }
+  function openTypeAt(type, p) {
+    remember();
+    let n = Object.keys(wins).find((k) => wins[k].dataset.pbType === type && wins[k].hidden);
+    if (n) { wins[n].hidden = false; st(n).hidden = false; }
+    else if (MULTI.has(type)) { n = freeName(type); instantiate(type, n); }
+    if (!n) return;
+    const W = space.clientWidth, wd = sizeWin(n, W);
+    if (narrow()) placeNew(n);
+    else { put(n, Math.max(0, Math.min(p.x - 20, W - wd)), Math.max(0, p.y - 14)); wins[n].style.zIndex = ++z; fit(); saveLayout(); }
+    fillAdd();
   }
   addSel.addEventListener("change", () => {
     const t = addSel.value; addSel.value = "";
@@ -1009,6 +1081,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       if (prefs.show === "hover" && !lit) return;
       const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to);
       (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
+      if (prefs.flow === "on" && !off) (lit ? hi : lo).push(`<path class="pb__flow${kind === "midi" ? " pb__flow--midi" : ""}" data-f="${from}" d="${d}" style="stroke-dashoffset:${(-(flowOff[from] || 0)).toFixed(1)}px;opacity:${flowOp(kind, from).toFixed(2)}"/>`);
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
@@ -1606,6 +1679,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     <div class="pb__set-row"><span>Map</span>${seg("map", [["auto", "Auto"], ["always", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Spacing</span>${seg("spacing", [["compact", "Compact"], ["roomy", "Roomy"]])}</div>
     <div class="pb__set-row"><span>Snap windows</span>${seg("snap", [["on", "On"], ["off", "Off"]])}</div>
+    <div class="pb__set-head">Performance</div>
+    <div class="pb__set-row"><span>Visuals</span>${seg("visuals", [["full", "Full"], ["light", "Light"], ["low", "Low"]])}</div>
+    <div class="pb__set-row"><span>Saturation</span>${seg("quality", [["high", "High"], ["eco", "Eco"]])}</div>
+    <div class="pb__set-row"><span>Cable flow</span>${seg("flow", [["off", "Off"], ["on", "On"]])}</div>
     <div class="pb__set-row"><span>Sample rate</span>${seg("sampleRate", [["0", "Device"], ["48000", "48k"], ["96000", "96k"]])}</div>
     <div class="pb__set-row"><span>Export</span>${seg("exportBits", [["16", "16-bit"], ["24", "24-bit"], ["32", "32 float"]])}</div>
     <div class="pb__set-row"><span>MIDI controller</span><select class="rv__select" data-set="midiIn" aria-label="MIDI controller"><option value="">All inputs</option></select></div>
@@ -1624,6 +1701,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     else if (k === "show") draw();
     else if (k === "map") drawMap();
     else if (k === "spacing") { GAP = prefs.spacing === "compact" ? 14 : 22; tidy(); }
+    else if (k === "visuals" || k === "quality") AudioCore.setPerf({ [k]: prefs[k] });
+    else if (k === "flow") flowSet();
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest(".pb__seg button");
@@ -1815,6 +1894,35 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (const [id, off] of sum) applyMod(id, off);
     for (const id of [...modBase.keys()]) if (!sum.has(id)) restoreBase(id); // a source switched off lets its knobs go back
   }, 16);
+
+  // ---------- cable flow (a setting): dots run along each cable from output to input, faster and brighter the louder
+  // the sound in it; MIDI cables pulse when a message passes. Each source is listened to through a small tap.
+  let flowOn = false, flowLast = 0, flowMeas = 0;
+  AudioCore.onMidi((from) => { if (flowOn) flowMidi[from] = 1; });
+  function flowSet() {
+    const want = prefs.flow === "on";
+    if (!want) { for (const [n, a] of flowTaps) AudioCore.untap(n, a.an); flowTaps.clear(); }
+    if (want && !flowOn) { flowOn = true; flowLast = performance.now(); requestAnimationFrame(flowTick); }
+    flowOn = want; draw();
+  }
+  function flowTick(now) {
+    if (!flowOn) return;
+    requestAnimationFrame(flowTick);
+    const dt = Math.min(0.1, (now - flowLast) / 1000); flowLast = now;
+    if (AudioCore.idle(space)) return;
+    // tap what each audio cable carries (made as cables appear, let go when they go)
+    const srcs = new Set(cables.map(([f]) => f));
+    for (const n of srcs) if (!flowTaps.has(n) && AudioCore.module(n) && AudioCore.module(n).out) { const an = ctx.createAnalyser(); an.fftSize = 512; AudioCore.tap(n, an); flowTaps.set(n, { an, buf: new Float32Array(512) }); }
+    for (const [n, a] of flowTaps) if (!srcs.has(n)) { AudioCore.untap(n, a.an); flowTaps.delete(n); }
+    if (now - flowMeas > 50) {
+      flowMeas = now;
+      for (const [n, a] of flowTaps) { a.an.getFloatTimeDomainData(a.buf); let s = 0; for (let i = 0; i < a.buf.length; i += 2) s += a.buf[i] * a.buf[i]; const db = 10 * Math.log10(s / (a.buf.length / 2) + 1e-12); const v = Math.max(0, Math.min(1, (db + 54) / 42)); flowLvl[n] = v > (flowLvl[n] || 0) ? v : (flowLvl[n] || 0) * 0.8 + v * 0.2; }
+    }
+    for (const n of srcs) flowOff[n] = ((flowOff[n] || 0) + dt * (14 + 110 * (flowLvl[n] || 0))) % 1000;
+    for (const [n, v] of Object.entries(flowMidi)) { flowOff[n] = ((flowOff[n] || 0) + dt * (20 + 90 * v)) % 1000; flowMidi[n] = v * Math.pow(0.02, dt); }
+    over.querySelectorAll(".pb__flow").forEach((el) => { const f = el.dataset.f, m = el.classList.contains("pb__flow--midi"); el.style.strokeDashoffset = `${-(flowOff[f] || 0)}px`; el.style.opacity = flowOp(m ? "midi" : "audio", f); });
+  }
+  if (prefs.flow === "on") setTimeout(flowSet);
 
   // ---------- links: the patch (windows, cables, controls; not the tape) in the address ----------
   const shareBtn = $("[data-pb-share]");

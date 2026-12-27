@@ -211,7 +211,8 @@ ${pageHead({ title: "Patchy Lab" })}
       <button class="rv__btn seq__play" type="button" data-pb-play aria-pressed="false">Play</button>
       <label class="seq__bpm mono"><input class="rv__select" type="number" min="30" max="300" value="110" data-pb-bpm aria-label="Tempo"> BPM</label>
       <span class="pb__grow"></span>
-      <select class="rv__select pb__add" data-pb-add aria-label="Add a module"></select>
+      <button class="rv__btn pb__addbtn" type="button" data-pb-pal aria-pressed="false" title="Click a module to add it, or drag it where you want it (or double-click the workspace)">+ Module</button>
+      <select class="rv__select pb__add" data-pb-add aria-label="Add a module" hidden></select>
       <button class="rv__btn pb__ibtn" type="button" data-pb-render aria-pressed="false" title="Render stems" aria-label="Render stems"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><circle class="dot" cx="10" cy="10" r="3"/></svg></button>
       <button class="rv__btn pb__ibtn" type="button" data-pb-share title="Copy a link to this patch" aria-label="Copy a link to this patch"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5.5" cy="10" r="2"/><circle cx="14.5" cy="5" r="2"/><circle cx="14.5" cy="15" r="2"/><path d="m7.3 9 5.4-3M7.3 11l5.4 3"/></svg></button>
       <button class="rv__btn pb__ibtn" type="button" data-pb-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>

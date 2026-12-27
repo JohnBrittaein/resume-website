@@ -1918,6 +1918,22 @@
 .pb__allpower svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .pb__allpower[aria-pressed="true"] { color: #7fd36b; }
 .pb__allpower[aria-pressed="false"] { color: #c8312b; }
+.pb { position: sticky; top: var(--header-h, 0px); z-index: 40; }
+.pb__space { isolation: isolate; }
+.pb__pal { position: absolute; top: calc(100% + 0.2rem); z-index: 1100; display: grid; gap: 0.35rem; width: min(34rem, 92vw); padding: 0.6rem; border: 1px solid #000; border-radius: 6px; background: #1a1a1f; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6); }
+.pb__pal.is-float { position: fixed; }
+.pb__pal.is-dragging { opacity: 0.35; }
+.pb__pal-row { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.pb__pal-head { color: #77777f; font: 0.62rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 0.2rem; }
+.pb__tile { display: inline-flex; }
+.pb__tile button, .pb__ghost { padding: 0.35rem 0.55rem; border: 1px solid #2e2e35; border-radius: 3px; background: #222228; color: #d8d8de; font: 0.72rem/1 var(--font-mono); cursor: grab; touch-action: none; }
+.pb__tile button:hover { border-color: #4a4a54; color: #fff; }
+.pb__tile .pb__tile-x { padding: 0.35rem 0.4rem; border-left: 0; border-radius: 0 3px 3px 0; color: #77777f; cursor: pointer; }
+.pb__tile:has(.pb__tile-x) > button:first-child { border-radius: 3px 0 0 3px; }
+.pb__ghost { position: fixed; z-index: 3000; pointer-events: none; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.6); }
+.pb__set-head { color: #77777f; font: 0.62rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; margin-top: 0.3rem; padding-top: 0.5rem; border-top: 1px solid #2a2a30; }
+.pb__flow { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 0.1 13; pointer-events: none; filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.8)); }
+.pb__flow--midi { stroke: #e2c6ff; stroke-width: 3.4; stroke-dasharray: 0.1 22; }
 .pb__win.is-sel { outline: 2px solid rgba(77, 255, 122, 0.55); outline-offset: 2px; }
 .pb__win.is-bypassed > .pb__win-body { opacity: 0.42; filter: grayscale(0.7); }
 .pb__win.is-bypassed .pb__win-name { opacity: 0.55; }
