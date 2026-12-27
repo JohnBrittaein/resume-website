@@ -30,7 +30,7 @@ ${pageHead({ title: "Lab" })}
 <div class="wrap-wide">
   <ul class="lab-grid">
     <li class="lab-tile">
-      <a class="lab-tile__media" href="${url("/lab/patch-bay/")}" tabindex="-1" aria-hidden="true"><img src="${url("/images/music/patch-bay.png")}" alt="" loading="lazy"></a>
+      <a class="lab-tile__media" href="${url("/lab/patch-bay/")}" tabindex="-1" aria-hidden="true"><img src="${url("/images/music/patch-bay.webp")}" alt="" loading="lazy" width="1360" height="820"></a>
       <div class="lab-tile__body">
         <span class="lab-tile__kind mono">Studio</span>
         <a class="lab-tile__title" href="${url("/lab/patch-bay/")}">Patchy Lab</a>

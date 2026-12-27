@@ -840,7 +840,17 @@ class AdditiveSynth extends AudioWorkletProcessor {
     mixR.fill(0);
     mix.fill(0);
     let newest = null;
-    const meter = new Float32Array(128);
+    const meter = this.meterBuf || (this.meterBuf = new Float32Array(128));
+    meter.fill(0);
+    // nothing playing and the room tail gone: silence, without running the room, limiter and meters
+    if (!this.voices.length && !this.rec) {
+      this.idleFor = (this.idleFor || 0) + n;
+      if (this.idleFor > sampleRate * (this.params.room > 0 ? 6 : 0.05)) {
+        for (let c = 0; c < out.length; c++) out[c].fill(0);
+        if (!this.idlePosted) { this.idlePosted = true; this.port.postMessage({ type: "meter", amps: meter, pos: -1, zone: -1, side: "a", voices: 0, lim: 1 }); }
+        return true;
+      }
+    } else { this.idleFor = 0; this.idlePosted = false; }
     for (const v of this.voices) {
       v.render(mix, mixR, n, this.params, this.s);
       for (let k = 0; k < Math.min(128, v.P); k++) meter[k] = Math.max(meter[k], v.end[k]);

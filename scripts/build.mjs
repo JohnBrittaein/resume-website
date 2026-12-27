@@ -12,6 +12,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { ROOT, DIST, PUBLIC, configure, abs, url, basePath } from "./lib/paths.mjs";
+import * as esbuild from "esbuild";
 import { loadContent, resolveAsset, getWarnings, warn } from "./lib/content.mjs";
 import { initImages, processAll, ogImage, emitImages } from "./lib/images.mjs";
 import { setImageMeta } from "../src/components/media.mjs";
@@ -28,7 +29,11 @@ import { contactPage, photoInquiryPage, notFoundPage } from "../src/pages/contac
 
 // Load order matters: later files override earlier ones.
 const CSS_FILES = ["tokens.css", "base.css", "layout.css", "components.css", "pages.css"];
-const JS_FILES = ["nav.js", "lightbox.js", "filters.js", "video.js", "audio.js", "forms.js", "banner.js", "wackah-mole.js", "audio-core.js", "additive.js", "wind.js", "roomverb.js", "seq.js", "avc-engine.js", "avcolor.js", "tape.js", "patchbay.js"];
+// the site script goes on every page; the instruments (audio engine, Resynth, Wind, Roomverb, Sequencer,
+// AV Color, tape, Patchy Lab) only on pages that have one
+const JS_FILES = ["nav.js", "lightbox.js", "filters.js", "video.js", "audio.js", "forms.js", "banner.js", "wackah-mole.js"];
+const LAB_FILES = ["audio-core.js", "additive.js", "wind.js", "roomverb.js", "seq.js", "avc-engine.js", "avcolor.js", "tape.js", "patchbay.js"];
+const NEEDS_LAB = /data-(synth|wind|roomverb|seq|tape|patchbay|avc)[\s=>"]/;
 
 export async function build({ drafts = process.argv.includes("--drafts"), quiet = false } = {}) {
   const t0 = Date.now();
@@ -67,6 +72,7 @@ export async function build({ drafts = process.argv.includes("--drafts"), quiet 
   // 3. CSS + JS bundles (plain concatenation, content-hashed file names).
   const css = await bundle("src/styles", CSS_FILES, "css");
   const js = await bundle("src/js", JS_FILES, "js");
+  const lab = await bundle("src/js", LAB_FILES, "js", "lab");
 
   // 4. Pages.
   const ctx = { site, about, items, hero: hero.filter((h) => meta.has(h.abs)), portrait: portrait && meta.has(portrait.abs) ? portrait : null, portraitOg, musicBanner: musicBanner && meta.has(musicBanner.abs) ? musicBanner : null, absUrl: abs };
@@ -97,6 +103,7 @@ export async function build({ drafts = process.argv.includes("--drafts"), quiet 
     const out = page.path.endsWith(".html") ? path.join(DIST, page.path) : path.join(DIST, page.path, "index.html");
     await fs.mkdir(path.dirname(out), { recursive: true });
     let doc = String(layout(site, page, assets));
+    if (NEEDS_LAB.test(doc)) doc = doc.replace(`<script src="${url(js)}" defer></script>`, (m) => `${m}\n<script src="${url(lab)}" defer></script>`);
     if (page.noindex) doc = doc.replace("<head>", '<head>\n<meta name="robots" content="noindex">');
     await fs.writeFile(out, doc);
   }
@@ -141,13 +148,15 @@ async function mirror(from, to) {
   }
 }
 
-async function bundle(dir, files, ext) {
+async function bundle(dir, files, ext, name = "site") {
   const parts = [];
   for (const f of files) parts.push(`/* ${f} */\n` + (await fs.readFile(path.join(ROOT, dir, f), "utf8")));
   let code = parts.join("\n");
   if (ext === "js") code = `(() => {\n"use strict";\nconst BASE = ${JSON.stringify(basePath())};\n${code}\n})();\n`;
+  // minified (same code, smaller download); the dev server can skip it with NO_MINIFY=1
+  if (!process.env.NO_MINIFY) code = (await esbuild.transform(code, { loader: ext, minify: true, legalComments: "none", target: ext === "js" ? "es2022" : undefined })).code;
   const hash = crypto.createHash("sha1").update(code).digest("hex").slice(0, 10);
-  const rel = `/assets/site.${hash}.${ext}`;
+  const rel = `/assets/${name}.${hash}.${ext}`;
   await fs.mkdir(path.join(DIST, "assets"), { recursive: true });
   await fs.writeFile(path.join(DIST, rel), code);
   return rel;

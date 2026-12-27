@@ -1935,23 +1935,32 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // cable's source. Over 0 dBFS the saturating stages start to bend the sound (soft: amber); past +12 dBFS even their
   // headroom runs out and the wave flattens (hard: red). The cable and its jack light up and hovering shows the peak;
   // peaks are held 3 seconds. Output shows the master limiter's gain reduction and CLIP when the final soft clip works.
-  const peaks = new Map(); let peakSink = null, masterPk = null, masterPkAt = 0, peakReady = false;
-  function peakNode(onPk) {
-    if (!peakSink) { peakSink = ctx.createGain(); peakSink.gain.value = 0; peakSink.connect(ctx.destination); }
-    const n = new AudioWorkletNode(ctx, "pb-peak", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
-    n.port.onmessage = (e) => onPk(e.data); n.connect(peakSink);
-    return n;
+  // one meter node with 16 inputs: input 15 is the master limiter's output, the rest are handed to cable sources
+  const peaks = new Map(), slotFns = new Array(16); let meterNode = null, masterPkAt = 0, peakReady = false;
+  function meter() {
+    if (meterNode) return meterNode;
+    const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
+    meterNode = new AudioWorkletNode(ctx, "pb-peak", { numberOfInputs: 16, numberOfOutputs: 1, outputChannelCount: [1] });
+    meterNode.port.onmessage = (e) => { const a = e.data; for (let k = 0; k < 16; k++) if (slotFns[k]) slotFns[k](a[k]); };
+    meterNode.connect(sink);
+    return meterNode;
   }
+  function peakNode(onPk, slot) {
+    if (slot == null) { slot = slotFns.findIndex((f, i) => !f && i < 15); if (slot < 0) return null; }
+    const g = ctx.createGain(); g.connect(meter(), 0, slot); slotFns[slot] = onPk; g.slot = slot;
+    return g;
+  }
+  const freePeak = (g) => { g.disconnect(); slotFns[g.slot] = null; };
   function clipSet() {
     if (prefs.clips === "off") {
-      for (const [n, node] of peaks) { AudioCore.untap(n, node); node.disconnect(); }
+      for (const [n, node] of peaks) { AudioCore.untap(n, node); freePeak(node); }
       peaks.clear(); for (const k of Object.keys(clipSt)) delete clipSt[k];
       space.querySelectorAll("[data-clip]").forEach((j) => { j.removeAttribute("data-clip"); j.removeAttribute("data-peak"); });
       clipOut.textContent = ""; draw(); return;
     }
     dspLoad("peak.js").then(() => {
       peakReady = true;
-      if (!masterPk && AudioCore.master() && AudioCore._lim) { masterPk = peakNode((v) => { if (v > 0.9) masterPkAt = performance.now(); }); AudioCore._lim.connect(masterPk); }
+      if (!slotFns[15] && AudioCore.master() && AudioCore._lim) AudioCore._lim.connect(peakNode((v) => { if (v > 0.9) masterPkAt = performance.now(); }, 15));
       clipSync();
     }).catch(() => {});
   }
@@ -1959,11 +1968,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     if (prefs.clips === "off" || !peakReady) return;
     const srcs = new Set(cables.map(([f]) => f));
     for (const n of srcs) if (!peaks.has(n) && AudioCore.module(n) && AudioCore.module(n).out) {
-      const s = (clipSt[n] = { hold: 0, at: 0 });
+      const s = { hold: 0, at: 0 };
       const node = peakNode((v) => { const now = performance.now(); if (v >= s.hold || now - s.at > 3000) { s.hold = v; s.at = now; } });
-      AudioCore.tap(n, node); peaks.set(n, node);
+      if (!node) continue;
+      clipSt[n] = s; AudioCore.tap(n, node); peaks.set(n, node);
     }
-    for (const [n, node] of peaks) if (!srcs.has(n)) { AudioCore.untap(n, node); node.disconnect(); peaks.delete(n); delete clipSt[n]; }
+    for (const [n, node] of peaks) if (!srcs.has(n)) { AudioCore.untap(n, node); freePeak(node); peaks.delete(n); delete clipSt[n]; }
   }
   const clipOut = $("[data-pb-clipst]");
   let clipLast = "";

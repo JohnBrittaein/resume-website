@@ -335,8 +335,8 @@ function initRoomverb(root, NAME = "Roomverb") {
   var fit = null;
   let drag = null, hover = null;
   function view() {
-    const W = plan.clientWidth, H = plan.clientHeight;
     if (!fit) {
+      const W = plan.clientWidth, H = plan.clientHeight; // read only when the fit is worked out (reading sizes forces layout)
       const xs = room.pts.map((p) => p[0]), ys = room.pts.map((p) => p[1]);
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       const s = Math.min((W - 80) / (x1 - x0), (H - 70) / (y1 - y0));
@@ -385,7 +385,18 @@ function initRoomverb(root, NAME = "Roomverb") {
     } else { pg.moveTo(x1, y1); pg.lineTo(x2, y2); }
     pg.stroke(); pg.restore();
   }
-  function drawPlan() {
+  // the plan is drawn once and kept: the live particles draw over a copy of it each frame
+  let planCache = null;
+  function drawPlan() { planCache = null; paintPlan(); }
+  function blitPlan() {
+    if (planCache && planCache.width === plan.width && planCache.height === plan.height) { pg.setTransform(1, 0, 0, 1, 0, 0); pg.drawImage(planCache, 0, 0); const dpr = Math.min(2, window.devicePixelRatio || 1); pg.setTransform(dpr, 0, 0, dpr, 0, 0); return; }
+    paintPlan();
+    if (!planCache) planCache = document.createElement("canvas");
+    planCache.width = plan.width; planCache.height = plan.height; planCache.getContext("2d").drawImage(plan, 0, 0);
+  }
+  ["pointermove", "pointerdown", "pointerup", "pointerleave"].forEach((t) => plan.addEventListener(t, () => { planCache = null; }));
+  ["input", "change", "click"].forEach((t) => root.addEventListener(t, () => { planCache = null; }));
+  function paintPlan() {
     if (!room) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = plan.clientWidth, H = plan.clientHeight;
     if (plan.width !== Math.round(W * dpr) || plan.height !== Math.round(H * dpr)) { plan.width = Math.round(W * dpr); plan.height = Math.round(H * dpr); }
@@ -637,7 +648,7 @@ function initRoomverb(root, NAME = "Roomverb") {
     const furn = (room.furn / 100) * 0.35;
     let near = 0;
     for (const p of parts) {
-      p.px = p.x; p.py = p.y;
+      p.px = p.x; p.py = p.y; p.hit = false;
       let left = v * dt, guard = 0;
       while (left > 1e-6 && guard++ < 4) {
         const qx = p.x + p.dx * left, qy = p.y + p.dy * left;
@@ -653,22 +664,32 @@ function initRoomverb(root, NAME = "Roomverb") {
         const L = Math.hypot(best[0], best[1]), nx = -best[1] / L, ny = best[0] / L, dot = p.dx * nx + p.dy * ny;
         p.dx -= 2 * dot * nx; p.dy -= 2 * dot * ny;
         p.x += p.dx * 1e-4; p.y += p.dy * 1e-4;
-        p.e *= 1 - aw; p.b++;
+        p.e *= 1 - aw; p.b++; p.hit = true;
       }
       // floor and ceiling, furniture, and air along the way
       p.e *= Math.pow(1 - afc, (v * dt) / room.h) * Math.pow(1 - furn, (v * dt) / Math.max(2, room.h * 2));
       if (earsNow.some((E) => Math.hypot(p.x - E[0], p.y - E[1]) < 0.35 + 0.02 * v * dt)) near += p.e;
     }
-    parts = parts.filter((p) => p.e > 0.015 && inside(room.pts, p.x, p.y) && !objs.some((o) => inside(o.pts, p.x, p.y)));
+    // only a particle that met a wall this frame can have slipped through one
+    parts = parts.filter((p) => p.e > 0.015 && (!p.hit || (inside(room.pts, p.x, p.y) && !objs.some((o) => inside(o.pts, p.x, p.y)))));
     micGlow = Math.min(1, micGlow * 0.85 + near * 0.08);
   }
   function drawParts() {
     const f = view();
     pg.lineCap = "round";
+    // one path per colour and brightness step (32 steps) instead of a stroke per particle
+    const Q = 32, buckets = new Array(3 * Q);
     for (const p of parts) {
-      const [x0, y0] = toPx([p.px, p.py]), [x1, y1] = toPx([p.x, p.y]), a = Math.min(1, Math.sqrt(p.e));
-      pg.strokeStyle = p.b === 0 ? `rgba(255,255,255,${a})` : p.b === 1 ? `rgba(255,170,90,${a})` : `rgba(120,190,255,${a * 0.85})`;
-      pg.lineWidth = 1.5 + a; pg.beginPath(); pg.moveTo(x0, y0); pg.lineTo(x1, y1); pg.stroke();
+      const q = Math.min(Q - 1, Math.round(Math.min(1, Math.sqrt(p.e)) * (Q - 1))), k = (p.b > 1 ? 2 : p.b) * Q + q;
+      (buckets[k] || (buckets[k] = [])).push(p);
+    }
+    for (let k = 0; k < buckets.length; k++) {
+      const list = buckets[k]; if (!list) continue;
+      const c = (k / Q) | 0, a = (k % Q) / (Q - 1);
+      pg.strokeStyle = c === 0 ? `rgba(255,255,255,${a})` : c === 1 ? `rgba(255,170,90,${a})` : `rgba(120,190,255,${a * 0.85})`;
+      pg.lineWidth = 1.5 + a; pg.beginPath();
+      for (const p of list) { pg.moveTo(p.px * f.s + f.ox, p.py * f.s + f.oy); pg.lineTo(p.x * f.s + f.ox, p.y * f.s + f.oy); }
+      pg.stroke();
     }
     if (micGlow > 0.02) for (const E of ears()) { const [lx, ly] = toPx(E); pg.fillStyle = `rgba(143,211,255,${micGlow * 0.6})`; pg.beginPath(); pg.arc(lx, ly, 14 + 10 * micGlow, 0, 2 * Math.PI); pg.fill(); }
     pg.fillStyle = "rgba(233,223,196,0.55)"; pg.font = "10px ui-monospace, monospace"; pg.textAlign = "right";
@@ -686,7 +707,7 @@ function initRoomverb(root, NAME = "Roomverb") {
     }
     if (!parts.length && micGlow < 0.02) return;
     stepParts(dt);
-    drawPlan(); drawParts();
+    blitPlan(); drawParts();
   })(lastT);
 
   // ---------- impulse response display: left channel up, right channel down ----------
