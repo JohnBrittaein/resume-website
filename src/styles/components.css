@@ -1948,7 +1948,11 @@
 .pb__jack[data-clip="hard"] { box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.95), 0 0 12px rgba(255, 59, 48, 0.8); }
 .pb__jack[data-clip]::after { content: attr(data-peak); position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); padding: 1px 3px; border-radius: 2px; background: #000; color: #ffb020; font: 0.55rem/1 var(--font-mono); white-space: nowrap; pointer-events: none; z-index: 5; }
 .pb__jack[data-clip="hard"]::after { color: #ff5a50; }
-.pb__cable.is-soft, .pb__cable.is-hard { opacity: 1; stroke-width: 3.5; }
+.pb__cable.is-hot { opacity: 1; stroke-width: 3; }
+.pb__cable.is-soft { opacity: 1; stroke-width: 4; filter: drop-shadow(0 0 4px rgba(255, 176, 32, 0.9)); }
+.pb__cable.is-hard { opacity: 1; stroke-width: 5; filter: drop-shadow(0 0 6px rgba(255, 59, 48, 1)); animation: pbHard 0.5s ease-in-out infinite alternate; }
+@keyframes pbHard { from { stroke-opacity: 1; } to { stroke-opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .pb__cable.is-hard { animation: none; } }
 .pb__clipst { min-height: 0.8rem; color: #77777f; }
 .pb__clipst.is-lim { color: #ffb020; }
 .pb__clipst.is-clip { color: #ff5a50; }

@@ -23,12 +23,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const SOLO = "pbSolo" in bar.dataset;
   const KP = bar.dataset.pbKey ? `pb-${bar.dataset.pbKey}:` : "";
   const LKEY = KP + "patchbay-layout-3", CKEY = KP + "patchbay-current", SKEY = "patchbay-settings";
-  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on" };
+  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on", perf: "on" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   // clip finder state: the peak held on each audio source (see the clip finder further down)
   const clipSt = {};
-  const clipState = (n) => { const s = clipSt[n]; return !s || prefs.clips === "off" ? "" : s.hold >= 4 ? "hard" : s.hold >= 1 ? "soft" : ""; };
+  const clipState = (n) => { const s = clipSt[n]; return !s || prefs.clips === "off" ? "" : s.hold >= 4 ? "hard" : s.hold >= 1 ? "soft" : s.hold >= 0.708 ? "hot" : ""; };
+  // the wire's colour says how hot it runs: its own colour, warmer within 3 dB of full scale, amber when the
+  // saturation is bending it (soft), red when it is flattening (hard)
+  const mixHex = (a, b, t) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+  const clipColor = (cs, color) => (cs === "hard" ? "#ff3b30" : cs === "soft" ? "#ffb020" : cs === "hot" ? mixHex(color, "#ffb020", 0.55) : color);
   const dbfs = (v) => { if (v < 1e-5) return "silent"; const d = 20 * Math.log10(v); return `${d >= 0 ? "+" : ""}${d.toFixed(1)} dBFS`; };
   // cable flow state (drawn by draw(), moved by the flow clock further down)
   const flowGeo = new Map(), flowTaps = new Map(), flowPulses = [];
@@ -467,9 +471,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       const lit = (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
       if (prefs.show === "hover" && !lit) return;
       const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to), cs = kind === "audio" ? clipState(from) : "";
-      const tip = kind === "audio" && clipSt[from] && prefs.clips !== "off" ? `: peak ${dbfs(clipSt[from].hold)}${cs ? `, ${cs} clipping` : ""}` : "";
-      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ""} d="${d}" stroke="${cs === "hard" ? "#ff3b30" : cs === "soft" ? "#ffb020" : color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
-      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color, pts: flowPts(kind, from, to, key) });
+      const tip = kind === "audio" && clipSt[from] && prefs.clips !== "off" ? `: peak ${dbfs(clipSt[from].hold)}${cs === "hot" ? ", close to clipping" : cs ? `, ${cs} clipping` : ""}` : "";
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ""} d="${d}" stroke="${clipColor(cs, color)}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
+      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color: clipColor(cs, color), pts: flowPts(kind, from, to, key) });
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
@@ -1072,6 +1076,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     <div class="pb__set-head">Performance</div>
     <div class="pb__set-row"><span>Visuals</span>${seg("visuals", [["full", "Full"], ["light", "Light"], ["low", "Low"]])}</div>
     <div class="pb__set-row"><span>Saturation</span>${seg("quality", [["high", "High"], ["eco", "Eco"]])}</div>
+    <div class="pb__set-row"><span>Performance meter</span>${seg("perf", [["on", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Clip finder</span>${seg("clips", [["on", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Cable flow</span>${seg("flow", [["off", "Off"], ["on", "On"]])}</div>
     <div class="pb__set-row"><span>Sample rate</span>${seg("sampleRate", [["0", "Device"], ["48000", "48k"], ["96000", "96k"]])}</div>
@@ -1095,6 +1100,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     else if (k === "visuals" || k === "quality") AudioCore.setPerf({ [k]: prefs[k] });
     else if (k === "flow") flowSet();
     else if (k === "clips") clipSet();
+    else if (k === "perf") perfShow();
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest(".pb__seg button");
@@ -1355,19 +1361,23 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
         fg.globalAlpha = 1; fg.shadowBlur = 0; continue;
       }
       const t = flowTaps.get(g.from); if (!t || t.pk <= 0.002) continue;
-      const line = flowLine(g.pts), n = line.pts.length, buf = t.buf, span = Math.min(buf.length, Math.max(128, Math.round(line.total * 1.5)));
-      // the newest sound at the output end, older along the wire; the swing is compressed so quiet sound still shows
-      const amp = Math.min(7, 2 + line.total / 120), ends = (k) => Math.min(1, k / 6, (n - 1 - k) / 6);
+      const line = flowLine(g.pts), n = line.pts.length;
+      // the wire's shape: the waveform smoothed (32 averaged points along it, newest at the output end), eased
+      // from frame to frame so it sways rather than flickers; the swing is gentle and grows with the level
+      const SH = 32, buf = t.buf, per = Math.floor(buf.length / SH);
+      if (!t.shape) t.shape = new Float32Array(SH + 1);
+      for (let i = 0; i <= SH; i++) { let s = 0; const b0 = Math.max(0, buf.length - (i + 1) * per); for (let j = b0; j < b0 + per; j++) s += buf[j]; const want = Math.max(-1, Math.min(1, (s / per) * 6)); t.shape[i] += (want - t.shape[i]) * 0.25; }
+      const amp = Math.min(3.5, 1 + line.total / 260) * Math.min(1, 0.35 + Math.sqrt(t.pk)), ends = (k) => Math.min(1, k / 8, (n - 1 - k) / 8);
       fg.beginPath();
       for (let k = 0; k < n; k++) {
-        const x = buf[buf.length - 1 - Math.floor((k / (n - 1)) * (span - 1))], v = Math.sign(x) * Math.min(1, Math.sqrt(Math.abs(x)) * 1.3) * amp * ends(k), q = line.pts[k];
-        const X = q[0] + q[2] * v, Y = q[1] + q[3] * v;
+        const u = (k / (n - 1)) * SH, i0 = Math.floor(u), f = u - i0, x = t.shape[i0] * (1 - f) + t.shape[Math.min(SH, i0 + 1)] * f;
+        const v = x * amp * ends(k), q = line.pts[k], X = q[0] + q[2] * v, Y = q[1] + q[3] * v;
         k ? fg.lineTo(X, Y) : fg.moveTo(X, Y);
       }
       // a soft halo and the wire itself (two strokes: much cheaper than a canvas blur)
-      const al = 0.55 + 0.45 * Math.min(1, t.pk * 2);
-      fg.strokeStyle = g.color; fg.globalAlpha = al * 0.25; fg.lineWidth = 5; fg.stroke();
-      fg.globalAlpha = al; fg.lineWidth = 1.7; fg.stroke();
+      const al = 0.45 + 0.4 * Math.min(1, t.pk * 2);
+      fg.strokeStyle = g.color; fg.globalAlpha = al * 0.15; fg.lineWidth = 4; fg.stroke();
+      fg.globalAlpha = al; fg.lineWidth = 1.4; fg.stroke();
       fg.globalAlpha = 1;
     }
   }
@@ -1427,7 +1437,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       clipLast = sig;
       for (const n of Object.keys(clipSt)) {
         const j = space.querySelector(`[data-pb-out="${CSS.escape(n)}"]`), cs = clipState(n); if (!j) continue;
-        if (cs) { j.dataset.clip = cs; j.dataset.peak = dbfs(clipSt[n].hold).replace(" dBFS", ""); } else { j.removeAttribute("data-clip"); j.removeAttribute("data-peak"); }
+        if (cs === "soft" || cs === "hard") { j.dataset.clip = cs; j.dataset.peak = dbfs(clipSt[n].hold).replace(" dBFS", ""); } else { j.removeAttribute("data-clip"); j.removeAttribute("data-peak"); }
       }
       draw();
     }
@@ -1438,12 +1448,15 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     clipOut.classList.toggle("is-clip", clip); clipOut.classList.toggle("is-lim", red < -0.3);
   }, 150);
   if (prefs.clips !== "off") setTimeout(clipSet);
+  let perfShow = () => {};
   // ---------- performance meter: audio load (public/dsp/perf.js measures how long each block takes to render),
   // late blocks, frame rate, and the latency from input to output: the input device, the browser's processing
   // and the output device as the browser reports them, plus the round trip if it has been measured.
   {
     const btn = $("[data-pb-perf]"), dspEl = $("[data-pb-perf-dsp]"), fpsEl = $("[data-pb-perf-fps]");
+    perfShow = () => { btn.hidden = prefs.perf === "off"; if (btn.hidden) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); } };
     const pop = document.createElement("div"); pop.className = "pb__perfpop"; pop.hidden = true; bar.append(pop);
+    perfShow();
     const loads = [], fr = { n: 0, worst: 0, last: performance.now(), t0: performance.now(), fps: 0, worstShown: 0 };
     let late = 0, node = null, lastLoad = null;
     if (!SOLO) dspLoad("perf.js").then(() => {
@@ -1452,6 +1465,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       node.connect(sink);
       node.port.postMessage({ k: Math.round((ctx.baseLatency || 0) * ctx.sampleRate / 128) || 1 });
       node.port.onmessage = (e) => {
+        if (prefs.perf === "off") return;
         const d = e.data;
         lastLoad = d.render >= 0 ? Math.min(1.5, d.render / d.budget) : null;
         if (lastLoad != null) { loads.push(lastLoad); if (loads.length > 20) loads.shift(); }
