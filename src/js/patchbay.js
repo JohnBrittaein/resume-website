@@ -228,7 +228,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     an.forEach((x, i) => { x.fftSize = 8192; x.smoothingTimeConstant = 0.75; split.connect(x, i); });
     input.connect(out); input.connect(probe); probe.connect(split);
     AudioCore.register(name, { in: input, out });
-    const cv = w.querySelector("[data-scope]"), srcSel = w.querySelector("[data-scope-src]"), modeSel = w.querySelector("[data-scope-mode]"), colSel = w.querySelector("[data-scope-color]");
+    const cv = w.querySelector("[data-scope]"), srcBtn = w.querySelector("[data-scope-src]"), srcName = w.querySelector("[data-scope-srcname]"), pop = w.querySelector("[data-scope-pop]");
+    const look = { mode: "wave", color: "green" };
+    // display and phosphor: push buttons, one lit
+    for (const [attr, key] of [["[data-scope-mode]", "mode"], ["[data-scope-color]", "color"]]) {
+      const g = w.querySelector(attr);
+      g.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; look[key] = b.dataset.v; g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); clean = false; });
+    }
     const L = new Float32Array(8192), R = new Float32Array(8192), FL = new Float32Array(4096), FR = new Float32Array(4096);
     const st = { time: 45, gain: 50 }, span = (v) => Math.round(128 * Math.pow(32, v / 100)), amp = (v) => Math.pow(10, ((v - 50) / 50) * 1.2);
     bindKnobs(w, name, {
@@ -236,13 +242,21 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       "scope-gain": (v) => { st.gain = v; return `\u00d7${amp(v).toFixed(amp(v) < 1 ? 2 : 1)}`; },
     });
     let tapped = null;
-    const sources = () => { const keep = srcSel.value; srcSel.replaceChildren(new Option("Input jack", ""), ...AudioCore.modules().filter((n) => n !== name && AudioCore.module(n).out && !(winOf(n) && winOf(n).hidden)).map((n) => new Option(n, n))); srcSel.value = keep; };
-    srcSel.addEventListener("pointerdown", sources); srcSel.addEventListener("focus", sources);
-    srcSel.addEventListener("change", () => {
+    // what it shows: its input jack, or any module's output (a panel of buttons)
+    function setSrc(v) {
       if (tapped) AudioCore.untap(tapped, probe); else { try { input.disconnect(probe); } catch {} }
-      tapped = srcSel.value || null;
+      tapped = v || null;
       if (tapped) AudioCore.tap(tapped, probe); else input.connect(probe);
+      srcName.textContent = tapped || "Input";
+    }
+    srcBtn.addEventListener("click", () => {
+      if (!pop.hidden) { pop.hidden = true; return; }
+      const list = ["", ...AudioCore.modules().filter((n) => n !== name && AudioCore.module(n).out && !(winOf(n) && winOf(n).hidden))];
+      pop.innerHTML = list.map((n) => `<button type="button" data-src="${n}" aria-pressed="${(tapped || "") === n}">${n || "Input jack"}</button>`).join("");
+      pop.hidden = false;
     });
+    pop.addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (!b) return; setSrc(b.dataset.src); pop.hidden = true; });
+    document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target) && !srcBtn.contains(e.target)) pop.hidden = true; });
     let clean = true;
     (function draw() {
       requestAnimationFrame(draw);
@@ -250,7 +264,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       an[0].getFloatTimeDomainData(L); an[1].getFloatTimeDomainData(R);
       let pk = 0; for (let i = 0; i < 8192; i += 8) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
       if (AudioCore.resting(cv, pk < 1e-4 && clean)) return;
-      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), c = PHOSPHOR[colSel.value] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(st.gain), mode = modeSel.value;
+      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), c = PHOSPHOR[look.color] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(st.gain), mode = look.mode;
       // the beam fades rather than vanishing: persistence
       g.globalCompositeOperation = "source-over"; g.shadowBlur = 0;
       g.fillStyle = "rgba(4,8,6,0.34)"; g.fillRect(0, 0, W, H);

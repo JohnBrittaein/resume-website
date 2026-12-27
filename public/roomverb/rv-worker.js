@@ -4,6 +4,10 @@
 // and the microphone's directivity. Late part: noise shaped in time and frequency to decay at the
 // room's per-band reverberation time (Eyring, with air absorption), starting where the image
 // sources stop being complete, at the energy they had there. 8 octave bands, 63 Hz to 8 kHz.
+// Each wall has its own material. Objects in the room (a footprint, a height, a material) take part:
+// they absorb (the decay), block the paths behind them (more in the highs, as sound bends round them)
+// and give first reflections off their faces. One speaker gives a stereo response (two mics); a stereo
+// pair of speakers gives four (each speaker to each mic) for true-stereo convolution.
 "use strict";
 const BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
 // absorption coefficients per octave band
@@ -100,26 +104,74 @@ function trace(node, walls, R) {
   return path;
 }
 
+// ---------- objects: blocking and reflecting ----------
+const mat = (m) => MATERIALS[m] || MATERIALS.Plaster;
+const wallMat = (r, i) => (r.wallMats && r.wallMats[i]) || r.walls;
+const inside = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+const segX = (p, q, a, b) => { const d1 = orient(a, b, p), d2 = orient(a, b, q), d3 = orient(p, q, a), d4 = orient(p, q, b); return d1 * d2 < 0 && d3 * d4 < 0; };
+const through = (p, q, poly) => { for (let i = 0; i < poly.length; i++) if (segX(p, q, poly[i], poly[(i + 1) % poly.length])) return true; return inside(poly, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); };
+// how much a tall object lets through, per band (low frequencies bend round it)
+const OBS = [0.72, 0.6, 0.46, 0.33, 0.23, 0.16, 0.11, 0.08];
+function blocked(pts, objs, H, skip) {
+  let m = null;
+  for (let i = 0; i < pts.length - 1; i++) for (const o of objs) {
+    if (o === skip || !through(pts[i], pts[i + 1], o.pts)) continue;
+    const k = Math.min(1, Math.min(o.h, H) / 1.4) ** 1.5;
+    m = m || new Float32Array(BANDS.length).fill(1);
+    for (let b = 0; b < BANDS.length; b++) m[b] *= 1 - (1 - OBS[b]) * k;
+  }
+  return m;
+}
+
 // ---------- the room ----------
 function reverbTimes(r) {
-  const A = area(r.pts), V = A * r.h, Sw = perim(r.pts) * r.h, S = Sw + 2 * A;
+  const A = area(r.pts), H = r.h, objs = r.objects || [];
+  let V = A * H, objS = 0;
+  const wallS = r.pts.map((p, i) => { const q = r.pts[(i + 1) % r.pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) * H; });
+  for (const o of objs) { const oh = Math.min(o.h, H); V -= area(o.pts) * oh; objS += perim(o.pts) * oh + area(o.pts); }
+  const S = wallS.reduce((a, b) => a + b, 0) + 2 * A + objS;
+  V = Math.max(V, A * H * 0.2);
   return BANDS.map((_, b) => {
-    const Aeq = Sw * MATERIALS[r.walls][b] + A * MATERIALS[r.floor][b] + A * MATERIALS[r.ceiling][b] + (r.furn / 100) * A * FURNISH[b];
+    let Aeq = A * mat(r.floor)[b] + A * mat(r.ceiling)[b] + (r.furn / 100) * A * FURNISH[b];
+    wallS.forEach((s, i) => { Aeq += s * mat(wallMat(r, i))[b]; });
+    for (const o of objs) Aeq += (perim(o.pts) * Math.min(o.h, H) + area(o.pts)) * mat(o.mat)[b];
     const abar = Math.min(0.95, Aeq / S), m = AIR_DB_KM[b] / 1000 / 4.343;
     return Math.min(14, (0.161 * V) / (-S * Math.log(1 - abar) + 4 * m * V));
   });
 }
 
-function compute({ room, src, lis, mic, sr, id }) {
-  const T = reverbTimes(room), H = room.h, zS = 1.5, zR = 1.6;
-  const facing = Math.atan2(src[1] - lis[1], src[0] - lis[0]);
-  const left = [Math.sin(facing), -Math.cos(facing)];
-  // two microphones: ORTF (cardioids 17 cm apart, 110 degrees) or a wide spaced pair of omnis
-  const spacing = mic === "ab" ? 0.6 : 0.17, ang = mic === "ab" ? 0 : (55 * Math.PI) / 180;
-  const mics = [
-    { pos: [lis[0] + (left[0] * spacing) / 2, lis[1] + (left[1] * spacing) / 2], axis: facing - ang, card: mic !== "ab" },
-    { pos: [lis[0] - (left[0] * spacing) / 2, lis[1] - (left[1] * spacing) / 2], axis: facing + ang, card: mic !== "ab" },
-  ];
+function compute(msg) {
+  const { room, lis, mic, sr, id } = msg, T = reverbTimes(room);
+  const speakers = msg.spk === "stereo" && msg.srcL && msg.srcR ? [msg.srcL, msg.srcR] : [msg.src];
+  const aim = [(speakers[0][0] + speakers[speakers.length - 1][0]) / 2, (speakers[0][1] + speakers[speakers.length - 1][1]) / 2];
+  let mics, spacing, cohK;
+  if (mic === "split" && msg.micL && msg.micR) {
+    // two microphones placed anywhere, each an omni
+    mics = [msg.micL, msg.micR].map((pos) => ({ pos, axis: Math.atan2(aim[1] - pos[1], aim[0] - pos[0]), card: false }));
+    spacing = Math.max(0.05, Math.hypot(msg.micL[0] - msg.micR[0], msg.micL[1] - msg.micR[1])); cohK = 1;
+  } else {
+    // a pair at the listener: ORTF (cardioids 17 cm apart, 110 degrees) or a wide spaced pair of omnis
+    const facing = Math.atan2(aim[1] - lis[1], aim[0] - lis[0]), left = [Math.sin(facing), -Math.cos(facing)];
+    spacing = mic === "ab" ? 0.6 : 0.17; cohK = mic === "ab" ? 1 : 0.65;
+    const ang = mic === "ab" ? 0 : (55 * Math.PI) / 180;
+    mics = [
+      { pos: [lis[0] + (left[0] * spacing) / 2, lis[1] + (left[1] * spacing) / 2], axis: facing - ang, card: mic !== "ab" },
+      { pos: [lis[0] - (left[0] * spacing) / 2, lis[1] - (left[1] * spacing) / 2], axis: facing + ang, card: mic !== "ab" },
+    ];
+  }
+  const parts = speakers.map((S, si) => pairIR(room, S, mics, T, sr, id * 7 + si * 977, spacing, cohK));
+  const data = parts.flatMap((p) => p.out);
+  // one level for all of them, so a stereo pair keeps its balance
+  let pk = 0; for (const o of data) for (let i = 0; i < o.length; i++) pk = Math.max(pk, Math.abs(o[i]));
+  if (pk > 0) for (const o of data) for (let i = 0; i < o.length; i++) o[i] *= 0.9 / pk;
+  return { id, sr, data, T, tMix: parts[0].tMix, mics: mics.map((m) => ({ pos: m.pos, axis: m.axis, card: m.card })), nRefl: parts[0].nRefl };
+}
+
+// one speaker to the two microphones
+function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
+  const H = room.h, zS = 1.5, zR = 1.6, objs = (room.objects || []).filter((o) => o.pts && o.pts.length >= 3);
+  const mic = cohK === 1 ? "ab" : "ortf";
   const nWalls = room.pts.length, N2 = nWalls <= 4 ? 5 : nWalls <= 6 ? 4 : nWalls <= 8 ? 3 : 3, Nz = 3, Ntot = N2 + 2;
   const { all, walls } = imageTree(room.pts, src, N2, 40000);
   const zImgs = [];
@@ -127,7 +179,8 @@ function compute({ room, src, lis, mic, sr, id }) {
     zImgs.push({ z: 2 * m * H + zS, fl: Math.abs(m), ce: Math.abs(m) });
     zImgs.push({ z: 2 * m * H - zS, fl: m >= 1 ? m - 1 : 1 - m, ce: m >= 1 ? m : -m });
   }
-  const rw = BANDS.map((_, b) => Math.sqrt(1 - MATERIALS[room.walls][b])), rf = BANDS.map((_, b) => Math.sqrt(1 - MATERIALS[room.floor][b])), rc = BANDS.map((_, b) => Math.sqrt(1 - MATERIALS[room.ceiling][b]));
+  const rwall = room.pts.map((_, i) => BANDS.map((__, b) => Math.sqrt(1 - mat(wallMat(room, i))[b])));
+  const rf = BANDS.map((_, b) => Math.sqrt(1 - mat(room.floor)[b])), rc = BANDS.map((_, b) => Math.sqrt(1 - mat(room.ceiling)[b]));
   const air = AIR_DB_KM.map((d) => d / 1000 / 20); // dB per metre, pressure
 
   // reflections for each mic
@@ -137,6 +190,8 @@ function compute({ room, src, lis, mic, sr, id }) {
     for (const node of all) {
       const p = trace(node, walls, M.pos);
       if (!p) continue;
+      const wr = node.wr || (node.wr = BANDS.map((_, b) => node.seq.reduce((m, wi) => m * rwall[wi][b], 1)));
+      const ob = objs.length ? blocked([...p, src], objs, H, null) : null;
       if (c === 0 && node.seq.length >= 1 && node.seq.length <= 2) paths.push(p.slice().reverse());
       const nw = node.seq.length, dx = node.img[0] - M.pos[0], dy = node.img[1] - M.pos[1], d2 = Math.hypot(dx, dy);
       for (const zi of zImgs) {
@@ -149,8 +204,32 @@ function compute({ room, src, lis, mic, sr, id }) {
         let g = 1 / Math.max(d, 0.2);
         if (M.card) { const cosA = (dx * Math.cos(M.axis) + dy * Math.sin(M.axis)) / d; g *= 0.5 + 0.5 * cosA; }
         const gains = new Float32Array(BANDS.length);
-        for (let b = 0; b < BANDS.length; b++) gains[b] = g * rw[b] ** nw * rf[b] ** zi.fl * rc[b] ** zi.ce * Math.pow(10, -air[b] * d);
+        for (let b = 0; b < BANDS.length; b++) gains[b] = g * wr[b] * rf[b] ** zi.fl * rc[b] ** zi.ce * Math.pow(10, -air[b] * d) * (ob ? ob[b] : 1);
         refl[c].push({ t, gains });
+      }
+    }
+    // first reflections off the objects' faces (straight across, and once off the floor)
+    for (const o of objs) {
+      const oh = Math.min(o.h, H), hk = Math.min(1, oh / 1.6), ro = BANDS.map((_, b) => Math.sqrt(1 - mat(o.mat)[b]));
+      for (let e = 0; e < o.pts.length; e++) {
+        const a = o.pts[e], b2 = o.pts[(e + 1) % o.pts.length];
+        const sS = orient(a, b2, src), sR = orient(a, b2, M.pos);
+        if (sS * sR <= 0) continue;
+        const L = Math.hypot(b2[0] - a[0], b2[1] - a[1]) || 1, nx = -(b2[1] - a[1]) / L, ny = (b2[0] - a[0]) / L, sg = Math.sign(sS) * Math.sign(orient(a, b2, [a[0] + nx, a[1] + ny]));
+        if (inside(o.pts, (a[0] + b2[0]) / 2 + nx * 0.02 * sg, (a[1] + b2[1]) / 2 + ny * 0.02 * sg)) continue; // the speaker is on the inside of this face
+        const img = mirror(src, a, b2), P = cross(M.pos, img, a, b2);
+        if (!P) continue;
+        if (walls.some(([wa, wb]) => segX(M.pos, P, wa, wb) || segX(P, src, wa, wb))) continue;
+        const ob = blocked([M.pos, P, src], objs, H, o);
+        const dx = img[0] - M.pos[0], dy = img[1] - M.pos[1], d2 = Math.hypot(dx, dy);
+        for (const [z, fl] of [[zS, 0], [-zS, 1]]) {
+          const d = Math.hypot(d2, z - zR), t = d / C;
+          let g = (1 / Math.max(d, 0.2)) * hk;
+          if (M.card) { const cosA = (dx * Math.cos(M.axis) + dy * Math.sin(M.axis)) / d; g *= 0.5 + 0.5 * cosA; }
+          const gains = new Float32Array(BANDS.length);
+          for (let b = 0; b < BANDS.length; b++) gains[b] = g * ro[b] * rf[b] ** fl * Math.pow(10, -air[b] * d) * (ob ? ob[b] : 1);
+          refl[c].push({ t, gains });
+        }
       }
     }
   });
@@ -195,12 +274,12 @@ function compute({ room, src, lis, mic, sr, id }) {
   // Hann analysis-free synthesis: output variance per unit bin magnitude (for a flat spectrum)
   const olaGain = (() => { let s = 0; for (let i = 0; i < F; i++) s += win2[i] * win2[i]; return s / hop; })();
   const tail = [new Float32Array(len + F), new Float32Array(len + F)];
-  let seed = 0x9e3779b9 ^ (id * 2654435761);
+  let seed = (0x9e3779b9 ^ (id * 2654435761)) >>> 0 || 1;
   // unit-variance random values (uniform: after summing hundreds of bins it is indistinguishable from Gaussian noise)
   const gauss = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (((seed >>> 0) / 4294967296) * 2 - 1) * 1.7320508; };
   // coherence between the two mics in a diffuse field (lower for angled cardioids)
   const coh = new Float32Array(F / 2 + 1);
-  for (let k = 0; k <= F / 2; k++) { const kd = (2 * Math.PI * ((k * sr) / F) * spacing) / C; coh[k] = (kd < 1e-6 ? 1 : Math.sin(kd) / kd) * (mic === "ab" ? 1 : 0.65); }
+  for (let k = 0; k <= F / 2; k++) { const kd = (2 * Math.PI * ((k * sr) / F) * spacing) / C; coh[k] = (kd < 1e-6 ? 1 : Math.sin(kd) / kd) * cohK; }
   const reA = new Float64Array(F), imA = new Float64Array(F), reB = new Float64Array(F), imB = new Float64Array(F);
   const decay = T.map((t) => 6.91 / t);
   for (let f0 = Math.max(0, iMix - xfade - F); f0 < len; f0 += hop) {
@@ -228,12 +307,10 @@ function compute({ room, src, lis, mic, sr, id }) {
       o[i] = (i < e.length ? e[i] * ge : 0) + tl[i] * gt;
     }
   }
-  let pk = 0; for (const o of out) for (let i = 0; i < len; i++) pk = Math.max(pk, Math.abs(o[i]));
-  if (pk > 0) for (const o of out) for (let i = 0; i < len; i++) o[i] *= 0.9 / pk;
-  return { id, sr, L: out[0], R: out[1], T, tMix, paths: paths.slice(0, 400), mics: mics.map((m) => ({ pos: m.pos, axis: m.axis, card: m.card })), nRefl: refl[0].length };
+  return { out, tMix, nRefl: refl[0].length };
 }
 
 self.onmessage = (e) => {
   const r = compute(e.data);
-  self.postMessage(r, [r.L.buffer, r.R.buffer]);
+  self.postMessage(r, r.data.map((d) => d.buffer));
 };

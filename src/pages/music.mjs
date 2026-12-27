@@ -141,14 +141,29 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
     </div>
   </div>
   <div class="rv__main">
-    <canvas class="rv__plan" data-rv-plan aria-label="Floor plan: drag the corners, the speaker and the listener; double-click a wall to add a corner, right-click a corner to remove it"></canvas>
+    <div class="rv__planwrap">
+      <canvas class="rv__plan" data-rv-plan aria-label="Floor plan"></canvas>
+      <div class="rv__tools" role="toolbar" aria-label="Room tools">
+        <button class="rv__tool" type="button" data-rv-tool="move" aria-pressed="true" title="Move corners, speakers, mics and objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3l11 6-5 1.5L8.5 16z"/></svg></button>
+        <button class="rv__tool" type="button" data-rv-tool="wall" aria-pressed="false" title="Add a wall: click a wall and pull out a corner"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16V4h7"/><path d="M10 4l6 6"/><rect x="14" y="8.5" width="3.5" height="3.5"/></svg></button>
+        <button class="rv__tool" type="button" data-rv-tool="object" aria-pressed="false" title="Draw an object: drag a box"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6-3 6 3v7l-6 3-6-3z"/><path d="M4 7l6 3 6-3M10 10v7"/></svg></button>
+        <button class="rv__tool" type="button" data-rv-tool="paint" aria-pressed="false" title="Paint a material onto a wall, the floor or an object"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 9l6-6 6 6-6 6z"/><path d="M15.5 12.5c0 1.5 1 2.2 1 3.2a1 1 0 0 1-2 0c0-1 1-1.7 1-3.2z"/></svg></button>
+        <span class="rv__swatches" data-rv-swatches hidden></span>
+      </div>
+      <div class="rv__objbar" data-rv-objbar hidden>
+        <span class="rv__objname" data-rv-objname></span>
+        <label class="rv__objh"><span>Height</span><input type="range" min="0.2" max="6" step="0.1" data-rv-objh aria-label="Object height"><output data-rv-objhv></output></label>
+        <button class="rv__btn" type="button" data-rv-objdel title="Remove the object">\u00d7</button>
+      </div>
+    </div>
     <div class="rv__side">
       <div class="rv__knobs">${rvknob("height", "Height", 30, "height")}${rvknob("furn", "Furnishing", 40, "furn")}${rvknob("mix", "Mix", 45, "mix")}</div>
       <div class="rv__mats">
         <label class="rv__mat"><span>Walls</span><select class="rv__select" data-rv-mat="walls"></select></label>
         <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>
         <label class="rv__mat"><span>Ceiling</span><select class="rv__select" data-rv-mat="ceiling"></select></label>
-        <label class="rv__mat"><span>Mics</span><select class="rv__select" data-rv-mic><option value="ortf">ORTF pair</option><option value="ab">Spaced pair</option></select></label>
+        <div class="rv__mat"><span>Speakers</span><div class="rv__seg" data-rv-spk><button type="button" data-v="mono" aria-pressed="true">Mono</button><button type="button" data-v="stereo" aria-pressed="false">L \u00b7 R</button></div></div>
+        <div class="rv__mat rv__mat--wide"><span>Mics</span><div class="rv__seg" data-rv-mic><button type="button" data-v="ortf" aria-pressed="true">ORTF</button><button type="button" data-v="ab" aria-pressed="false">Spaced</button><button type="button" data-v="split" aria-pressed="false">L \u00b7 R</button></div></div>
       </div>
       <dl class="rv__stats"><div><dt>Decay</dt><dd data-rv-rt></dd></div><div><dt>Volume</dt><dd data-rv-vol></dd></div><div><dt>Direct</dt><dd data-rv-echo></dd></div></dl>
       <div class="rv__irwrap">
@@ -157,7 +172,7 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
       </div>
     </div>
   </div>
-  <p class="rv__status mono" data-rv-status aria-live="polite">Drag the corners, the speaker and the mics. Double-click a wall to add a corner, right-click a corner to remove it.</p>
+  <p class="rv__status mono" data-rv-status aria-live="polite"></p>
 </section>`;
 
 // Playable additive synth (src/js/additive.js, public/synth/).

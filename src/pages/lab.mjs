@@ -153,9 +153,21 @@ const envBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data
 const scopeBody = () => html`<div class="pb__scope">
     <div class="pb__crt"><canvas class="pb__scope-view" data-scope aria-hidden="true"></canvas></div>
     <div class="pb__scope-side">
-      <select class="rv__select" data-scope-src aria-label="Source"><option value="">Input jack</option></select>
-      <select class="rv__select" data-scope-mode aria-label="Display"><option value="wave">Wave</option><option value="dual">Dual</option><option value="xy">X / Y</option><option value="spectrum">Spectrum</option></select>
-      <select class="rv__select" data-scope-color aria-label="Phosphor"><option value="green">Green</option><option value="amber">Amber</option><option value="ice">Ice</option><option value="white">White</option><option value="rose">Rose</option></select>
+      <button class="pb__probe" type="button" data-scope-src title="What the scope shows" aria-haspopup="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l5-5"/><path d="M7 9.5l3.5 3.5 6-6-3.5-3.5z"/></svg><span data-scope-srcname>Input</span></button>
+      <div class="pb__srcpop" data-scope-pop hidden></div>
+      <div class="pb__keys" data-scope-mode role="group" aria-label="Display">
+        <button type="button" data-v="wave" aria-pressed="true" title="Wave" aria-label="Wave"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10c2-6 4-6 6 0s4 6 6 0 3-4 4-3"/></svg></button>
+        <button type="button" data-v="dual" aria-pressed="false" title="Left and right" aria-label="Left and right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6c2-3 3.5-3 5 0s3.5 3 5 0 3.5-3 6 0"/><path d="M2 14c2-3 3.5-3 5 0s3.5 3 5 0 3.5-3 6 0"/></svg></button>
+        <button type="button" data-v="xy" aria-pressed="false" title="X / Y" aria-label="X / Y"><svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="3.5" ry="7" transform="rotate(20 10 10)"/><path d="M10 2v16M2 10h16" opacity=".4"/></svg></button>
+        <button type="button" data-v="spectrum" aria-pressed="false" title="Spectrum" aria-label="Spectrum"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17V11M7 17V6M11 17V9M15 17V12M18 17v-3"/></svg></button>
+      </div>
+      <div class="pb__phos" data-scope-color role="group" aria-label="Phosphor">
+        <button type="button" data-v="green" aria-pressed="true" title="Green" aria-label="Green" style="--ph: #4dff7a"></button>
+        <button type="button" data-v="amber" aria-pressed="false" title="Amber" aria-label="Amber" style="--ph: #ffb000"></button>
+        <button type="button" data-v="ice" aria-pressed="false" title="Ice" aria-label="Ice" style="--ph: #6fd8ff"></button>
+        <button type="button" data-v="white" aria-pressed="false" title="White" aria-label="White" style="--ph: #e8f0ff"></button>
+        <button type="button" data-v="rose" aria-pressed="false" title="Rose" aria-label="Rose" style="--ph: #ff6996"></button>
+      </div>
       <div class="pb__knobs">${pbknob("scope-time", "Time", 45)}${pbknob("scope-gain", "Gain", 50)}</div>
     </div>
   </div>`;
