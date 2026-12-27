@@ -1943,6 +1943,7 @@
 .pb__clipst { min-height: 0.8rem; color: #77777f; }
 .pb__clipst.is-lim { color: #ffb020; }
 .pb__clipst.is-clip { color: #ff5a50; }
+.item__patch .pb__space { min-height: 0; margin-bottom: 1.5rem; }
 .pb__win.is-sel { outline: 2px solid rgba(77, 255, 122, 0.55); outline-offset: 2px; }
 .pb__win.is-bypassed > .pb__win-body { opacity: 0.42; filter: grayscale(0.7); }
 .pb__win.is-bypassed .pb__win-name { opacity: 0.55; }

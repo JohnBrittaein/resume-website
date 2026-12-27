@@ -365,7 +365,7 @@ export function musicItem(ctx, item) {
       ${item.comparisons ? comparisonTable(item.comparisons) : ""}
       ${item.videos.map((v) => html`<div class="item__stage${v.aspect === "9/16" ? " item__stage--tall" : ""}">${videoEmbed(v)}</div>`)}
       ${item.embeds.map(embed)}
-      ${item.cover && !item.video ? html`<figure class="item__figure item__figure--cover">${zoomable(item.cover, { group: item.slug, sizes: "(max-width: 900px) 100vw, 60vw" })}</figure>` : ""}
+      ${item.cover && !item.video && !item.patch ? html`<figure class="item__figure item__figure--cover">${zoomable(item.cover, { group: item.slug, sizes: "(max-width: 900px) 100vw, 60vw" })}</figure>` : ""}
       <div class="prose">${md(item.description, { placeholders: site.showPlaceholders })}</div>
     </div>
     <aside class="item__aside">
