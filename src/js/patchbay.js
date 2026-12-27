@@ -22,7 +22,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
   const ORDER = ["Sequencer", "AV Color", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
-  const WIDTH = { LFO: 300, Envelope: 330, Scope: 330, "Audio In": 300, Output: 200, Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const WIDTH = { LFO: 290, Envelope: 330, Scope: 470, Delay: 270, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
   const MULTI = new Set(["LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
   const WINDOW_INIT = new Set(["Delay", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
   const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
@@ -219,30 +219,70 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       modView(view, (x) => at(x) * 2 - 1, st.stage === "idle" ? null : [st.stage === "a" ? (A * Math.min(1, st.level)) / T : st.stage === "d" ? (A + D * 0.5) / T : st.stage === "s" ? (A + D + Hd * 0.5) / T : (A + D + Hd + R * 0.5) / T, st.level * 2 - 1], "#5fe0c0");
     })();
   }
+  // a vintage oscilloscope: phosphor with persistence and glow, a graticule; wave, dual, X/Y or spectrum;
+  // it shows its input jack or listens in on any module's output
+  const PHOSPHOR = { green: [77, 255, 122], amber: [255, 176, 0], ice: [111, 216, 255], white: [232, 240, 255], rose: [255, 105, 150] };
   function initScope(w, name) {
-    const input = ctx.createGain(), out = ctx.createGain(), ana = ctx.createAnalyser();
-    ana.fftSize = 4096; ana.smoothingTimeConstant = 0.7; input.connect(out); input.connect(ana);
+    const input = ctx.createGain(), out = ctx.createGain(), probe = ctx.createGain(), split = ctx.createChannelSplitter(2), an = [ctx.createAnalyser(), ctx.createAnalyser()];
+    probe.channelCount = 2; probe.channelCountMode = "explicit"; probe.channelInterpretation = "speakers";
+    an.forEach((x, i) => { x.fftSize = 8192; x.smoothingTimeConstant = 0.75; split.connect(x, i); });
+    input.connect(out); input.connect(probe); probe.connect(split);
     AudioCore.register(name, { in: input, out });
-    const cv = w.querySelector("[data-scope]"), td2 = new Float32Array(4096), fd = new Float32Array(2048);
-    let mode = "scope";
-    w.querySelectorAll("[data-scope-mode] button").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.v; w.querySelectorAll("[data-scope-mode] button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }));
+    const cv = w.querySelector("[data-scope]"), srcSel = w.querySelector("[data-scope-src]"), modeSel = w.querySelector("[data-scope-mode]"), colSel = w.querySelector("[data-scope-color]");
+    const L = new Float32Array(8192), R = new Float32Array(8192), FL = new Float32Array(4096), FR = new Float32Array(4096);
+    const st = { time: 45, gain: 50 }, span = (v) => Math.round(128 * Math.pow(32, v / 100)), amp = (v) => Math.pow(10, ((v - 50) / 50) * 1.2);
+    bindKnobs(w, name, {
+      "scope-time": (v) => { st.time = v; const ms = (span(v) / ctx.sampleRate) * 1000; return `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`; },
+      "scope-gain": (v) => { st.gain = v; return `\u00d7${amp(v).toFixed(amp(v) < 1 ? 2 : 1)}`; },
+    });
+    let tapped = null;
+    const sources = () => { const keep = srcSel.value; srcSel.replaceChildren(new Option("Input jack", ""), ...AudioCore.modules().filter((n) => n !== name && AudioCore.module(n).out && !(winOf(n) && winOf(n).hidden)).map((n) => new Option(n, n))); srcSel.value = keep; };
+    srcSel.addEventListener("pointerdown", sources); srcSel.addEventListener("focus", sources);
+    srcSel.addEventListener("change", () => {
+      if (tapped) AudioCore.untap(tapped, probe); else { try { input.disconnect(probe); } catch {} }
+      tapped = srcSel.value || null;
+      if (tapped) AudioCore.tap(tapped, probe); else input.connect(probe);
+    });
+    let clean = true;
     (function draw() {
       requestAnimationFrame(draw);
       if (AudioCore.idle(cv) || !cv.clientWidth) return;
-      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d");
-      g.clearRect(0, 0, W, H); g.strokeStyle = "rgba(255,255,255,0.07)"; g.lineWidth = 1;
-      for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, (H * i) / 4); g.lineTo(W, (H * i) / 4); g.stroke(); }
-      g.strokeStyle = "#5fe0c0"; g.lineWidth = 2; g.beginPath();
-      if (mode === "scope") {
-        ana.getFloatTimeDomainData(td2);
-        let s = 0; for (let i = 1; i < 2048; i++) if (td2[i - 1] < 0 && td2[i] >= 0) { s = i; break; } // steady on a rising zero crossing
-        for (let i = 0; i < 2048; i++) { const x = (i / 2047) * W, yv = H / 2 - td2[s + i] * (H / 2 - 4); i ? g.lineTo(x, yv) : g.moveTo(x, yv); }
-      } else {
-        ana.getFloatFrequencyData(fd);
-        const ny = ctx.sampleRate / 2;
-        for (let x = 0; x <= W; x += 2) { const f = 20 * Math.pow(1000, x / W), db = fd[Math.min(2047, Math.round((f / ny) * 2048))], yv = H - Math.max(0, Math.min(1, (db + 100) / 100)) * (H - 4); x ? g.lineTo(x, yv) : g.moveTo(x, yv); }
-      }
+      an[0].getFloatTimeDomainData(L); an[1].getFloatTimeDomainData(R);
+      let pk = 0; for (let i = 0; i < 8192; i += 8) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
+      if (AudioCore.resting(cv, pk < 1e-4 && clean)) return;
+      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), c = PHOSPHOR[colSel.value] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(st.gain), mode = modeSel.value;
+      // the beam fades rather than vanishing: persistence
+      g.globalCompositeOperation = "source-over"; g.shadowBlur = 0;
+      g.fillStyle = "rgba(4,8,6,0.34)"; g.fillRect(0, 0, W, H);
+      // graticule: 10 by 8, the axes with small ticks
+      g.lineWidth = 1; g.strokeStyle = rgb(0.1); g.beginPath();
+      for (let i = 1; i < 10; i++) { const x = Math.round((W * i) / 10) + 0.5; g.moveTo(x, 0); g.lineTo(x, H); }
+      for (let i = 1; i < 8; i++) { const y = Math.round((H * i) / 8) + 0.5; g.moveTo(0, y); g.lineTo(W, y); }
       g.stroke();
+      g.strokeStyle = rgb(0.2); g.beginPath();
+      for (let i = 0; i <= 50; i++) { const x = (W * i) / 50; g.moveTo(x, H / 2 - 3); g.lineTo(x, H / 2 + 3); }
+      for (let i = 0; i <= 40; i++) { const y = (H * i) / 40; g.moveTo(W / 2 - 3, y); g.lineTo(W / 2 + 3, y); }
+      g.stroke();
+      // the trace, glowing
+      g.globalCompositeOperation = "lighter"; g.lineJoin = "round";
+      const beam = (path) => { g.shadowColor = rgb(0.9); g.shadowBlur = 14; g.strokeStyle = rgb(0.85); g.lineWidth = 2.4; g.beginPath(); path(); g.stroke(); g.shadowBlur = 0; g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1; g.beginPath(); path(); g.stroke(); };
+      const N = span(st.time);
+      let s0 = 0; for (let i = 1; i < 8192 - N; i++) if (L[i - 1] + R[i - 1] < 0 && L[i] + R[i] >= 0) { s0 = i; break; } // steady on a rising zero crossing
+      if (mode === "xy") {
+        // X/Y, turned so mono stands straight up: side across, mid up
+        const n = Math.min(N * 2, 4096), sc = Math.min(W, H) * 0.42 * k;
+        beam(() => { for (let i = 0; i < n; i++) { const x = W / 2 + ((L[i] - R[i]) / Math.SQRT2) * sc, y = H / 2 - ((L[i] + R[i]) / Math.SQRT2) * sc; i ? g.lineTo(x, y) : g.moveTo(x, y); } });
+      } else if (mode === "spectrum") {
+        an[0].getFloatFrequencyData(FL); an[1].getFloatFrequencyData(FR);
+        const ny = ctx.sampleRate / 2;
+        beam(() => { for (let x = 0; x <= W; x += 2) { const f = 20 * Math.pow(1000, x / W), i = Math.min(4095, Math.round((f / ny) * 4096)), db = (FL[i] + FR[i]) / 2 + 20 * Math.log10(k), y = H - Math.max(0, Math.min(1, (db + 100) / 100)) * (H - 6) - 3; x ? g.lineTo(x, y) : g.moveTo(x, y); } });
+      } else if (mode === "dual") {
+        for (const [buf, mid] of [[L, H * 0.27], [R, H * 0.73]]) beam(() => { for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * W, y = mid - buf[s0 + i] * k * H * 0.22; i ? g.lineTo(x, y) : g.moveTo(x, y); } });
+      } else {
+        beam(() => { for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * W, y = H / 2 - ((L[s0 + i] + R[s0 + i]) / 2) * k * H * 0.45; i ? g.lineTo(x, y) : g.moveTo(x, y); } });
+      }
+      g.globalCompositeOperation = "source-over";
+      clean = pk < 1e-4;
     })();
   }
   AudioCore.defineType("LFO", initLFO);

@@ -1940,3 +1940,52 @@
 /* rendering, sharing */
 [data-pb-render][aria-pressed="true"] { color: #ff5b3a; border-color: #ff5b3a; animation: pb-learn 0.7s ease-in-out infinite alternate; }
 [data-pb-share].is-done { color: #3fa463; border-color: #3fa463; }
+
+/* ---------- physical knobs: a knurled skirt, a shaded cap, the value ring outside ---------- */
+.pb__defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.pb__knob .pb__skirt { fill: #17171c; stroke: #000; stroke-width: 1; }
+.pb__knob .pb__knurl { fill: none; stroke: #3d3d46; stroke-width: 2.2; stroke-dasharray: 1 1.6; }
+.pb__knob .rv__rim { fill: url(#pbCap); stroke: rgba(0, 0, 0, 0.8); stroke-width: 0.8; }
+.pb__knob .rv__ptr { stroke: #f2ece0; stroke-width: 2.2; stroke-linecap: round; }
+.pb__knob svg { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55)); }
+.tape .pb__knob .pb__skirt, .mt .mt__knob .pb__skirt { fill: #0f0e0d; }
+.tape .pb__knob .pb__knurl { stroke: #34312c; }
+.pb__win.tape-cream .tape .pb__knob .pb__skirt { fill: #2a2018; }
+.pb__win.tape-cream .tape .pb__knob .pb__knurl { stroke: #4a3a2c; }
+
+/* ---------- small modules: hardware panels with screws and an accent ---------- */
+.pb__win--util { --acc: #8d8d94; }
+.pb__win--util[data-pb-type="Delay"] { --acc: #ffb070; }
+.pb__win--util[data-pb-type="Filter"] { --acc: #8fd3ff; }
+.pb__win--util:is([data-pb-type="LFO"], [data-pb-type="Envelope"]) { --acc: #5fe0c0; }
+.pb__win--util[data-pb-type="Scope"] { --acc: #4dff7a; }
+.pb__win--util[data-pb-type="Audio In"] { --acc: #ff7a5c; }
+.pb__win--util:is([data-pb-type="MIDI In"], [data-pb-type="MIDI Out"]) { --acc: #c792ff; }
+.pb__win--util .pb__win-body {
+  padding: 0.55rem 0.7rem 0.45rem; border-top: 2px solid var(--acc); border-radius: 0 0 6px 6px;
+  background:
+    radial-gradient(circle at 7px 7px, #6a6a72 0 1.6px, #1a1a1e 1.7px 2.6px, transparent 2.7px),
+    radial-gradient(circle at calc(100% - 7px) 7px, #6a6a72 0 1.6px, #1a1a1e 1.7px 2.6px, transparent 2.7px),
+    radial-gradient(circle at 7px calc(100% - 7px), #6a6a72 0 1.6px, #1a1a1e 1.7px 2.6px, transparent 2.7px),
+    radial-gradient(circle at calc(100% - 7px) calc(100% - 7px), #6a6a72 0 1.6px, #1a1a1e 1.7px 2.6px, transparent 2.7px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.012) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, #26262c, #1a1a1f);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+}
+.pb__win--util .pb__knobs { gap: 0.2rem 0.5rem; min-height: 0; justify-content: space-evenly; align-items: center; }
+.pb__win--util .pb__knob svg { width: 2.9rem; height: 2.9rem; }
+.pb__win--util .pb__knob .rv__val { margin-top: -0.1rem; font-size: 0.62rem; color: #e9e3d3; }
+.pb__win--util .pb__knob .rv__lbl { font-size: 0.5rem; color: color-mix(in srgb, var(--acc) 55%, #8d8d94); }
+.pb__win--util .pb__knob .pb__arc { stroke: var(--acc); }
+.pb__win--util[data-pb-type="Envelope"] .pb__knob svg { width: 2.6rem; height: 2.6rem; }
+
+/* ---------- the scope: a CRT in a bezel ---------- */
+.pb__win .pb__scope { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 0.6rem; align-items: start; padding: 0; }
+.pb__crt { position: relative; padding: 0.5rem; border-radius: 12px; background: linear-gradient(160deg, #45454c, #1c1c20 60%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -2px 3px rgba(0, 0, 0, 0.6), 0 3px 8px rgba(0, 0, 0, 0.6); }
+.pb__crt .pb__scope-view { display: block; width: 100%; height: 9.5rem; border: 0; border-radius: 16px / 20px; background: radial-gradient(ellipse at 50% 45%, #0b130e, #030504 85%); box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.9); }
+.pb__crt::after { content: ""; position: absolute; inset: 0.5rem; border-radius: 16px / 20px; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 40%, rgba(255, 255, 255, 0.06), transparent 45%), radial-gradient(ellipse at center, transparent 60%, rgba(0, 0, 0, 0.55)), repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.18) 0 1px, transparent 1px 3px); }
+.pb__scope-side { display: grid; gap: 0.3rem; }
+.pb__scope-side select { width: 100%; }
+.pb__scope-side .pb__knobs { justify-content: space-between; }
+.pb__scope-side .pb__knob svg { width: 2.5rem; height: 2.5rem; }
