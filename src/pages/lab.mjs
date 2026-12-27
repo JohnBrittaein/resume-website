@@ -56,8 +56,8 @@ const pbknob = (name, label, value, attr = "data-pb-knob", valAttr = "data-pb-va
       <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="rv__rim" cx="24" cy="24" r="15"/><line class="rv__ptr" x1="24" y1="11" x2="24" y2="19" data-ac-pointer/></svg>
       <output class="rv__val" ${valAttr}="${name}"></output><span class="rv__lbl">${label}</span>
     </label>`;
-const ATTR = { "audio-in": "data-pb-in", "audio-out": "data-pb-out", "midi-in": "data-pb-min", "midi-out": "data-pb-mout" };
-const port = (kind, dir, name) => html`<button class="pb__jack pb__jack--${dir} pb__jack--${kind}" type="button" ${ATTR[kind + "-" + dir]}="${name}" aria-label="${name} ${kind === "midi" ? "MIDI " : ""}${dir}put" title="${kind === "midi" ? "MIDI " : "Audio "}${dir}"></button>`;
+const ATTR = { "audio-in": "data-pb-in", "audio-out": "data-pb-out", "midi-in": "data-pb-min", "midi-out": "data-pb-mout", "mod-out": "data-pb-modout" };
+const port = (kind, dir, name) => html`<button class="pb__jack pb__jack--${dir} pb__jack--${kind}" type="button" ${ATTR[kind + "-" + dir]}="${name}" aria-label="${name} ${kind === "midi" ? "MIDI " : kind === "mod" ? "modulation " : ""}${dir}put" title="${kind === "midi" ? "MIDI " : kind === "mod" ? "Mod " : "Audio "}${dir}"></button>`;
 const win = (name, { type = name, ins = [], outs = [], body = "", closable = true, sends = false, settings = false }) => html`<div class="pb__win" data-pb-win="${name}" data-pb-type="${type}">
     <div class="pb__win-head" data-pb-drag>
       <span class="pb__ports">${ins.map((k) => port(k, "in", name))}</span>
@@ -147,12 +147,18 @@ const tapePanel = (mode) => html`<div class="mt mt--${mode}" data-tape="${url("/
         </div>
     </div>
   </div>`;
-const audioInBody = () => html`<div class="pb__ain"><select class="rv__select" data-pb-ain aria-label="Audio input"><option value="">Off</option><option value="default">Default input</option></select>${pbknob("ain-gain", "Gain", 50)}<canvas class="pb__ain-meter" data-pb-ain-meter aria-hidden="true"></canvas></div>`;
+const audioInBody = () => html`<div class="pb__ain"><select class="rv__select" data-pb-ain aria-label="Audio input"><option value="">Off</option><option value="default">Default input</option></select>${pbknob("ain-gain", "Gain", 50)}<div class="pb__ain-row"><canvas class="pb__ain-meter" data-pb-ain-meter aria-hidden="true"></canvas><button class="rv__btn pb__ibtn pb__cal" type="button" data-pb-cal title="Measure the input latency (a click from the speakers into the input)" aria-label="Measure input latency"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="11" r="6"/><path d="M10 11V7.5M8 2.5h4M15 5.5l1.2-1.2"/></svg></button><span class="mono pb__lat" data-pb-lat></span></div></div>`;
+const lfoBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data-mod-view aria-hidden="true"></canvas><div class="pb__knobs">${pbknob("lfo-rate", "Rate", 40)}${pbknob("lfo-depth", "Depth", 50)}<div class="pb__mod-side"><select class="rv__select" data-lfo-shape aria-label="Shape"><option value="sine">Sine</option><option value="tri">Triangle</option><option value="square">Square</option><option value="saw">Saw</option><option value="sh">Random</option><option value="smooth">Smooth</option></select><button class="rv__btn" type="button" data-lfo-sync aria-pressed="false">Sync</button></div></div></div>`;
+const envBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data-mod-view aria-hidden="true"></canvas><div class="pb__knobs">${pbknob("env-a", "Attack", 10)}${pbknob("env-d", "Decay", 35)}${pbknob("env-s", "Sustain", 60)}${pbknob("env-r", "Release", 40)}${pbknob("env-depth", "Depth", 80)}</div></div>`;
+const scopeBody = () => html`<div class="pb__scope"><canvas class="pb__scope-view" data-scope aria-hidden="true"></canvas><div class="pb__seg" data-scope-mode><button type="button" data-v="scope" aria-pressed="true">Scope</button><button type="button" data-v="spectrum" aria-pressed="false">Spectrum</button></div></div>`;
 const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-mix", "Mix", 35)}</div>`;
 const filterBody = () => html`<div class="pb__knobs"><select class="rv__select pb__ftype" data-pb-ftype aria-label="Filter type"><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select>${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}</div>`;
 // modules there can be more than one of: each has a template the page makes new windows from
 const MODULES = {
   "Audio In": { outs: ["audio"], body: audioInBody },
+  LFO: { outs: ["mod"], body: lfoBody },
+  Envelope: { ins: ["midi"], outs: ["mod"], body: envBody },
+  Scope: { ins: ["audio"], outs: ["audio"], body: scopeBody },
   Sequencer: { outs: ["midi"], body: (n) => seqPanel(n) },
   Resynth: { ins: ["midi"], outs: ["midi", "audio"], body: () => synthSection() },
   "Wind Generator": { outs: ["audio"], body: () => windSection() },
@@ -177,6 +183,8 @@ ${pageHead({ title: "Patchy Lab" })}
       <label class="seq__bpm mono"><input class="rv__select" type="number" min="30" max="300" value="110" data-pb-bpm aria-label="Tempo"> BPM</label>
       <span class="pb__grow"></span>
       <select class="rv__select pb__add" data-pb-add aria-label="Add a module"></select>
+      <button class="rv__btn pb__ibtn" type="button" data-pb-render aria-pressed="false" title="Render stems" aria-label="Render stems"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7"/><circle class="dot" cx="10" cy="10" r="3"/></svg></button>
+      <button class="rv__btn pb__ibtn" type="button" data-pb-share title="Copy a link to this patch" aria-label="Copy a link to this patch"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5.5" cy="10" r="2"/><circle cx="14.5" cy="5" r="2"/><circle cx="14.5" cy="15" r="2"/><path d="m7.3 9 5.4-3M7.3 11l5.4 3"/></svg></button>
       <button class="rv__btn pb__ibtn" type="button" data-pb-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
       <button class="rv__btn" type="button" data-pb-tidy>Tidy</button>
       <button class="rv__btn pb__ibtn" type="button" data-pb-learn aria-pressed="false" title="MIDI learn" aria-label="MIDI learn"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle class="dot" cx="5.8" cy="9.2" r="1.1"/><circle class="dot" cx="14.2" cy="9.2" r="1.1"/><circle class="dot" cx="7.4" cy="13" r="1.1"/><circle class="dot" cx="12.6" cy="13" r="1.1"/><circle class="dot" cx="10" cy="6.2" r="1.1"/></svg></button>
@@ -189,6 +197,7 @@ ${pageHead({ title: "Patchy Lab" })}
     ${modWin("Sequencer")}
     ${win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
     ${modWin("Audio In")}
+    ${modWin("LFO")}
     ${modWin("Delay")}
     ${modWin("Filter")}
     ${modWin("Resynth")}

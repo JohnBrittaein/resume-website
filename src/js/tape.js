@@ -14,6 +14,7 @@
 // of the mix on eject, and the tape is kept in this browser.
 // Takes are captured sample-accurately by an AudioWorklet (public/tape/tape-cap.js) so overdubs line up.
 let tapeCapReady = null; // the capture processor can only be registered once per audio context
+function tapeCapLoad(base) { return tapeCapReady || (tapeCapReady = AudioCore.ctx().audioWorklet.addModule(base + "tape-cap.js")); }
 function initTape(root, instName) {
   const NAME = instName || (root.closest("[data-pb-win]") || { dataset: {} }).dataset.pbWin || "Multitrack";
   const CASSETTE = root.dataset.tapeMode === "cassette";
@@ -46,12 +47,12 @@ function initTape(root, instName) {
   if (sendBus) { sendBus.connect(sendOut); AudioCore.register(NAME + " Send", { out: sendOut }); }
 
   // ---------- capture worklet ----------
-  const capLoad = () => tapeCapReady || (tapeCapReady = ctx.audioWorklet.addModule(root.dataset.tape + "tape-cap.js"));
+  const capLoad = () => tapeCapLoad(root.dataset.tape);
 
   // ---------- state ----------
   const tape = { speed: 50, wow: 25, drive: 30, hiss: 15 };
   let overdub = false, countIn = false, clickOn = false, region = null;
-  const opts = { look: "dark", tapeType: "normal", nr: "off", countBars: 1, clickLevel: 60, preroll: 0 };
+  const opts = { look: "dark", tapeType: "normal", nr: "off", countBars: 1, clickLevel: 60, preroll: 0, latency: "off" };
   const TAPE_TYPE = { normal: { k: 1, hf: 0 }, chrome: { k: 0.8, hf: 2500 }, metal: { k: 0.6, hf: 4500 } };
   const NR = { off: { hiss: 1, hf: 0 }, b: { hiss: 0.35, hf: -1500 }, c: { hiss: 0.15, hf: -2500 } };
   let restored = false, tracks = [], state = "stop", pos = 0, dir = 1, loop = false, monitor = false, sync = false, rate = 1;
@@ -248,7 +249,7 @@ function initTape(root, instName) {
     const from = state === "play" ? curPos() + dir * (0.06 + pre) * rate : pos, when = ctx.currentTime + 0.06 + pre, frame = Math.round(when * SR);
     for (let i = 0; i < beats; i++) blip(when - pre + i * beat, i % 4 === 0);
     if (dir < 0 && from <= 0.05) return;
-    rec = { from, dir, rate, frame, overdub, region: region && region.b > region.a + 0.05 ? { ...region } : null, takes: armed.map((t) => ({ t, chunks: [] })) };
+    rec = { latency: opts.latency === "on" ? +(localStorage.getItem("patchbay-latency") || 0) : 0, from, dir, rate, frame, overdub, region: region && region.b > region.a + 0.05 ? { ...region } : null, takes: armed.map((t) => ({ t, chunks: [] })) };
     for (const k of rec.takes) { k.t.cap.port.onmessage = (e) => k.chunks.push(e.data); k.t.cap.port.postMessage(frame); }
     state = "rec"; startSources(when, from, dir, false); startT = when; startPos = from;
     setState("rec"); syncTransport(true);
@@ -269,6 +270,8 @@ function initTape(root, instName) {
         if (Math.abs(r.rate - 1) > 1e-3) { l = resample(l, r.rate); rr = resample(rr, r.rate); }
         if (r.dir < 0) { l.reverse(); rr.reverse(); }
         let at = Math.round(r.from * SR) - (r.dir < 0 ? l.length : 0);
+        // takes from a microphone or interface arrive late by the round trip Audio In measured: move them back
+        if (r.latency) at -= Math.round((r.latency / 1000) * SR * r.rate);
         if (at < 0) { l = l.subarray(-at); rr = rr.subarray(-at); at = 0; }
         // with a region set, only what falls inside it goes down (punch in and out)
         if (r.region) {
@@ -298,7 +301,8 @@ function initTape(root, instName) {
       <div class="pb__set-row"><span>Noise reduction</span>${seg("nr", [["off", "Off"], ["b", "B"], ["c", "C"]])}</div>
       <div class="pb__set-row"><span>Count-in</span>${seg("countBars", [["1", "1 bar"], ["2", "2 bars"]])}</div>
       <div class="pb__set-row"><span>Click level</span><input type="range" min="0" max="100" data-o="clickLevel" aria-label="${NAME} click level"></div>
-      <div class="pb__set-row"><span>Pre-roll</span>${seg("preroll", [["0", "Off"], ["1", "1 s"], ["2", "2 s"]])}</div>`;
+      <div class="pb__set-row"><span>Pre-roll</span>${seg("preroll", [["0", "Off"], ["1", "1 s"], ["2", "2 s"]])}</div>
+      <div class="pb__set-row"><span>Input latency</span>${seg("latency", [["off", "Off"], ["on", "Make up"]])}</div>`;
     w.append(menu);
     const sync2 = () => { menu.querySelectorAll(".pb__seg").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(opts[g.dataset.o]))))); menu.querySelector("[data-o=clickLevel]").value = opts.clickLevel; };
     menu.addEventListener("click", (e) => {
@@ -539,7 +543,7 @@ function initTape(root, instName) {
   const level = (pk) => Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 24) / 27));
   // a stereo LED column pair: green, then yellow, red at the top for clipping
   function ledMeter(c, lv) {
-    const W = (c.width = c.clientWidth * 2), H = (c.height = c.clientHeight * 2), segs = 16, pad = 2, gap = 2, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs, g = c.getContext("2d");
+    const [W, H] = AudioCore.fit(c), segs = 16, pad = 2, gap = 2, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs, g = c.getContext("2d");
     g.clearRect(0, 0, W, H);
     for (let ch = 0; ch < 2; ch++) for (let k = 0; k < segs; k++) {
       const on = (k + 1) / segs <= lv[ch] + 0.001, col = k >= segs - 2 ? "255,59,47" : k >= segs - 5 ? "255,206,56" : "52,208,88";
@@ -554,7 +558,8 @@ function initTape(root, instName) {
     if (state === "play" && !loop && (dir > 0 ? p >= Ls : p <= 0)) { stopSources(); pos = dir > 0 ? Ls : 0; setState("stop"); syncTransport(false); }
     if (state === "rec" && dir < 0 && p <= 0) stopRec();
     if (state === "rew" && p <= 0) { stopSources(); pos = 0; setState("stop"); }
-    if (!root.isConnected || !deck.clientWidth) return;
+    if (!root.isConnected || !deck.clientWidth || AudioCore.idle(root)) return;
+    if (AudioCore.resting(root, state === "stop" && vu < 0.002 && tracks.every((t) => !t.mv || (t.mv[0] < 0.002 && t.mv[1] < 0.002)) && !tracks.some((t) => t.set.arm))) return;
     drawDeck(dt, now, p, Ls);
     // strip meters: the input on armed tracks, what the fader passes on the rest
     $$("[data-mt-meter]").forEach((c, i) => {

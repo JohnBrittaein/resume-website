@@ -1913,3 +1913,30 @@
 /* a module's own settings */
 .pb__ctl-set svg { width: 0.8rem; height: 0.8rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; vertical-align: middle; }
 .pb__set--mod { top: 2.2rem; right: 0.4rem; width: 19rem; }
+
+/* modulation: teal jacks and cables to knobs */
+.pb__jack--mod { border-color: #5fe0c0; border-style: dashed; }
+.pb__cable--mod { stroke-dasharray: 5 4; stroke-width: 2.5; opacity: 0.95; }
+.pb__moddot { stroke: #0b0f0e; stroke-width: 1.5; }
+.is-modded svg { filter: drop-shadow(0 0 5px rgba(95, 224, 192, 0.85)); }
+.pb__space.is-modpick .pb__win-body :is([data-ac-knob], [data-knob], [role="slider"]) { outline: 1px dashed rgba(95, 224, 192, 0.7); outline-offset: 1px; cursor: crosshair; }
+.pb__menu-add { color: #5fe0c0; }
+.pb__menu-add::before { border-style: dashed; border-color: #5fe0c0; }
+/* LFO, Envelope */
+.pb__win .pb__mod { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding: 0.2rem; border: 0; background: none; }
+.pb__modview { width: 100%; height: 3.2rem; border: 1px solid #000; border-radius: 3px; background: #0c0c10; }
+.pb__mod .pb__knobs { justify-content: space-around; align-items: center; min-height: 0; }
+.pb__mod-side { display: grid; gap: 0.3rem; }
+.pb__mod-side select { max-width: 7rem; }
+/* Scope */
+.pb__scope { display: grid; gap: 0.35rem; padding: 0.2rem; }
+.pb__scope-view { width: 100%; height: 7rem; border: 1px solid #000; border-radius: 3px; background: #0a0d0c; }
+.pb__scope .pb__seg { justify-self: center; }
+/* Audio In: latency */
+.pb__ain-row { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.pb__ain-row .pb__ain-meter { flex: 1; min-width: 0; }
+.pb__cal { width: 1.7rem; height: 1.5rem; }
+.pb__lat { color: #8d8d94; font-size: 0.6rem; min-width: 2.5rem; }
+/* rendering, sharing */
+[data-pb-render][aria-pressed="true"] { color: #ff5b3a; border-color: #ff5b3a; animation: pb-learn 0.7s ease-in-out infinite alternate; }
+[data-pb-share].is-done { color: #3fa463; border-color: #3fa463; }

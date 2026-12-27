@@ -433,7 +433,7 @@ function initRoomverb(root, NAME = "Roomverb") {
   (function liveLoop(now) {
     requestAnimationFrame(liveLoop);
     const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-    if (!live || !room) return;
+    if (!live || !room || AudioCore.idle(root)) return;
     if (A && A.meter) {
       A.meter.getFloatTimeDomainData(td);
       let s = 0; for (const x of td) s += x * x;

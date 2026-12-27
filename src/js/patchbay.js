@@ -21,11 +21,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
-  const ORDER = ["Sequencer", "AV Color", "Audio In", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Multitrack", "Cassette", "Output", "Roomverb"];
-  const WIDTH = { "Audio In": 300, Output: 200, Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
-  const MULTI = new Set(["Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
+  const ORDER = ["Sequencer", "AV Color", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
+  const WIDTH = { LFO: 300, Envelope: 330, Scope: 330, "Audio In": 300, Output: 200, Sequencer: 500, "AV Color": 430, "MIDI In": 300, "MIDI Out": 300, Output: 300, Resynth: "full", "Wind Generator": 600, Delay: 330, Filter: 330, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const MULTI = new Set(["LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
+  const WINDOW_INIT = new Set(["Delay", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
   const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
-  const jackName = (j) => j.dataset.pbOut || j.dataset.pbIn || j.dataset.pbMout || j.dataset.pbMin;
+  const jackName = (j) => j.dataset.pbOut || j.dataset.pbIn || j.dataset.pbMout || j.dataset.pbMin || j.dataset.pbModout;
+  const isModJack = (j) => "pbModout" in j.dataset;
   const isOutJack = (j) => "pbOut" in j.dataset || "pbMout" in j.dataset;
   const kindOf = (j) => ("pbOut" in j.dataset || "pbIn" in j.dataset ? "audio" : "midi");
 
@@ -93,23 +95,164 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     }
     sel.addEventListener("pointerdown", devices);
     sel.addEventListener("change", () => open(sel.value));
+    // the round trip: a few short clicks out of the speakers, heard back through the input; tape decks can make it up
+    const calBtn = w.querySelector("[data-pb-cal]"), latOut = w.querySelector("[data-pb-lat]");
+    const showLat = () => { const v = localStorage.getItem("patchbay-latency"); latOut.textContent = v ? `${Math.round(+v)} ms` : ""; };
+    showLat();
+    calBtn.addEventListener("click", async () => {
+      await AudioCore.wake();
+      let s = stream, temp = null;
+      if (!s) { try { temp = s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); } catch { latOut.textContent = "No input"; return; } }
+      calBtn.disabled = true; latOut.textContent = "\u2026";
+      try {
+        await tapeCapLoad(capBase());
+        const SRr = ctx.sampleRate, src2 = ctx.createMediaStreamSource(s), cap = new AudioWorkletNode(ctx, "tape-cap", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }), mute = ctx.createGain();
+        mute.gain.value = 0; src2.connect(cap); cap.connect(mute).connect(ctx.destination);
+        const chunks = [], t0 = ctx.currentTime + 0.15, f0 = Math.round(t0 * SRr), times = [0.3, 0.8, 1.3].map((d) => t0 + d);
+        cap.port.onmessage = (e) => chunks.push(e.data); cap.port.postMessage(f0);
+        for (const at of times) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 2000; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.6, at + 0.001); g.gain.setValueAtTime(0.6, at + 0.006); g.gain.linearRampToValueAtTime(0, at + 0.008); o.connect(g).connect(AudioCore.master()); o.start(at); o.stop(at + 0.02); }
+        await new Promise((r) => setTimeout(r, (t0 + 1.9 - ctx.currentTime) * 1000));
+        cap.port.postMessage(Infinity); await new Promise((r) => setTimeout(r, 120));
+        src2.disconnect(); cap.disconnect();
+        const n = Math.round(1.9 * SRr), x = new Float32Array(n);
+        for (const c of chunks) { const o = c.t - f0; for (let i = 0; i < c.l.length; i++) { const j = o + i; if (j >= 0 && j < n) x[j] = (c.l[i] + c.r[i]) / 2; } }
+        let nf = 0; for (let i = 0; i < Math.round(0.25 * SRr); i++) nf = Math.max(nf, Math.abs(x[i]));
+        const thr = Math.max(0.01, nf * 4), lats = [];
+        for (const at of times) { const s0 = Math.round((at - t0) * SRr); for (let i = s0; i < Math.min(n, s0 + Math.round(0.45 * SRr)); i++) if (Math.abs(x[i]) > thr) { lats.push(((i - s0) / SRr) * 1000); break; } }
+        if (lats.length < 2) latOut.textContent = "No click heard";
+        else { lats.sort((a, b) => a - b); localStorage.setItem("patchbay-latency", String(lats[Math.floor(lats.length / 2)])); showLat(); }
+      } finally { calBtn.disabled = false; if (temp) temp.getTracks().forEach((t) => t.stop()); }
+    });
     bindKnobs(w, name, { "ain-gain": (v) => { const g = Math.pow(v / 50, 2); gain.gain.setTargetAtTime(g, ctx.currentTime, 0.02); return g ? `${(20 * Math.log10(g)).toFixed(0)} dB` : "-inf"; } });
     (function draw() {
       requestAnimationFrame(draw);
-      if (w.hidden || !meter.clientWidth) return;
+      if (AudioCore.idle(w) || !meter.clientWidth || AudioCore.resting(meter, !stream && lvl < 0.002)) return;
       ana.getFloatTimeDomainData(td2);
       let pk = 0; for (const x of td2) pk = Math.max(pk, Math.abs(x));
       const lv = Math.max(0, Math.min(1, (20 * Math.log10(pk + 1e-9) + 48) / 48)); lvl = Math.max(lv, lvl * 0.9);
-      const W = (meter.width = meter.clientWidth * 2), H = (meter.height = meter.clientHeight * 2), segs = 16, g = meter.getContext("2d"), sw = (W - 4) / segs;
+      const [W, H] = AudioCore.fit(meter), segs = 16, g = meter.getContext("2d"), sw = (W - 4) / segs;
       g.fillStyle = "#0c0c10"; g.fillRect(0, 0, W, H);
       for (let k = 0; k < segs; k++) { const on = (k + 1) / segs <= lvl + 0.001, hot = k >= segs - 2; g.fillStyle = on ? (hot ? "#ff3b2f" : "#34d058") : hot ? "rgba(255,59,47,0.14)" : "rgba(52,208,88,0.12)"; g.fillRect(2 + k * sw + 1, 2, sw - 2, H - 4); }
     })();
   }
   AudioCore.defineType("Audio In", initAudioIn);
+  const capBase = () => (document.querySelector("[data-tape]") || { dataset: {} }).dataset.tape || "/tape/";
+
+  // ---------- modulation sources: LFO and Envelope (values read by the modulation clock below) ----------
+  const modSources = {};
+  const DIVS = [["4 bars", 16], ["2 bars", 8], ["1 bar", 4], ["1/2", 2], ["1/4", 1], ["1/8", 0.5], ["1/16", 0.25]];
+  const lfoHz = (v) => 0.02 * Math.pow(1000, v / 100);
+  const envMs = (v) => 2 * Math.pow(2000, v / 100);
+  const fmtMs = (m) => (m < 1000 ? `${Math.round(m)} ms` : `${(m / 1000).toFixed(1)} s`);
+  function modView(cv, fn, dot, color) {
+    if (AudioCore.idle(cv) || !cv.clientWidth) return;
+    const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), y = (v) => H / 2 - v * (H / 2 - 6);
+    g.clearRect(0, 0, W, H);
+    g.strokeStyle = "rgba(255,255,255,0.08)"; g.lineWidth = 1; g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+    g.strokeStyle = color; g.lineWidth = 2.5; g.beginPath();
+    for (let i = 0; i <= 160; i++) { const x = i / 160; i ? g.lineTo(x * W, y(fn(x))) : g.moveTo(0, y(fn(0))); }
+    g.stroke();
+    if (dot) { g.fillStyle = "#fff"; g.beginPath(); g.arc(dot[0] * W, y(dot[1]), 6, 0, 7); g.fill(); }
+  }
+  function initLFO(w, name) {
+    const st = { rate: 40, depth: 50, shape: "sine", sync: false, ph: 0, last: performance.now(), cyc: 0, sh0: 0, sh1: Math.random() * 2 - 1, p: 0, out: 0 };
+    const sel = w.querySelector("[data-lfo-shape]"), syncBtn = w.querySelector("[data-lfo-sync]"), view = w.querySelector("[data-mod-view]");
+    const div = () => DIVS[Math.round((st.rate / 100) * (DIVS.length - 1))];
+    bindKnobs(w, name, { "lfo-rate": (v) => { st.rate = v; return st.sync ? div()[0] : `${lfoHz(v).toFixed(lfoHz(v) < 1 ? 2 : 1)} Hz`; }, "lfo-depth": (v) => { st.depth = v; return `${v}%`; } });
+    sel.addEventListener("change", () => { st.shape = sel.value; });
+    syncBtn.addEventListener("click", () => { st.sync = !st.sync; syncBtn.setAttribute("aria-pressed", String(st.sync)); knobs[name]["lfo-rate"].set(st.rate); });
+    const DEMO = [0.6, -0.3, 0.9, -0.8, 0.2, -0.5, 0.7, -0.1];
+    const shapeAt = (p, a = st.sh0, b = st.sh1) => {
+      switch (st.shape) {
+        case "tri": return 1 - 4 * Math.abs(p - 0.5);
+        case "square": return p < 0.5 ? 1 : -1;
+        case "saw": return 2 * p - 1;
+        case "sh": return b;
+        case "smooth": return a + (b - a) * (0.5 - 0.5 * Math.cos(Math.PI * p));
+        default: return Math.sin(2 * Math.PI * p);
+      }
+    };
+    function value(now) {
+      let p, cyc;
+      if (st.sync) { const tr = AudioCore.transport(), beats = ((tr.playing ? now - tr.start : now) / 60000) * tr.bpm, d = div()[1]; cyc = Math.floor(beats / d); p = beats / d - cyc; }
+      else { st.ph += ((now - st.last) / 1000) * lfoHz(st.rate); cyc = Math.floor(st.ph); p = st.ph - cyc; }
+      st.last = now;
+      if (cyc !== st.cyc) { st.cyc = cyc; st.sh0 = st.sh1; st.sh1 = Math.random() * 2 - 1; }
+      st.p = p; return (st.out = shapeAt(p));
+    }
+    modSources[name] = { value, depth: () => st.depth / 100, uni: false };
+    (function draw() {
+      requestAnimationFrame(draw);
+      const random = st.shape === "sh" || st.shape === "smooth";
+      modView(view, (x) => (random ? (st.shape === "sh" ? DEMO[Math.min(7, Math.floor(x * 8))] : (() => { const i = Math.min(7, Math.floor(x * 8)), f = x * 8 - i; return DEMO[i] + (DEMO[(i + 1) % 8] - DEMO[i]) * (0.5 - 0.5 * Math.cos(Math.PI * f)); })()) : shapeAt(x)) * (0.3 + 0.7 * st.depth / 100), [st.p, st.out * (0.3 + 0.7 * st.depth / 100)], "#5fe0c0");
+    })();
+  }
+  function initEnv(w, name) {
+    const st = { a: 10, d: 35, s: 60, r: 40, depth: 80, level: 0, stage: "idle", t0: 0, from: 0, gates: 0 };
+    const view = w.querySelector("[data-mod-view]");
+    bindKnobs(w, name, {
+      "env-a": (v) => { st.a = v; return fmtMs(envMs(v)); }, "env-d": (v) => { st.d = v; return fmtMs(envMs(v)); },
+      "env-s": (v) => { st.s = v; return `${v}%`; }, "env-r": (v) => { st.r = v; return fmtMs(envMs(v)); }, "env-depth": (v) => { st.depth = v; return `${v}%`; },
+    });
+    const go = (stage, now) => { st.from = st.level; st.stage = stage; st.t0 = now; };
+    AudioCore.register(name, { midiIn(m) {
+      const now = performance.now();
+      if (m.type === "on") { st.gates++; go("a", now); }
+      else if (m.type === "off") { st.gates = Math.max(0, st.gates - 1); if (!st.gates) go("r", now); }
+      else if (m.type === "panic") { st.gates = 0; go("r", now); }
+    } });
+    function value(now) {
+      const t = now - st.t0;
+      if (st.stage === "a") { const A = envMs(st.a); st.level = st.from + (1 - st.from) * Math.min(1, t / A); if (t >= A) go("d", now); }
+      else if (st.stage === "d") { const D = envMs(st.d), S = st.s / 100; st.level = 1 - (1 - S) * Math.min(1, t / D); if (t >= D) st.stage = "s"; }
+      else if (st.stage === "s") st.level = st.s / 100;
+      else if (st.stage === "r") { st.level = st.from * (1 - Math.min(1, t / envMs(st.r))); if (t >= envMs(st.r)) st.stage = "idle"; }
+      else st.level = 0;
+      return st.level;
+    }
+    modSources[name] = { value, depth: () => st.depth / 100, uni: true };
+    (function draw() {
+      requestAnimationFrame(draw);
+      // the shape: attack, decay, a held sustain, release (time drawn on a soft log scale)
+      const A = Math.log1p(envMs(st.a)), D = Math.log1p(envMs(st.d)), R = Math.log1p(envMs(st.r)), Hd = (A + D + R) * 0.35, T = A + D + Hd + R, S = st.s / 100;
+      const at = (x) => { const t = x * T; if (t < A) return t / A; if (t < A + D) return 1 - (1 - S) * ((t - A) / D); if (t < A + D + Hd) return S; return S * (1 - (t - A - D - Hd) / R); };
+      modView(view, (x) => at(x) * 2 - 1, st.stage === "idle" ? null : [st.stage === "a" ? (A * Math.min(1, st.level)) / T : st.stage === "d" ? (A + D * 0.5) / T : st.stage === "s" ? (A + D + Hd * 0.5) / T : (A + D + Hd + R * 0.5) / T, st.level * 2 - 1], "#5fe0c0");
+    })();
+  }
+  function initScope(w, name) {
+    const input = ctx.createGain(), out = ctx.createGain(), ana = ctx.createAnalyser();
+    ana.fftSize = 4096; ana.smoothingTimeConstant = 0.7; input.connect(out); input.connect(ana);
+    AudioCore.register(name, { in: input, out });
+    const cv = w.querySelector("[data-scope]"), td2 = new Float32Array(4096), fd = new Float32Array(2048);
+    let mode = "scope";
+    w.querySelectorAll("[data-scope-mode] button").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.v; w.querySelectorAll("[data-scope-mode] button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); }));
+    (function draw() {
+      requestAnimationFrame(draw);
+      if (AudioCore.idle(cv) || !cv.clientWidth) return;
+      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d");
+      g.clearRect(0, 0, W, H); g.strokeStyle = "rgba(255,255,255,0.07)"; g.lineWidth = 1;
+      for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, (H * i) / 4); g.lineTo(W, (H * i) / 4); g.stroke(); }
+      g.strokeStyle = "#5fe0c0"; g.lineWidth = 2; g.beginPath();
+      if (mode === "scope") {
+        ana.getFloatTimeDomainData(td2);
+        let s = 0; for (let i = 1; i < 2048; i++) if (td2[i - 1] < 0 && td2[i] >= 0) { s = i; break; } // steady on a rising zero crossing
+        for (let i = 0; i < 2048; i++) { const x = (i / 2047) * W, yv = H / 2 - td2[s + i] * (H / 2 - 4); i ? g.lineTo(x, yv) : g.moveTo(x, yv); }
+      } else {
+        ana.getFloatFrequencyData(fd);
+        const ny = ctx.sampleRate / 2;
+        for (let x = 0; x <= W; x += 2) { const f = 20 * Math.pow(1000, x / W), db = fd[Math.min(2047, Math.round((f / ny) * 2048))], yv = H - Math.max(0, Math.min(1, (db + 100) / 100)) * (H - 4); x ? g.lineTo(x, yv) : g.moveTo(x, yv); }
+      }
+      g.stroke();
+    })();
+  }
+  AudioCore.defineType("LFO", initLFO);
+  AudioCore.defineType("Envelope", initEnv);
+  AudioCore.defineType("Scope", initScope);
   AudioCore.defineType("Delay", initDelay);
   AudioCore.defineType("Filter", initFilter);
   initAudioIn($("[data-pb-win='Audio In']"), "Audio In");
   initDelay($("[data-pb-win='Delay']"), "Delay");
+  initLFO($("[data-pb-win='LFO']"), "LFO");
   initFilter($("[data-pb-win='Filter']"), "Filter");
   // Output: a fader for the master and a stereo meter
   const mSplit = ctx.createChannelSplitter(2), meterLR = [ctx.createAnalyser(), ctx.createAnalyser()];
@@ -191,6 +334,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
 
   // ---------- windows ----------
   const wins = {};
+  const offscreen = new IntersectionObserver((es) => es.forEach((e) => e.target.classList.toggle("is-off", !e.isIntersecting)), { rootMargin: "200px 0px" });
   let z = 10, layout = { wins: {}, over: false };
   try { const s = JSON.parse(localStorage.getItem(LKEY) || "null"); if (s && s.wins) layout = s; } catch {}
   const narrow = () => space.clientWidth < 900;
@@ -228,6 +372,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     w.addEventListener("pointerenter", () => { hot = name; draw(); });
     w.addEventListener("pointerleave", () => { if (hot === name) { hot = null; draw(); } });
     new ResizeObserver(() => fit()).observe(w);
+    offscreen.observe(w);
   }
   function sizeWin(n, W) {
     const w = wins[n], pref = WIDTH[w.dataset.pbType] || 400;
@@ -289,7 +434,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     w.querySelectorAll("[aria-labelledby]").forEach((e) => e.removeAttribute("aria-labelledby"));
     space.append(w); setupWindow(name, w);
     const init = AudioCore.types[type];
-    if (init) init(type === "Delay" || type === "Filter" || type === "Audio In" ? w : w.querySelector(ROOT_SEL), name);
+    if (init) init(WINDOW_INIT.has(type) ? w : w.querySelector(ROOT_SEL), name);
     if (opened) w.querySelectorAll("[data-roomverb]").forEach((r) => r.dispatchEvent(new Event("ac-open")));
     return w;
   }
@@ -306,6 +451,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const w = wins[n], mine = new Set([...w.querySelectorAll(".pb__jack")].map(jackName));
     w.hidden = true; st(n).hidden = true;
     cables = cables.filter(([f, t]) => !mine.has(f) && !mine.has(t)); midi = midi.filter(([f, t]) => !mine.has(f) && !mine.has(t));
+    modc = modc.filter(([f, id]) => { const el = findCtl(id), gone = mine.has(f) || (el && w.contains(el)); if (gone) restoreBase(id); return !gone; });
     if (menuJack && w.contains(menuJack)) closeMenu();
     patchSel.value = "custom"; apply(); fit(); saveLayout(); fillAdd();
   }
@@ -321,7 +467,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // ---------- cables ----------
   const COLORS = ["#ffb070", "#8fd3ff", "#b8f07a", "#ff8fb8", "#ffe27a", "#9ff0e0"];
   const MIDI_COLOR = "#c792ff";
-  let cables = [], midi = [], temp = null, hot = null, menuJack = null;
+  let cables = [], midi = [], modc = [], temp = null, hot = null, menuJack = null;
+  const MOD_COLOR = "#5fe0c0";
   const ATTR = { audio: ["data-pb-out", "data-pb-in"], midi: ["data-pb-mout", "data-pb-min"] };
   const jackEl = (attr, n) => space.querySelector(`[${attr}="${CSS.escape(n)}"]`);
   const jackPos = (el) => {
@@ -358,11 +505,18 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
-    if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : "#efe6cd"}"/>`);
+    // modulation cables: from a mod jack to the knob it moves
+    for (const [f, id] of modc) {
+      const a = jackPos(space.querySelector(`[data-pb-modout="${CSS.escape(f)}"]`)), b = modPoint(id); if (!a || !b) continue;
+      hi.push(`<path class="pb__cable pb__cable--mod" d="${curve(a, b)}" stroke="${MOD_COLOR}"><title>${f} to ${id.replace("|", " ")}</title></path><circle class="pb__moddot" cx="${b[0].toFixed(1)}" cy="${b[1].toFixed(1)}" r="4" fill="${MOD_COLOR}"/>`);
+    }
+    if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : temp.kind === "mod" ? MOD_COLOR : "#efe6cd"}"/>`);
     under.innerHTML = ""; over.innerHTML = lo.join("") + hi.join("");
     drawMap();
     if (!full) return;
-    const used = new Set([...cables, ...midi].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
+    const used = new Set([...cables, ...midi, ...modc].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
+    space.querySelectorAll(".is-modded").forEach((el) => el.classList.remove("is-modded"));
+    for (const [, id] of modc) { const el = findCtl(id); if (el) el.classList.add("is-modded"); }
     space.querySelectorAll(".pb__jack").forEach((j) => j.classList.toggle("is-used", used.has(`${isOutJack(j) ? "o" : "i"}:${jackName(j)}`)));
     const live = AudioCore.modules();
     space.querySelectorAll("[data-pb-live]").forEach((d) => d.classList.toggle("is-on", d.dataset.pbLive === "Output" || live.includes(d.dataset.pbLive)));
@@ -564,7 +718,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   function apply() {
     AudioCore.setCables(cables, midi); draw();
-    localStorage.setItem(CKEY, JSON.stringify({ sel: patchSel.value, cables, midi }));
+    localStorage.setItem(CKEY, JSON.stringify({ sel: patchSel.value, cables, midi, modc }));
   }
   const connect = (kind, from, to) => {
     const list = kind === "midi" ? midi : cables;
@@ -582,6 +736,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
   });
   function dragFrom(j, e) {
+    if (isModJack(j)) return startModCable(j, e);
     const kind = kindOf(j), name = jackName(j);
     if (isOutJack(j)) return startCable(kind, name, null, e);
     const list = kind === "midi" ? midi : cables, i = list.map((c) => c[1]).lastIndexOf(name);
@@ -618,7 +773,21 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const menu = document.createElement("div"); menu.className = "pb__menu"; menu.hidden = true; space.append(menu);
   function openMenu(j) { menuJack = j; renderMenu(); }
   function closeMenu() { if (!menuJack) return; menu.hidden = true; menuJack = null; draw(); }
+  function placeMenu(j) {
+    menu.hidden = false;
+    const r = j.getBoundingClientRect(), s = space.getBoundingClientRect(), mw = menu.offsetWidth;
+    menu.style.left = Math.max(0, Math.min(r.left - s.left + r.width / 2 - mw / 2, s.width - mw)) + "px";
+    menu.style.top = r.bottom - s.top + 6 + "px";
+    draw();
+  }
+  // a mod jack's list: the knobs it moves (untick to free one) and Pick a knob
+  function renderModMenu(j) {
+    const me = jackName(j), mine = modc.filter(([f]) => f === me);
+    menu.innerHTML = `<p class="pb__menu-h">${me} mod out \u2192</p>` + mine.map(([, id]) => `<button type="button" class="pb__menu-i" data-mod-id="${id}" aria-pressed="true">${id.replace("|", " \u00b7 ")}</button>`).join("") + `<button type="button" class="pb__menu-i pb__menu-add" data-mod-pick>Pick a knob\u2026</button>`;
+    placeMenu(j);
+  }
   function renderMenu() {
+    if (isModJack(menuJack)) return renderModMenu(menuJack);
     const j = menuJack, out = isOutJack(j), kind = kindOf(j), me = jackName(j), attr = ATTR[kind][out ? 1 : 0];
     const names = [...new Set([...space.querySelectorAll(`[${attr}]`)].filter((e) => !e.closest(".pb__win[hidden]")).map((e) => e.getAttribute(attr)))].filter((n) => n !== me);
     const list = kind === "midi" ? midi : cables, has = (n) => list.some(([f, t]) => (out ? f === me && t === n : f === n && t === me));
@@ -631,6 +800,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     draw();
   }
   menu.addEventListener("click", (e) => {
+    if (menuJack && isModJack(menuJack)) {
+      const me = jackName(menuJack), rm = e.target.closest("[data-mod-id]");
+      if (rm) { unmod(me, rm.dataset.modId); renderModMenu(menuJack); }
+      else if (e.target.closest("[data-mod-pick]")) { closeMenu(); startPick(me); }
+      return;
+    }
     const b = e.target.closest("[data-n]"); if (!b || !menuJack) return;
     const out = isOutJack(menuJack), kind = kindOf(menuJack), me = jackName(menuJack), n = b.dataset.n, list = kind === "midi" ? midi : cables;
     const [from, to] = out ? [me, n] : [n, me], i = list.findIndex(([f, t]) => f === from && t === to);
@@ -662,6 +837,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     "Sequencer jumps AV Color": { cables: [["Multitrack", "Output"], ["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
     "Storm outside": { cables: [["Multitrack", "Output"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 30 } } },
     "Straight out": { cables: [["Multitrack", "Output"], ["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
+    Wobble: { cables: [["Multitrack", "Output"], ["Resynth", "Filter"], ["Filter", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], modc: [["LFO", "Filter|Cutoff"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 55 } } },
     "Record everything": { cables: [["Multitrack", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Multitrack"]], midi: [["Sequencer", "Resynth"]] },
   };
   const patchSel = $("[data-pb-patch]");
@@ -677,11 +853,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     patchSel.value = value; patchSel.dataset.current = value;
   }
   const rename = (n) => (n === "Recorder" ? "Multitrack" : n); // patches saved before the Recorder became the Multitrack
-  const winOf = (n) => { const j = space.querySelector(`[data-pb-out="${CSS.escape(n)}"], [data-pb-in="${CSS.escape(n)}"], [data-pb-mout="${CSS.escape(n)}"], [data-pb-min="${CSS.escape(n)}"]`); return j && j.closest("[data-pb-win]"); };
+  const winOf = (n) => { const j = space.querySelector(`[data-pb-modout="${CSS.escape(n)}"], [data-pb-out="${CSS.escape(n)}"], [data-pb-in="${CSS.escape(n)}"], [data-pb-mout="${CSS.escape(n)}"], [data-pb-min="${CSS.escape(n)}"]`); return j && j.closest("[data-pb-win]"); };
   // a patch can bring back closed windows and make the extra instances it uses
   function ensure(n) {
     const w = winOf(n);
     if (w) { if (w.hidden) show(w.dataset.pbWin); return true; }
+    if (MULTI.has(n)) { instantiate(n, n); placeNew(n); fillAdd(); return true; }
     const m = n.match(/^(.+?) (\d+)$/);
     if (m && MULTI.has(m[1])) { instantiate(m[1], n); placeNew(n); fillAdd(); return true; }
     return false;
@@ -693,6 +870,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   function load(p, reveal = true) {
     const fix = (list) => (list || []).map(([f, t]) => [rename(f), rename(t)]).filter(([f, t]) => (reveal ? ensure(f) && ensure(t) : (winOf(f) && !winOf(f).hidden) && (winOf(t) && !winOf(t).hidden)));
     cables = fix(p.cables); midi = fix(p.midi);
+    modc.forEach(([, id]) => restoreBase(id));
+    modc = (p.modc || []).filter(([f]) => (reveal ? ensure(f) : winOf(f) && !winOf(f).hidden));
     for (const [k, v] of Object.entries(p.knobs || {})) {
       if (v && typeof v === "object") for (const [kk, vv] of Object.entries(v)) setVal(k, kk, vv);
       else setVal(k.startsWith("delay") ? "Delay" : k.startsWith("filter") ? "Filter" : "Output", k, v);
@@ -726,7 +905,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const mc = $("[data-pb-meter]"), mg = mc.getContext("2d"), td = new Float32Array(1024), lvs = [0, 0];
   (function meter() {
     requestAnimationFrame(meter);
-    const W = (mc.width = mc.clientWidth * 2), H = (mc.height = mc.clientHeight * 2), segs = 24, pad = 3, gap = 3, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs;
+    if (AudioCore.idle(mc) || AudioCore.resting(mc, lvs[0] < 0.002 && lvs[1] < 0.002 && AudioCore.master().gain.value >= 0 && !(meterLR[0].getFloatTimeDomainData(td), td.some((v) => Math.abs(v) > 1e-4)))) return;
+    const [W, H] = AudioCore.fit(mc), segs = 24, pad = 3, gap = 3, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs;
     mg.clearRect(0, 0, W, H);
     for (let ch = 0; ch < 2; ch++) {
       meterLR[ch].getFloatTimeDomainData(td);
@@ -754,6 +934,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
         if (d < bd) { bd = d; best = k; }
       }
     }
+    // modulation cables, sampled along their curves
+    for (const [f, id] of modc) {
+      const a = jackPos(space.querySelector(`[data-pb-modout="${CSS.escape(f)}"]`)), b = modPoint(id); if (!a || !b) continue;
+      const pts = curvePts(a, b);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax, ay] = pts[i], [bx, by] = pts[i + 1], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L));
+        const d = Math.hypot(x - (ax + u * dx), y - (ay + u * dy));
+        if (d < bd) { bd = d; best = `mod|${f}|${id}`; }
+      }
+    }
     return best;
   }
   let lastHit = { k: "", t: 0 };
@@ -767,8 +957,11 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const r = space.getBoundingClientRect(), k = cableNear(e.clientX - r.left, e.clientY - r.top); if (!k) { lastHit = { k: "", t: 0 }; return; }
     const now = performance.now();
     if (lastHit.k === k && now - lastHit.t < 450) {
-      const [kind, from, to] = k.split("|"), list = kind === "midi" ? midi : cables, i = list.findIndex(([f, t]) => f === from && t === to);
-      if (i >= 0) { remember(); list.splice(i, 1); patchSel.value = "custom"; apply(); }
+      if (k.startsWith("mod|")) { const rest = k.slice(4), from = rest.split("|")[0]; unmod(from, rest.slice(from.length + 1)); }
+      else {
+        const [kind, from, to] = k.split("|"), list = kind === "midi" ? midi : cables, i = list.findIndex(([f, t]) => f === from && t === to);
+        if (i >= 0) { remember(); list.splice(i, 1); patchSel.value = "custom"; apply(); }
+      }
       lastHit = { k: "", t: 0 };
     } else lastHit = { k, t: now };
   });
@@ -949,15 +1142,22 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     dup.forEach((id) => m.delete(id));
     return m;
   }
-  async function saveSession(name) {
+  function collect(withTapes) {
     const controls = {};
     for (const [id, el] of controlEls()) if (!el.closest(".pb__win[hidden]")) controls[id] = el.value;
-    const data = { cables: cables.map((c) => c.slice()), midi: midi.map((c) => c.slice()), layout: JSON.parse(JSON.stringify(layout.wins)), controls, tapes: {} };
-    for (const [n, t] of Object.entries(AudioCore.tapes || {})) if (wins[n] && !wins[n].hidden) data.tapes[n] = t.get();
-    try { await sPut(name, data); } catch { alert("This patch could not be saved in this browser."); }
+    // a modulated knob is kept at the value it is modulated around
+    for (const [id, b] of modBase) if (id in controls) controls[id] = String(b);
+    const data = { cables: cables.map((c) => c.slice()), midi: midi.map((c) => c.slice()), modc: modc.map((c) => c.slice()), layout: JSON.parse(JSON.stringify(layout.wins)), controls, tapes: {} };
+    if (withTapes) for (const [n, t] of Object.entries(AudioCore.tapes || {})) if (wins[n] && !wins[n].hidden) data.tapes[n] = t.get();
+    return data;
+  }
+  async function saveSession(name) {
+    try { await sPut(name, collect(true)); } catch { alert("This patch could not be saved in this browser."); }
   }
   async function loadSession(name) {
-    const data = await sGet(name); if (!data) return;
+    const data = await sGet(name); if (data) applySession(data);
+  }
+  function applySession(data) {
     for (const [n, s] of Object.entries(data.layout || {})) if (!wins[n] && s.type && MULTI.has(s.type)) instantiate(s.type, n);
     layout.wins = data.layout || {};
     for (const n of Object.keys(wins)) st(n).type = wins[n].dataset.pbType;
@@ -965,14 +1165,14 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (const [n, t] of Object.entries(data.tapes || {})) if (AudioCore.tapes && AudioCore.tapes[n]) AudioCore.tapes[n].set(t);
     const els = controlEls();
     for (const [id, v] of Object.entries(data.controls || {})) { const el = els.get(id); if (!el || el.value === v) continue; el.value = v; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }
-    load({ cables: data.cables, midi: data.midi }, true);
+    load({ cables: data.cables, midi: data.midi, modc: data.modc }, true);
     saveLayout();
   }
 
   // ---------- undo for the patcher ----------
   const past = [], future = [], undoBtn = $("[data-pb-undo]");
   let booting = true, restoring = false, lastZone = "page";
-  const snapP = () => JSON.stringify({ cables, midi, wins: layout.wins });
+  const snapP = () => JSON.stringify({ cables, midi, modc, wins: layout.wins });
   function remember() {
     if (booting || restoring) return;
     const s = snapP(); if (past[past.length - 1] === s) return;
@@ -989,6 +1189,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       s.wins[n] = ws;
     }
     layout.wins = s.wins; cables = s.cables; midi = s.midi;
+    modc.forEach(([, id]) => { if (!(s.modc || []).some(([, i]) => i === id)) restoreBase(id); }); modc = s.modc || [];
     if (menuJack) closeMenu();
     patchSel.value = "custom"; apply(); fit(); saveLayout(); fillAdd();
     restoring = false;
@@ -1002,6 +1203,205 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     if (lastZone !== "patcher" || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== "range") return;
     e.preventDefault(); if (e.shiftKey) redoP(); else undoP();
   });
+
+  // ---------- modulation cables ----------
+  // where a mod cable lands: the knob's dial (or a fader's middle)
+  function modPoint(id) {
+    const el = findCtl(id); if (!el || el.closest(".pb__win[hidden]")) return null;
+    const t = el.querySelector("svg") || el, r = t.getBoundingClientRect(), s = space.getBoundingClientRect();
+    return [r.left - s.left + r.width / 2, r.top - s.top + r.height / 2];
+  }
+  // points along the same curve the cable is drawn with
+  function curvePts([x1, y1], [x2, y2]) {
+    const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(x2 - x1) * 0.45)), sag = 40 + Math.abs(x2 - x1) * 0.06, c1 = Math.min(W - 4, x1 + dx), c2 = Math.max(4, x2 - dx), out = [];
+    for (let i = 0; i <= 24; i++) { const t = i / 24, u = 1 - t; out.push([u * u * u * x1 + 3 * u * u * t * c1 + 3 * u * t * t * c2 + t * t * t * x2, u * u * u * y1 + 3 * u * u * t * (y1 + sag) + 3 * u * t * t * (y2 + sag) + t * t * t * y2]); }
+    return out;
+  }
+  const modTarget = (t) => { const el = t && t.closest && t.closest("[data-ac-knob], [data-knob], [role=slider]"); return el && space.contains(el) && !el.closest(".pb__win-head, .pb__menu") ? el : null; };
+  function connectMod(from, id) {
+    if (modc.some(([f, i]) => f === from && i === id)) return;
+    remember(); modc.push([from, id]); patchSel.value = "custom"; apply();
+  }
+  function unmod(from, id) {
+    const i = modc.findIndex(([f, x]) => f === from && x === id); if (i < 0) return;
+    remember(); modc.splice(i, 1);
+    if (!modc.some(([, x]) => x === id)) restoreBase(id);
+    patchSel.value = "custom"; apply();
+  }
+  function startModCable(j, e) {
+    const from = jackName(j), a = jackPos(j); if (!a) return;
+    temp = { kind: "mod", a, b: ptr(e) }; space.classList.add("is-modpick"); draw();
+    const move = (ev) => { temp.b = ptr(ev); draw(); };
+    const up = (ev) => {
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
+      temp = null; space.classList.remove("is-modpick");
+      const el = modTarget(document.elementFromPoint(ev.clientX, ev.clientY));
+      if (el) connectMod(from, ctlId(el)); else draw();
+    };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+  }
+  // Pick a knob: the next click on a knob or fader connects; anywhere else lets go
+  let picking = null, swallowClick = false;
+  function startPick(from) { picking = from; space.classList.add("is-modpick"); }
+  function endPick() { picking = null; space.classList.remove("is-modpick"); }
+  space.addEventListener("pointerdown", (e) => {
+    if (!picking) return;
+    const el = modTarget(e.target);
+    e.preventDefault(); e.stopPropagation(); swallowClick = true;
+    if (el) connectMod(picking, ctlId(el));
+    endPick();
+  }, true);
+  space.addEventListener("click", (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && picking) endPick(); });
+  // the modulation clock: every source is read once a tick; several on one knob add up, around the value it was set to
+  const modBase = new Map(), modLast = new Map();
+  function restoreBase(id) {
+    const b = modBase.get(id), el = findCtl(id);
+    modBase.delete(id); modLast.delete(id);
+    if (b == null || !el) return;
+    if (el.matches("[role=slider]")) el.dispatchEvent(new CustomEvent("ac-set", { detail: b / 100 }));
+    else { const inp = el.querySelector("input[type=range]"); if (inp) { inp.value = b; inp.dispatchEvent(new Event("input", { bubbles: true })); } }
+  }
+  function applyMod(id, off) {
+    const el = findCtl(id); if (!el) return;
+    if (el.matches("[role=slider]")) {
+      const now = +el.getAttribute("aria-valuenow");
+      if (!modLast.has(id) || now !== modLast.get(id)) modBase.set(id, now); // moved by hand: the new centre
+      const v = Math.round(Math.max(0, Math.min(100, modBase.get(id) + off * 100)));
+      if (v !== now) el.dispatchEvent(new CustomEvent("ac-set", { detail: v / 100 }));
+      modLast.set(id, +el.getAttribute("aria-valuenow"));
+      return;
+    }
+    const inp = el.querySelector("input[type=range]"); if (!inp) return;
+    const lo = +inp.min || 0, hi = inp.max === "" ? 100 : +inp.max, stp = +inp.step || 1, now = +inp.value;
+    if (!modLast.has(id) || Math.abs(now - modLast.get(id)) > stp / 2) modBase.set(id, now);
+    const v = Math.round(Math.max(lo, Math.min(hi, modBase.get(id) + off * (hi - lo))) / stp) * stp;
+    if (v !== now) { inp.value = v; inp.dispatchEvent(new Event("input", { bubbles: true })); }
+    modLast.set(id, +inp.value);
+  }
+  setInterval(() => {
+    const now = performance.now(), cur = {};
+    for (const n of Object.keys(modSources)) if (wins[n] && !wins[n].hidden) cur[n] = modSources[n].value(now);
+    if (!modc.length) return;
+    const sum = new Map();
+    for (const [f, id] of modc) { if (!(f in cur)) continue; const s = modSources[f]; sum.set(id, (sum.get(id) || 0) + cur[f] * s.depth() * (s.uni ? 1 : 0.5)); }
+    for (const [id, off] of sum) applyMod(id, off);
+  }, 33);
+
+  // ---------- links: the patch (windows, cables, controls; not the tape) in the address ----------
+  const shareBtn = $("[data-pb-share]");
+  const b64u = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+  const unb64u = (t) => { const s = atob(t.replace(/-/g, "+").replace(/_/g, "/")), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; };
+  async function packLink(data) {
+    const raw = new TextEncoder().encode(JSON.stringify(data));
+    if (!window.CompressionStream) return "j" + b64u(raw);
+    const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+    return "z" + b64u(z);
+  }
+  async function unpackLink(s) {
+    const bytes = unb64u(s.slice(1));
+    const raw = s[0] === "z" ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer()) : bytes;
+    return JSON.parse(new TextDecoder().decode(raw));
+  }
+  shareBtn.addEventListener("click", async () => {
+    const url = `${location.origin}${location.pathname}#p=${await packLink(collect(false))}`;
+    try { await navigator.clipboard.writeText(url); shareBtn.classList.add("is-done"); shareBtn.title = "Link copied"; setTimeout(() => { shareBtn.classList.remove("is-done"); shareBtn.title = "Copy a link to this patch"; }, 1600); }
+    catch { prompt("Copy this link", url); }
+  });
+
+  // ---------- render: every module's output and the mix as WAVs, the MIDI as a file, in one zip ----------
+  const renderBtn = $("[data-pb-render]");
+  let rendering = null;
+  const safeName = (n) => n.replace(/[^\w\- ]+/g, "").trim() || "stem";
+  function wavBytes(chs, sr) {
+    const n = chs[0].length, ch = chs.length, v = new DataView(new ArrayBuffer(44 + n * ch * 2));
+    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    ws(0, "RIFF"); v.setUint32(4, 36 + n * ch * 2, true); ws(8, "WAVE"); ws(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); ws(36, "data"); v.setUint32(40, n * ch * 2, true);
+    for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, chs[c][i])) * 32767, true);
+    return new Uint8Array(v.buffer);
+  }
+  // a Standard MIDI File, one track per module that sent notes
+  function smf(bySrc, t0, bpm) {
+    const PPQ = 480, vlq = (n) => { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; };
+    const str = (s) => [...new TextEncoder().encode(s)];
+    const u32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+    const chunk = (id, data) => [...str(id), ...u32(data.length), ...data];
+    const tempo = Math.round(60000000 / bpm);
+    const tracks = [[0, 0xff, 0x51, 3, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255, 0, 0xff, 0x2f, 0]];
+    for (const [name, evs] of Object.entries(bySrc)) {
+      const d = [0, 0xff, 0x03, ...vlq(str(name).length), ...str(name)];
+      let last = 0;
+      for (const { msg, t } of evs) {
+        const tick = Math.max(0, Math.round(((t - t0) / 60000) * bpm * PPQ)), ch = Math.max(0, Math.min(15, (msg.ch || 1) - 1));
+        let ev = null;
+        if (msg.type === "on") ev = [0x90 | ch, msg.note & 127, (msg.vel || 100) & 127];
+        else if (msg.type === "off") ev = [0x80 | ch, msg.note & 127, 0];
+        else if (msg.type === "cc") ev = [0xb0 | ch, msg.cc & 127, msg.value & 127];
+        if (!ev) continue;
+        d.push(...vlq(tick - last), ...ev); last = tick;
+      }
+      d.push(0, 0xff, 0x2f, 0); tracks.push(d);
+    }
+    return new Uint8Array([...chunk("MThd", [0, 1, 0, tracks.length, (PPQ >> 8) & 255, PPQ & 255]), ...tracks.flatMap((t) => chunk("MTrk", t))]);
+  }
+  // a plain (stored) zip
+  function zip(files) {
+    const crcT = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+    const crc = (d) => { let c = 0xffffffff; for (let i = 0; i < d.length; i++) c = crcT[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const parts = [], central = []; let off = 0;
+    const h16 = (v, o, n) => v.setUint16(o, n, true), h32 = (v, o, n) => v.setUint32(o, n, true);
+    for (const f of files) {
+      const name = new TextEncoder().encode(f.name), c = crc(f.data), lh = new DataView(new ArrayBuffer(30));
+      h32(lh, 0, 0x04034b50); h16(lh, 4, 20); h32(lh, 14, c); h32(lh, 18, f.data.length); h32(lh, 22, f.data.length); h16(lh, 26, name.length);
+      parts.push(new Uint8Array(lh.buffer), name, f.data);
+      const ch = new DataView(new ArrayBuffer(46));
+      h32(ch, 0, 0x02014b50); h16(ch, 4, 20); h16(ch, 6, 20); h32(ch, 16, c); h32(ch, 20, f.data.length); h32(ch, 24, f.data.length); h16(ch, 28, name.length); h32(ch, 42, off);
+      central.push(new Uint8Array(ch.buffer), name);
+      off += 30 + name.length + f.data.length;
+    }
+    const size = central.reduce((s, b) => s + b.length, 0), end = new DataView(new ArrayBuffer(22));
+    h32(end, 0, 0x06054b50); h16(end, 8, files.length); h16(end, 10, files.length); h32(end, 12, size); h32(end, 16, off);
+    return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
+  }
+  renderBtn.addEventListener("click", async () => {
+    if (rendering) return finishRender();
+    await AudioCore.wake(); await tapeCapLoad(capBase());
+    const mute = ctx.createGain(); mute.gain.value = 0; mute.connect(ctx.destination);
+    const frame0 = Math.round((ctx.currentTime + 0.05) * ctx.sampleRate);
+    const grab = () => { const n = new AudioWorkletNode(ctx, "tape-cap", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] }), chunks = []; n.port.onmessage = (e) => chunks.push(e.data); n.port.postMessage(frame0); n.connect(mute); return { n, chunks }; };
+    const stems = {};
+    for (const name of AudioCore.modules()) { const m = AudioCore.module(name), w = winOf(name); if (!m || !m.out || (w && w.hidden)) continue; stems[name] = grab(); AudioCore.tap(name, stems[name].n); }
+    const mix = grab(); AudioCore.master().connect(mix.n);
+    const midiEv = [], off = AudioCore.onMidi((from, msg) => midiEv.push({ from, msg: { ...msg }, t: performance.now() }));
+    rendering = { stems, mix, midiEv, off, t0: performance.now() + 50, frame0, mute, bpm: AudioCore.transport().bpm };
+    renderBtn.setAttribute("aria-pressed", "true"); renderBtn.title = "Stop and save the stems";
+  });
+  async function finishRender() {
+    const R = rendering; rendering = null;
+    renderBtn.setAttribute("aria-pressed", "false"); renderBtn.title = "Render stems";
+    const end = Math.round(ctx.currentTime * ctx.sampleRate), all = [["Mix", R.mix], ...Object.entries(R.stems)];
+    for (const [, s] of all) s.n.port.postMessage(Infinity);
+    R.off();
+    await new Promise((r) => setTimeout(r, 160));
+    for (const name of Object.keys(R.stems)) AudioCore.untap(name, R.stems[name].n);
+    try { AudioCore.master().disconnect(R.mix.n); } catch {}
+    const n = end - R.frame0; if (n <= 0) return;
+    const files = [];
+    for (const [name, s] of all) {
+      const l = new Float32Array(n), r = new Float32Array(n); let pk = 0;
+      for (const c of s.chunks) { const o = c.t - R.frame0; for (let i = 0; i < c.l.length; i++) { const j = o + i; if (j >= 0 && j < n) { l[j] = c.l[i]; r[j] = c.r[i]; pk = Math.max(pk, Math.abs(c.l[i]), Math.abs(c.r[i])); } } }
+      s.n.disconnect();
+      if (pk < 1e-4 && name !== "Mix") continue; // silent stems are left out
+      files.push({ name: `${safeName(name)}.wav`, data: wavBytes([l, r], ctx.sampleRate) });
+    }
+    const bySrc = {};
+    for (const e of R.midiEv) (bySrc[e.from] = bySrc[e.from] || []).push(e);
+    if (Object.keys(bySrc).length) files.push({ name: "MIDI.mid", data: smf(bySrc, R.t0, R.bpm) });
+    R.mute.disconnect();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(zip(files)); a.download = "Patchy Lab render.zip"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
 
   // ---------- start ----------
   $$(".pb__space > [data-pb-win]").forEach((w) => { baseNames.add(w.dataset.pbWin); setupWindow(w.dataset.pbWin, w); });
@@ -1018,6 +1418,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     fill(sel);
     load(cur && Array.isArray(cur.cables) ? cur : BUILT["Sequenced Resynth"], false);
     fillAdd();
-    booting = false;
+    // a shared link opens its patch (then the address goes back to normal)
+    const link = location.hash.match(/^#p=([zj][\w-]+)$/);
+    if (link) unpackLink(link[1]).then((d) => { applySession(d); history.replaceState(null, "", location.pathname + location.search); fill("custom"); }).catch(() => {}).finally(() => { booting = false; });
+    else booting = false;
   }));
 });

@@ -1871,6 +1871,9 @@ function initResynth(root, NAME = "Resynth") {
   }
   function frame() {
     requestAnimationFrame(frame);
+    if (AudioCore.idle(root)) return;
+    const still = !drawing && !(meter && meter.amps && meter.amps.some((a) => a > 0)) && shown.every((v) => v < 0.002) && lvl[0] < 0.002 && lvl[1] < 0.002 && hold[0] < 0.002 && hold[1] < 0.002;
+    if (AudioCore.resting(root, still)) return;
     drawMeter();
     fit(barsCanvas);
     const b = barsCanvas.getContext("2d"), W = barsCanvas.width, H = barsCanvas.height;

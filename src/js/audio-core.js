@@ -8,7 +8,7 @@
 // { type: "off", note }.
 const AudioCore = (() => {
   let ctx = null, master = null, cables = null, midiCables = [];
-  const mods = new Map(), listeners = new Set(), tListeners = new Set();
+  const mods = new Map(), listeners = new Set(), tListeners = new Set(), midiListeners = new Set(), taps = new Map();
   const notify = () => listeners.forEach((f) => f());
   // transport: tempo and play state shared by everything that steps in time
   const transport = { bpm: 110, playing: false, start: 0 };
@@ -26,6 +26,26 @@ const AudioCore = (() => {
       if (c.state === "suspended") await c.resume();
       return c;
     },
+    // size a canvas to its box (x2) only when that changes: setting the size, even to the same value, starts it over
+    fit(c) {
+      const W = Math.round(c.clientWidth * 2), H = Math.round(c.clientHeight * 2);
+      if (c.width !== W) c.width = W;
+      if (c.height !== H) c.height = H;
+      return [W, H];
+    },
+    // still and silent: redraw only every 12th frame. resting(key, still) is true when this frame can be skipped
+    resting(key, still) {
+      const r = (this._rest = this._rest || new Map());
+      if (!still) { r.set(key, 0); return false; }
+      const n = (r.get(key) || 0) + 1; r.set(key, n);
+      return n > 1 && n % 12 !== 0;
+    },
+    // drawing can rest: the tab is hidden, or the element's window is closed, folded or off screen
+    idle(el) {
+      if (document.hidden) return true;
+      const w = el && el.closest && el.closest(".pb__win");
+      return !!(w && (w.hidden || w.classList.contains("is-folded") || w.classList.contains("is-off")));
+    },
     // module types the patch bay can make more of: init(root, name) builds one on fresh markup
     types: {},
     defineType(type, init) { this.types[type] = init; },
@@ -42,10 +62,15 @@ const AudioCore = (() => {
     },
     cables() { return cables; },
     midiCables() { return midiCables; },
+    // listen to a module's output without being a cable (recording stems); kept through re-patching
+    tap(name, node) { let s = taps.get(name); if (!s) taps.set(name, (s = new Set())); s.add(node); const m = mods.get(name); if (m && m.out) m.out.connect(node); },
+    untap(name, node) { const s = taps.get(name); if (s) s.delete(node); const m = mods.get(name); if (m && m.out) { try { m.out.disconnect(node); } catch {} } },
+    onMidi(f) { midiListeners.add(f); return () => midiListeners.delete(f); },
     route() {
       for (const [name, m] of mods) {
         if (!m.out) continue;
         try { m.out.disconnect(); } catch {}
+        const tp = taps.get(name); if (tp) for (const n of tp) m.out.connect(n);
         if (!cables) { m.out.connect(this.master()); continue; }
         for (const [from, to] of cables) {
           if (from !== name) continue;
@@ -56,6 +81,7 @@ const AudioCore = (() => {
     },
     // send a MIDI message from a module along its MIDI cables
     midi(from, msg) {
+      midiListeners.forEach((f) => f(from, msg));
       for (const [f, to] of midiCables) {
         if (f !== from) continue;
         const m = mods.get(to);

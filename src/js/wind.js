@@ -89,6 +89,7 @@ function initWind(root, NAME = "Wind Generator") {
   function frameLoop(now) {
     requestAnimationFrame(frameLoop);
     if (nodes && on) { stepTurbulence(now); apply(); }
+    if (AudioCore.idle(root)) return; // the sound keeps drifting; only the drawing rests
     // levels
     if (nodes) [nodes.mL, nodes.mR].forEach((a, c) => {
       a.getFloatTimeDomainData(td);
@@ -104,8 +105,9 @@ function initWind(root, NAME = "Wind Generator") {
     const target = nodes && on ? 0.15 + 1.6 * Math.max(lv[0], lv[1]) : 0;
     spin += (target - spin) * 0.05;
     frame = (frame + spin) % FRAMES;
+    if (AudioCore.resting(root, spin < 0.001 && lv[0] < 0.002 && lv[1] < 0.002)) return;
     if (strip.complete && strip.naturalWidth) {
-      const fh = strip.naturalHeight / FRAMES, W = fan.width = fan.clientWidth * 2, H = fan.height = fan.clientHeight * 2;
+      const fh = strip.naturalHeight / FRAMES, [W, H] = AudioCore.fit(fan);
       const s = Math.min(W / strip.naturalWidth, H / fh), w = strip.naturalWidth * s, h = fh * s;
       fg.fillStyle = "#000"; fg.fillRect(0, 0, W, H);
       fg.drawImage(strip, 0, Math.floor(frame) * fh, strip.naturalWidth, fh, (W - w) / 2, (H - h) / 2, w, h);
