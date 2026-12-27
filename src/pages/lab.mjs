@@ -7,7 +7,7 @@ import { synthSection, windSection, roomverbSection } from "./music.mjs";
 // Lab: everything that runs in the browser (instruments, effects, games), gathered from the
 // other sections. An item shows up here if its page has one built in.
 const LABEL = { synth: "Instrument", wind: "Instrument", roomverb: "Effect", game: "Game" };
-const kindOf = (i) => (i.synth ? "synth" : i.roomverb ? "roomverb" : i.wind ? "wind" : i.game ? "game" : null);
+const kindOf = (i) => (i.synth ? "synth" : i.roomverb ? "roomverb" : i.wind ? "wind" : i.patch ? "patch" : i.game ? "game" : null);
 export const labItems = (items) =>
   items.filter((i) => kindOf(i) && i.hasPage).sort((a, b) => (a.labOrder ?? 99) - (b.labOrder ?? 99) || a.title.localeCompare(b.title));
 
@@ -15,7 +15,7 @@ function tile(item) {
   return html`<li class="lab-tile">
     <a class="lab-tile__media" href="${url(item.url)}" tabindex="-1" aria-hidden="true">${item.cover ? picture(item.cover, { sizes: "(max-width: 760px) 100vw, 50vw", alt: "" }) : ""}</a>
     <div class="lab-tile__body">
-      <span class="lab-tile__kind mono">${LABEL[kindOf(item)]}</span>
+      <span class="lab-tile__kind mono">${item.labKind || LABEL[kindOf(item)]}</span>
       <a class="lab-tile__title" href="${url(item.url)}">${item.title}</a>
       <a class="more mono" href="${url(item.url)}">Open ${arrow}</a>
     </div>
@@ -198,12 +198,11 @@ const MODULES = {
 };
 const modWin = (type, name = type) => win(name, { type, ...MODULES[type], body: MODULES[type].body(name) });
 
-export function patchBayPage(ctx) {
-  const { site } = ctx;
-  const body = html`
-${pageHead({ title: "Patchy Lab" })}
-<div class="wrap-wide pb-page">
-  <section class="pb" data-patchbay aria-label="Patchy Lab">
+// The patcher, as on /lab/patch-bay/ (all windows) or embedded on a module's own page: a few windows, its own
+// starting patch (def) and its own saved layout (key)
+export function patchLab({ key = "", def = null, windows = null } = {}) {
+  const full = !windows, has = (n) => full || windows.includes(n);
+  return html`  <section class="pb" data-patchbay aria-label="Patchy Lab"${key ? html` data-pb-key="${key}"` : ""}${def ? html` data-pb-default="${JSON.stringify(def)}"` : ""}>
     <div class="pb__bar">
       <span class="pb__name">Patchy Lab</span>
       <select class="rv__select pb__patch" data-pb-patch aria-label="Patch"></select>
@@ -226,19 +225,20 @@ ${pageHead({ title: "Patchy Lab" })}
   <div class="pb__space" data-pb-space data-dsp="${url("/dsp/")}">
     <svg class="pb__cables" data-pb-cables aria-hidden="true"></svg>
     <svg class="pb__cables pb__cables--top" data-pb-cables-top aria-hidden="true"></svg>
-    ${modWin("Sequencer")}
-    ${win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
-    ${modWin("Master")}
-    ${modWin("Audio In")}
-    ${modWin("LFO")}
-    ${modWin("Delay")}
-    ${modWin("Filter")}
-    ${modWin("Resynth")}
-    ${modWin("Wind Generator")}
-    ${modWin("Roomverb")}
-    ${modWin("Multitrack")}
-    ${win("MIDI In", { outs: ["midi"], util: true, body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiin aria-label="MIDI input device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiin-act></i></div>` })}
-    ${win("MIDI Out", { ins: ["midi"], util: true, body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiout aria-label="MIDI output device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiout-act></i></div>` })}
+    ${has("Sequencer") ? modWin("Sequencer") : ""}
+    ${!has("AV Color") ? "" : win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
+    ${has("Master") ? modWin("Master") : ""}
+    ${has("Audio In") ? modWin("Audio In") : ""}
+    ${has("LFO") ? modWin("LFO") : ""}
+    ${has("Delay") ? modWin("Delay") : ""}
+    ${has("Filter") ? modWin("Filter") : ""}
+    ${has("Resynth") ? modWin("Resynth") : ""}
+    ${has("Wind Generator") ? modWin("Wind Generator") : ""}
+    ${has("Roomverb") ? modWin("Roomverb") : ""}
+    ${has("Multitrack") ? modWin("Multitrack") : ""}
+    ${full ? "" : windows.filter((n) => MODULES[n] && !["Sequencer", "Master", "Audio In", "LFO", "Delay", "Filter", "Resynth", "Wind Generator", "Roomverb", "Multitrack"].includes(n)).map((n) => modWin(n))}
+    ${!full ? "" : win("MIDI In", { outs: ["midi"], util: true, body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiin aria-label="MIDI input device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiin-act></i></div>` })}
+    ${!full ? "" : win("MIDI Out", { ins: ["midi"], util: true, body: html`<div class="pb__midi"><select class="rv__select" data-pb-midiout aria-label="MIDI output device"><option value="">Choose a device\u2026</option></select><i class="pb__act" data-pb-midiout-act></i></div>` })}
     ${win("Output", { ins: ["audio"], closable: false, util: true, body: html`<div class="pb__out">
       <div class="mt__slot pb__oslot" data-pb-ofader tabindex="0" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80"><i class="mt__cap"></i></div>
       <canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas>
@@ -249,6 +249,15 @@ ${pageHead({ title: "Patchy Lab" })}
     </div>` })}
   </div>
   ${Object.keys(MODULES).map((t) => html`<template data-pb-tpl="${t}">${modWin(t, "__PBNAME__")}</template>`)}
+`;
+}
+
+export function patchBayPage(ctx) {
+  const { site } = ctx;
+  const body = html`
+${pageHead({ title: "Patchy Lab" })}
+<div class="wrap-wide pb-page">
+  ${patchLab()}
 </div>`;
   return { path: "/lab/patch-bay/", section: "lab", theme: "dark", title: "Patchy Lab", description: `${site.name}'s browser instruments and effects, patched together.`, body };
 }

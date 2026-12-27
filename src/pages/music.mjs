@@ -1,4 +1,5 @@
 import { html, md, isTodo } from "../../scripts/lib/html.mjs";
+import { patchLab } from "./lab.mjs";
 import { url } from "../../scripts/lib/paths.mjs";
 import { audioPlayer, comparisonTable, videoEmbed, embed, picture, zoomable } from "../components/media.mjs";
 import { pageHead, breadcrumbs, specList, linkList, credits, prevNext, arrow } from "../components/ui.mjs";
@@ -357,6 +358,7 @@ export function musicItem(ctx, item) {
   ${item.synth ? synthSection() : ""}
   ${item.wind ? windSection() : ""}
   ${item.roomverb ? roomverbSection() : ""}
+  ${item.patch ? html`<div class="item__patch">${patchLab(item.patch)}</div>` : ""}
   <div class="item__grid">
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}

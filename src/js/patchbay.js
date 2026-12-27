@@ -15,7 +15,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const $$ = (s) => [...document.querySelectorAll(s)];
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
-  const LKEY = "patchbay-layout-3", CKEY = "patchbay-current", SKEY = "patchbay-settings";
+  // an embedded patcher (a module's own page) keeps its own layout and patch; settings are shared
+  const KP = bar.dataset.pbKey ? `pb-${bar.dataset.pbKey}:` : "";
+  const LKEY = KP + "patchbay-layout-3", CKEY = KP + "patchbay-current", SKEY = "patchbay-settings";
   const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
@@ -662,11 +664,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   AudioCore.defineType("Filter", initFilter);
   AudioCore.defineType("Tape Loop", initTapeLoop);
   AudioCore.defineType("Bounce", initBounce);
-  initAudioIn($("[data-pb-win='Audio In']"), "Audio In");
-  initDelay($("[data-pb-win='Delay']"), "Delay");
-  initMaster($("[data-pb-win='Master']"), "Master");
-  initLFO($("[data-pb-win='LFO']"), "LFO");
-  initFilter($("[data-pb-win='Filter']"), "Filter");
+  // the windows on the page from the start (an embedded patcher may have only some of them)
+  [["Audio In", initAudioIn], ["Delay", initDelay], ["Master", initMaster], ["LFO", initLFO], ["Filter", initFilter]].forEach(([n, f]) => { const w = $(`.pb__space > [data-pb-win='${n}']`); if (w) f(w, n); });
+  for (const n of ["Tape Loop", "Bounce"]) { const w = $(`.pb__space > [data-pb-win='${n}']`); if (w && AudioCore.types[n]) AudioCore.types[n](w, n); }
   // Output: a fader for the master and a stereo meter
   const mSplit = ctx.createChannelSplitter(2), meterLR = [ctx.createAnalyser(), ctx.createAnalyser()];
   meterLR.forEach((a, i) => { a.fftSize = 1024; mSplit.connect(a, i); }); AudioCore.post().connect(mSplit);
@@ -696,7 +696,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
 
   // ---------- hardware MIDI: a keyboard or controller in, a synth or DAW out ----------
-  const inSel = $("[data-pb-midiin]"), outSel = $("[data-pb-midiout]"), inAct = $("[data-pb-midiin-act]"), outAct = $("[data-pb-midiout-act]");
+  const dummySel = () => { const s = document.createElement("select"); s.append(new Option("", "")); return s; };
+  const inSel = $("[data-pb-midiin]") || dummySel(), outSel = $("[data-pb-midiout]") || dummySel(), inAct = $("[data-pb-midiin-act]") || document.createElement("i"), outAct = $("[data-pb-midiout-act]") || document.createElement("i");
   let access = null, hwIn = null, hwOut = null;
   const flash = (el) => { el.classList.add("is-on"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("is-on"), 120); };
   async function midiAccess() {
@@ -1427,6 +1428,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     "Bouncing balls": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Bounce"], ["Bounce", "Roomverb"], ["Roomverb", "Master"]], midi: [["AV Color", "Resynth"]], knobs: { Bounce: { "bn-drop": 62, "bn-mix": 45 } } },
     "Record everything": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Master"], ["Roomverb", "Multitrack"]], midi: [["Sequencer", "Resynth"]] },
   };
+  // an embedded patcher starts from its page's own patch, and offers that instead of the Lab's
+  const FIRST = (() => { if (!bar.dataset.pbDefault) return "Sequenced Resynth"; let d = null; try { d = JSON.parse(bar.dataset.pbDefault); } catch {} if (!d) return "Sequenced Resynth"; for (const k of Object.keys(BUILT)) delete BUILT[k]; BUILT[d.name || "Default"] = d; return d.name || "Default"; })();
   const patchSel = $("[data-pb-patch]");
   let mine = [];
   try { mine = JSON.parse(localStorage.getItem("patchbay-patches") || "[]"); } catch {}
@@ -1484,7 +1487,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     } else if (v === "delete" && cur.startsWith("u:")) {
       if (!confirm(`Delete the patch "${cur.slice(2)}"?`)) return;
       sDel(cur.slice(2));
-      mine = mine.filter((x) => x.name !== cur.slice(2)); localStorage.setItem("patchbay-patches", JSON.stringify(mine)); fill("b:Sequenced Resynth");
+      mine = mine.filter((x) => x.name !== cur.slice(2)); localStorage.setItem("patchbay-patches", JSON.stringify(mine)); fill("b:" + FIRST);
     }
   });
 
@@ -2122,9 +2125,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // lay out once the panels inside have their sizes, then put back the patch as it was left
   requestAnimationFrame(() => requestAnimationFrame(() => {
     restoreLayout();
-    const sel = cur && cur.sel && (cur.sel === "custom" || cur.sel.startsWith("b:") && BUILT[cur.sel.slice(2)] || cur.sel.startsWith("u:")) ? cur.sel : "b:Sequenced Resynth";
+    const sel = cur && cur.sel && (cur.sel === "custom" || cur.sel.startsWith("b:") && BUILT[cur.sel.slice(2)] || cur.sel.startsWith("u:")) ? cur.sel : "b:" + FIRST;
     fill(sel);
-    load(cur && Array.isArray(cur.cables) ? cur : BUILT["Sequenced Resynth"], false);
+    load(cur && Array.isArray(cur.cables) ? cur : BUILT[FIRST], false);
     fillAdd();
     // a shared link opens its patch (then the address goes back to normal)
     const link = location.hash.match(/^#p=([zj][\w-]+)$/);
