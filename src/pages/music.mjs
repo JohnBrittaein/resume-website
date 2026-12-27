@@ -148,6 +148,7 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
         <button class="rv__tool" type="button" data-rv-tool="wall" aria-pressed="false" title="Add a wall: click a wall and pull out a corner"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16V4h7"/><path d="M10 4l6 6"/><rect x="14" y="8.5" width="3.5" height="3.5"/></svg></button>
         <button class="rv__tool" type="button" data-rv-tool="object" aria-pressed="false" title="Draw an object: drag a box"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7l6-3 6 3v7l-6 3-6-3z"/><path d="M4 7l6 3 6-3M10 10v7"/></svg></button>
         <button class="rv__tool" type="button" data-rv-tool="paint" aria-pressed="false" title="Paint a material onto a wall, the floor or an object"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 9l6-6 6 6-6 6z"/><path d="M15.5 12.5c0 1.5 1 2.2 1 3.2a1 1 0 0 1-2 0c0-1 1-1.7 1-3.2z"/></svg></button>
+        <button class="rv__tool" type="button" data-rv-undo title="Undo" aria-label="Undo" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
         <span class="rv__swatches" data-rv-swatches hidden></span>
       </div>
       <div class="rv__objbar" data-rv-objbar hidden>

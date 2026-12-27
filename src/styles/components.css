@@ -2028,3 +2028,17 @@
 .pb__phos { display: flex; justify-content: space-between; padding: 0.15rem 0.1rem; }
 .pb__phos button { width: 1.05rem; height: 1.05rem; padding: 0; border: 1px solid #000; border-radius: 50%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--ph) 55%, #fff), var(--ph) 45%, color-mix(in srgb, var(--ph) 40%, #000)); opacity: 0.45; cursor: pointer; }
 .pb__phos button[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 8px var(--ph); }
+/* the scope: the tube on top, a front-panel strip below */
+.pb__win .pb__scope { grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+.pb__crt .pb__scope-view { height: 10.5rem; }
+.pb__scope-strip { position: relative; display: flex; align-items: center; gap: 0.7rem; padding: 0.15rem 0.1rem 0; }
+.pb__scope-strip .pb__keys { flex: 0 0 auto; grid-template-columns: repeat(4, 1.85rem); }
+.pb__scope-strip .pb__phos { gap: 0.35rem; }
+.pb__scope-strip .pb__knobs { flex: 0 0 auto; gap: 0.3rem; margin-left: auto; }
+.pb__scope-strip .pb__knob { flex-direction: row; }
+.pb__scope-strip .pb__knob svg { width: 2.1rem; height: 2.1rem; }
+.pb__probe--quiet { width: auto; max-width: 5.5rem; padding: 0.15rem 0.2rem; border: 0; background: none; box-shadow: none; color: #6a6a72; font-size: 0.55rem; }
+.pb__probe--quiet svg { width: 0.75rem; height: 0.75rem; stroke: #6a6a72; }
+.pb__probe--quiet:hover { color: #d8d2c0; }
+.pb__scope-strip .pb__srcpop { top: auto; bottom: 1.8rem; left: auto; right: 0; width: 11rem; }
+.rv__tool:disabled { opacity: 0.35; cursor: default; }

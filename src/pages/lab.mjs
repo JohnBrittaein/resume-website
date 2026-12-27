@@ -152,9 +152,7 @@ const lfoBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data
 const envBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data-mod-view aria-hidden="true"></canvas><div class="pb__knobs">${pbknob("env-a", "Attack", 10)}${pbknob("env-d", "Decay", 35)}${pbknob("env-s", "Sustain", 60)}${pbknob("env-r", "Release", 40)}${pbknob("env-depth", "Depth", 80)}</div></div>`;
 const scopeBody = () => html`<div class="pb__scope">
     <div class="pb__crt"><canvas class="pb__scope-view" data-scope aria-hidden="true"></canvas></div>
-    <div class="pb__scope-side">
-      <button class="pb__probe" type="button" data-scope-src title="What the scope shows" aria-haspopup="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l5-5"/><path d="M7 9.5l3.5 3.5 6-6-3.5-3.5z"/></svg><span data-scope-srcname>Input</span></button>
-      <div class="pb__srcpop" data-scope-pop hidden></div>
+    <div class="pb__scope-strip">
       <div class="pb__keys" data-scope-mode role="group" aria-label="Display">
         <button type="button" data-v="wave" aria-pressed="true" title="Wave" aria-label="Wave"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10c2-6 4-6 6 0s4 6 6 0 3-4 4-3"/></svg></button>
         <button type="button" data-v="dual" aria-pressed="false" title="Left and right" aria-label="Left and right"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6c2-3 3.5-3 5 0s3.5 3 5 0 3.5-3 6 0"/><path d="M2 14c2-3 3.5-3 5 0s3.5 3 5 0 3.5-3 6 0"/></svg></button>
@@ -169,6 +167,8 @@ const scopeBody = () => html`<div class="pb__scope">
         <button type="button" data-v="rose" aria-pressed="false" title="Rose" aria-label="Rose" style="--ph: #ff6996"></button>
       </div>
       <div class="pb__knobs">${pbknob("scope-time", "Time", 45)}${pbknob("scope-gain", "Gain", 50)}</div>
+      <button class="pb__probe pb__probe--quiet" type="button" data-scope-src title="What the scope shows" aria-haspopup="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l5-5"/><path d="M7 9.5l3.5 3.5 6-6-3.5-3.5z"/></svg><span data-scope-srcname>Input</span></button>
+      <div class="pb__srcpop" data-scope-pop hidden></div>
     </div>
   </div>`;
 const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-mix", "Mix", 35)}</div>`;

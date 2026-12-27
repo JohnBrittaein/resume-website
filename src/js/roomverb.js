@@ -5,7 +5,7 @@
 // response replaces the old one with a crossfade when it arrives.
 // Tools on the plan: move things, add walls (pull a corner out of a wall), draw objects, paint materials
 // onto single walls, the floor or objects. Speakers: one, or a left and right pair; mics: a pair at the
-// listener, or a left and right mic placed anywhere.
+// listener, or a left and right mic placed anywhere. Undo steps back through all of it.
 function initRoomverb(root, NAME = "Roomverb") {
   const base = root.dataset.roomverb;
   const $ = (s) => root.querySelector(s);
@@ -201,8 +201,34 @@ function initRoomverb(root, NAME = "Roomverb") {
   const matSel = { walls: $("[data-rv-mat='walls']"), floor: $("[data-rv-mat='floor']"), ceiling: $("[data-rv-mat='ceiling']") };
   Object.entries(matSel).forEach(([k, sel]) => {
     sel.replaceChildren(...MATERIALS.map((m) => new Option(m, m)));
-    sel.addEventListener("change", () => { room[k] = sel.value; if (k === "walls") room.wallMats = []; drawPlan(); request(); });
+    sel.addEventListener("change", () => { remember(); room[k] = sel.value; if (k === "walls") room.wallMats = []; drawPlan(); request(); });
   });
+  // ---------- undo ----------
+  const past = [], undoBtn = $("[data-rv-undo]");
+  let restoring = false, here = false;
+  const snapR = () => JSON.stringify({ room, src, lis, srcL, srcR, micL, micR, spk, mic });
+  function remember() {
+    if (restoring || !room) return;
+    const st = snapR(); if (past[past.length - 1] === st) return;
+    past.push(st); if (past.length > 80) past.shift(); undoBtn.disabled = false;
+  }
+  function undo() {
+    if (!past.length) return;
+    restoring = true;
+    const st = JSON.parse(past.pop());
+    room = st.room; src = st.src; lis = st.lis; srcL = st.srcL; srcR = st.srcR; micL = st.micL; micR = st.micR;
+    sel = null; showObj();
+    Object.entries(matSel).forEach(([k, el]) => { el.value = room[k]; });
+    heightK.set(hToKnob(room.h)); furnK.set(room.furn);
+    setSpk(st.spk); setMic(st.mic);
+    fit = null; paths = quickPaths(); showDirect(); drawPlan(); request();
+    restoring = false; undoBtn.disabled = !past.length;
+  }
+  undoBtn.addEventListener("click", undo);
+  document.addEventListener("pointerdown", (e) => { here = root.contains(e.target); }, true);
+  document.addEventListener("keydown", (e) => { if (here && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); undo(); } });
+  // the knobs: one step for each turn
+  ["height", "furn"].forEach((k) => $(`[data-rv-knob='${k}'] svg`).addEventListener("pointerdown", remember, true));
   const segSet = (el, v) => el.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
   var micSel = $("[data-rv-mic]"), spkSel = $("[data-rv-spk]");
   function setSpk(v) {
@@ -215,8 +241,8 @@ function initRoomverb(root, NAME = "Roomverb") {
     if (v === "split" && (!micL || !micR)) { const S = srcL && srcR && spk === "stereo" ? mid([srcL, srcR]) : src, face = Math.atan2(S[1] - lis[1], S[0] - lis[0]); [micL, micR] = pairAt(lis, face, 1.4); }
     keepInside(); paths = quickPaths(); showDirect(); drawPlan();
   }
-  spkSel.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setSpk(b.dataset.v); request(); } });
-  micSel.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setMic(b.dataset.v); request(); } });
+  spkSel.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== spk) { remember(); setSpk(b.dataset.v); request(); } });
+  micSel.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== mic) { remember(); setMic(b.dataset.v); request(); } });
   // ---------- presets: the built-in rooms and your own (saved in this browser, or as a file) ----------
   function loadRoom(name) {
     const r = ROOMS[name];
@@ -259,6 +285,7 @@ function initRoomverb(root, NAME = "Roomverb") {
   const storeMine = () => localStorage.setItem("roomverb-presets", JSON.stringify(mine));
   presetSel.addEventListener("change", () => {
     const v = presetSel.value, cur = presetSel.dataset.current || "b:Living room";
+    if (v.startsWith("b:") || v.startsWith("u:")) remember();
     if (v.startsWith("b:")) { loadRoom(v.slice(2)); fillPresets(v); return; }
     if (v.startsWith("u:")) { const p = mine.find((x) => x.name === v.slice(2)); if (p) applyPreset(p); fillPresets(v); return; }
     presetSel.value = cur;
@@ -464,7 +491,8 @@ function initRoomverb(root, NAME = "Roomverb") {
     objH.max = String(Math.max(0.5, Math.min(room.h, 12))); objH.value = String(o.h); objHv.textContent = `${o.h.toFixed(1)} m`;
   }
   objH.addEventListener("input", () => { const o = room.objects[sel]; if (!o) return; o.h = +objH.value; objHv.textContent = `${o.h.toFixed(1)} m`; drawPlan(); soon(); });
-  $("[data-rv-objdel]").addEventListener("click", () => { if (sel == null) return; room.objects.splice(sel, 1); sel = null; showObj(); redraw(); request(); });
+  objH.addEventListener("pointerdown", remember);
+  $("[data-rv-objdel]").addEventListener("click", () => { if (sel == null) return; remember(); room.objects.splice(sel, 1); sel = null; showObj(); redraw(); request(); });
   // tools and the paint swatches
   const swatches = $("[data-rv-swatches]");
   swatches.replaceChildren(...MATERIALS.map((name) => { const b = document.createElement("button"); b.type = "button"; b.className = "rv__swatch"; b.title = name; b.setAttribute("aria-label", name); b.dataset.mat = name; b.style.setProperty("--sw", look(name).c); b.setAttribute("aria-pressed", String(name === paint)); return b; }));
@@ -479,12 +507,14 @@ function initRoomverb(root, NAME = "Roomverb") {
   plan.addEventListener("pointerdown", (e) => {
     const [x, y] = pos(e), hit = pick(x, y), m = snap(toM(x, y));
     if (e.button === 2) {
+      if ((hit && hit.kind === "pt" && room.pts.length > 3) || (hit && hit.kind === "obj")) remember();
       if (hit && hit.kind === "pt" && room.pts.length > 3) { room.pts.splice(hit.i, 1); if (room.wallMats) room.wallMats.splice(hit.i, 1); keepInside(); redraw(); request(); }
       else if (hit && hit.kind === "obj") { room.objects.splice(hit.o, 1); sel = null; showObj(); redraw(); request(); }
       return;
     }
     if (tool === "paint") {
-      if (!hit) return;
+      if (!hit || !["wall", "obj", "floor"].includes(hit.kind)) return;
+      remember();
       if (hit.kind === "wall") { room.wallMats = room.wallMats || []; room.wallMats[hit.i] = paint; }
       else if (hit.kind === "obj") { room.objects[hit.o].mat = paint; if (sel === hit.o) showObj(); }
       else if (hit.kind === "floor") { room.floor = paint; matSel.floor.value = paint; }
@@ -493,16 +523,19 @@ function initRoomverb(root, NAME = "Roomverb") {
     }
     if (tool === "object") {
       if (!inside(room.pts, m[0], m[1])) return;
+      remember();
       room.objects.push({ pts: [m.slice(), m.slice(), m.slice(), m.slice()], h: 1, mat: paint });
       sel = room.objects.length - 1; plan.setPointerCapture(e.pointerId); drag = { kind: "new", a: m }; showObj(); return;
     }
     if (tool === "wall" && hit && hit.kind === "wall") {
       // a new corner in the wall, pulled out as it is dragged: two walls where there was one
+      remember();
       room.pts.splice(hit.i + 1, 0, m.slice());
       if (room.wallMats && room.wallMats.length) room.wallMats.splice(hit.i + 1, 0, room.wallMats[hit.i] || null);
       plan.setPointerCapture(e.pointerId); drag = { kind: "pt", i: hit.i + 1 }; redraw(); return;
     }
     if (!hit || hit.kind === "floor" || hit.kind === "wall") { if (sel != null) { sel = null; showObj(); drawPlan(); } return; }
+    remember();
     if (hit.kind === "obj") { sel = hit.o; showObj(); drag = { kind: "obj", o: hit.o, from: m, orig: room.objects[hit.o].pts.map((q) => q.slice()) }; }
     else drag = hit;
     plan.setPointerCapture(e.pointerId);
@@ -538,15 +571,16 @@ function initRoomverb(root, NAME = "Roomverb") {
       if (Math.max(...xs) - Math.min(...xs) < 0.2 || Math.max(...ys) - Math.min(...ys) < 0.2) { room.objects.splice(sel, 1); sel = null; }
       showObj();
     }
-    drag = null; fit = null; redraw(); request();
+    drag = null; fit = null; redraw();
+    if (past.length && past[past.length - 1] === snapR()) { past.pop(); undoBtn.disabled = !past.length; } else request();
   }));
   plan.addEventListener("contextmenu", (e) => e.preventDefault());
   plan.addEventListener("dblclick", (e) => {
     if (tool !== "move") return;
     const [x, y] = pos(e), best = wallAt(x, y);
-    if (best >= 0) { room.pts.splice(best + 1, 0, snap(toM(x, y))); if (room.wallMats && room.wallMats.length) room.wallMats.splice(best + 1, 0, room.wallMats[best] || null); redraw(); request(); }
+    if (best >= 0) { remember(); room.pts.splice(best + 1, 0, snap(toM(x, y))); if (room.wallMats && room.wallMats.length) room.wallMats.splice(best + 1, 0, room.wallMats[best] || null); redraw(); request(); }
   });
-  root.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && sel != null && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); room.objects.splice(sel, 1); sel = null; showObj(); redraw(); request(); } });
+  root.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && sel != null && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); remember(); room.objects.splice(sel, 1); sel = null; showObj(); redraw(); request(); } });
   plan.tabIndex = 0;
   function keepInside() {
     const c = centroid(room.pts), inR = (p) => p && inside(room.pts, p[0], p[1]);
