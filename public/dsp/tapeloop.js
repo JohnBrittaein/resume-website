@@ -41,7 +41,7 @@ class TapeLoop extends AudioWorkletProcessor {
     const inp = inputs[0], out = outputs[0], L = out[0], R = out[1] || out[0], n = L.length, sr = sampleRate;
     const kLen = 1 / (0.25 * sr), kWear = 1 / (15 * sr), kG = 1 / (0.01 * sr);
     const nOn = this.heads.reduce((s, h) => s + (h.on ? 1 : 0), 0);
-    const fbScale = this.fb / Math.max(1, Math.sqrt(nOn));
+    const headScale = 1 / Math.max(1, Math.sqrt(nOn)), fbScale = this.fb * headScale; // more heads, each a little quieter
     for (let s = 0; s < n; s++) {
       let x = 0;
       if (inp && inp.length) { for (let c = 0; c < inp.length; c++) x += inp[c][s]; x /= inp.length; }
@@ -80,7 +80,7 @@ class TapeLoop extends AudioWorkletProcessor {
       const hiss = (Math.random() * 2 - 1) * wr * 0.004 * Math.min(1, this.env * 8);
       const wv = x + f + hiss;
       this.buf[this.w] = wv; this.w = this.w + 1 === this.N ? 0 : this.w + 1;
-      L[s] = wl; R[s] = wrr;
+      L[s] = wl * headScale; R[s] = wrr * headScale;
       const aw = Math.abs(wv); if (aw > this.binPk) this.binPk = aw;
       if (++this.binN >= this.binLen) {
         this.bi = (this.bi + 1) % this.bins.length; this.bins[this.bi] = this.binPk; this.binN = 0; this.binPk = 0;

@@ -47,7 +47,7 @@ const AudioCore = (() => {
         const room = c.createGain(); room.gain.value = 1 / 4;
         clip.curve = curve; clip.oversample = "4x";
         master.connect(lim).connect(room).connect(clip).connect(c.destination);
-        this._post = clip;
+        this._post = clip; this._lim = lim;
       }
       return master;
     },

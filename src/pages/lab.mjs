@@ -244,6 +244,7 @@ ${pageHead({ title: "Patchy Lab" })}
       <canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas>
       <output class="pb__outval mono" data-pb-outval></output>
       <output class="pb__outval pb__lufs mono" data-pb-lufs title="Loudness, the last 3 seconds">\u2013 LUFS</output>
+      <output class="pb__outval pb__clipst mono" data-pb-clipst title="The master limiter's gain reduction; CLIP when the final soft clip is reached"></output>
       <input type="range" min="0" max="100" value="80" data-default="80" data-pb-outvol aria-label="Volume level" hidden>
     </div>` })}
   </div>

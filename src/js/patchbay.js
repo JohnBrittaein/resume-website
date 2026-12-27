@@ -16,9 +16,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
   const LKEY = "patchbay-layout-3", CKEY = "patchbay-current", SKEY = "patchbay-settings";
-  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off" };
+  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
+  // clip finder state: the peak held on each audio source (see the clip finder further down)
+  const clipSt = {};
+  const clipState = (n) => { const s = clipSt[n]; return !s || prefs.clips === "off" ? "" : s.hold >= 4 ? "hard" : s.hold >= 1 ? "soft" : ""; };
+  const dbfs = (v) => { if (v < 1e-5) return "silent"; const d = 20 * Math.log10(v); return `${d >= 0 ? "+" : ""}${d.toFixed(1)} dBFS`; };
   // cable flow state (drawn by draw(), moved by the flow clock further down)
   const flowOff = {}, flowLvl = {}, flowMidi = {}, flowTaps = new Map();
   const flowOp = (kind, from) => (kind === "midi" ? Math.max(0.06, Math.min(1, flowMidi[from] || 0)) : 0.08 + 0.92 * (flowLvl[from] || 0));
@@ -1079,8 +1083,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       }
       const lit = (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
       if (prefs.show === "hover" && !lit) return;
-      const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to);
-      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
+      const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to), cs = kind === "audio" ? clipState(from) : "";
+      const tip = kind === "audio" && clipSt[from] && prefs.clips !== "off" ? `: peak ${dbfs(clipSt[from].hold)}${cs ? `, ${cs} clipping` : ""}` : "";
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ""} d="${d}" stroke="${cs === "hard" ? "#ff3b30" : cs === "soft" ? "#ffb020" : color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
       if (prefs.flow === "on" && !off) (lit ? hi : lo).push(`<path class="pb__flow${kind === "midi" ? " pb__flow--midi" : ""}" data-f="${from}" d="${d}" style="stroke-dashoffset:${(-(flowOff[from] || 0)).toFixed(1)}px;opacity:${flowOp(kind, from).toFixed(2)}"/>`);
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
@@ -1682,6 +1687,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     <div class="pb__set-head">Performance</div>
     <div class="pb__set-row"><span>Visuals</span>${seg("visuals", [["full", "Full"], ["light", "Light"], ["low", "Low"]])}</div>
     <div class="pb__set-row"><span>Saturation</span>${seg("quality", [["high", "High"], ["eco", "Eco"]])}</div>
+    <div class="pb__set-row"><span>Clip finder</span>${seg("clips", [["on", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Cable flow</span>${seg("flow", [["off", "Off"], ["on", "On"]])}</div>
     <div class="pb__set-row"><span>Sample rate</span>${seg("sampleRate", [["0", "Device"], ["48000", "48k"], ["96000", "96k"]])}</div>
     <div class="pb__set-row"><span>Export</span>${seg("exportBits", [["16", "16-bit"], ["24", "24-bit"], ["32", "32 float"]])}</div>
@@ -1703,6 +1709,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     else if (k === "spacing") { GAP = prefs.spacing === "compact" ? 14 : 22; tidy(); }
     else if (k === "visuals" || k === "quality") AudioCore.setPerf({ [k]: prefs[k] });
     else if (k === "flow") flowSet();
+    else if (k === "clips") clipSet();
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest(".pb__seg button");
@@ -1924,6 +1931,61 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   if (prefs.flow === "on") setTimeout(flowSet);
 
+  // ---------- clip finder (a setting, on by default): a sample-accurate peak meter (public/dsp/peak.js) on every audio
+  // cable's source. Over 0 dBFS the saturating stages start to bend the sound (soft: amber); past +12 dBFS even their
+  // headroom runs out and the wave flattens (hard: red). The cable and its jack light up and hovering shows the peak;
+  // peaks are held 3 seconds. Output shows the master limiter's gain reduction and CLIP when the final soft clip works.
+  const peaks = new Map(); let peakSink = null, masterPk = null, masterPkAt = 0, peakReady = false;
+  function peakNode(onPk) {
+    if (!peakSink) { peakSink = ctx.createGain(); peakSink.gain.value = 0; peakSink.connect(ctx.destination); }
+    const n = new AudioWorkletNode(ctx, "pb-peak", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    n.port.onmessage = (e) => onPk(e.data); n.connect(peakSink);
+    return n;
+  }
+  function clipSet() {
+    if (prefs.clips === "off") {
+      for (const [n, node] of peaks) { AudioCore.untap(n, node); node.disconnect(); }
+      peaks.clear(); for (const k of Object.keys(clipSt)) delete clipSt[k];
+      space.querySelectorAll("[data-clip]").forEach((j) => { j.removeAttribute("data-clip"); j.removeAttribute("data-peak"); });
+      clipOut.textContent = ""; draw(); return;
+    }
+    dspLoad("peak.js").then(() => {
+      peakReady = true;
+      if (!masterPk && AudioCore.master() && AudioCore._lim) { masterPk = peakNode((v) => { if (v > 0.9) masterPkAt = performance.now(); }); AudioCore._lim.connect(masterPk); }
+      clipSync();
+    }).catch(() => {});
+  }
+  function clipSync() {
+    if (prefs.clips === "off" || !peakReady) return;
+    const srcs = new Set(cables.map(([f]) => f));
+    for (const n of srcs) if (!peaks.has(n) && AudioCore.module(n) && AudioCore.module(n).out) {
+      const s = (clipSt[n] = { hold: 0, at: 0 });
+      const node = peakNode((v) => { const now = performance.now(); if (v >= s.hold || now - s.at > 3000) { s.hold = v; s.at = now; } });
+      AudioCore.tap(n, node); peaks.set(n, node);
+    }
+    for (const [n, node] of peaks) if (!srcs.has(n)) { AudioCore.untap(n, node); node.disconnect(); peaks.delete(n); delete clipSt[n]; }
+  }
+  const clipOut = $("[data-pb-clipst]");
+  let clipLast = "";
+  setInterval(() => {
+    if (prefs.clips === "off" || document.hidden) return;
+    if (peaks.size !== new Set(cables.map(([f]) => f)).size) clipSync();
+    const sig = Object.keys(clipSt).map((n) => n + ":" + clipState(n)).join("|");
+    if (sig !== clipLast) {
+      clipLast = sig;
+      for (const n of Object.keys(clipSt)) {
+        const j = space.querySelector(`[data-pb-out="${CSS.escape(n)}"]`), cs = clipState(n); if (!j) continue;
+        if (cs) { j.dataset.clip = cs; j.dataset.peak = dbfs(clipSt[n].hold).replace(" dBFS", ""); } else { j.removeAttribute("data-clip"); j.removeAttribute("data-peak"); }
+      }
+      draw();
+    }
+    // every audio cable shows its peak on hover
+    over.querySelectorAll("path.pb__cable[data-f]").forEach((c) => { const s = clipSt[c.dataset.f], t = c.firstElementChild; if (!s || !t) return; const cs = clipState(c.dataset.f); t.textContent = `${c.dataset.f} to ${c.dataset.t}: peak ${dbfs(s.hold)}${cs ? `, ${cs} clipping` : ""}`; });
+    const lim = AudioCore._lim, red = lim ? lim.reduction : 0, clip = performance.now() - masterPkAt < 1500;
+    clipOut.textContent = (red < -0.3 ? `LIM ${red.toFixed(1)} dB` : "") + (clip ? (red < -0.3 ? " \u00b7 " : "") + "CLIP" : "");
+    clipOut.classList.toggle("is-clip", clip); clipOut.classList.toggle("is-lim", red < -0.3);
+  }, 150);
+  if (prefs.clips !== "off") setTimeout(clipSet);
   // ---------- links: the patch (windows, cables, controls; not the tape) in the address ----------
   const shareBtn = $("[data-pb-share]");
   const b64u = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
