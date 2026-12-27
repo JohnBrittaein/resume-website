@@ -1329,16 +1329,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     if (want && !flowOn) { flowOn = true; flowCv.hidden = false; requestAnimationFrame(flowTick); }
     flowOn = want; draw();
   }
-  let flowClean = true;
+  let flowClean = true, flowFrame = 0;
   function flowTick() {
     if (!flowOn) return;
     requestAnimationFrame(flowTick);
-    if (AudioCore.idle(space)) return;
+    if (AudioCore.idle(space) || ++flowFrame % 2) return; // 30 redraws a second: the wires sway, they need no more
     const srcs = new Set(cables.map(([f]) => f));
     for (const n of srcs) if (!flowTaps.has(n) && AudioCore.module(n) && AudioCore.module(n).out) { const an = ctx.createAnalyser(); an.fftSize = 1024; AudioCore.tap(n, an); flowTaps.set(n, { an, buf: new Float32Array(1024) }); }
     for (const [n, t] of flowTaps) if (!srcs.has(n)) { AudioCore.untap(n, t.an); flowTaps.delete(n); }
     // the canvas covers only the part of the workspace on screen
-    const r = space.getBoundingClientRect(), top = Math.max(0, -r.top), h = Math.max(0, Math.min(r.height - top, innerHeight - Math.max(0, r.top))), w = r.width, dpr = Math.min(2, devicePixelRatio || 1);
+    const r = space.getBoundingClientRect(), top = Math.max(0, -r.top), h = Math.max(0, Math.min(r.height - top, innerHeight - Math.max(0, r.top))), w = r.width, dpr = Math.min(1.5, devicePixelRatio || 1);
     if (h <= 0) return;
     const W = Math.round(w * dpr), H = Math.round(h * dpr);
     if (flowCv.width !== W || flowCv.height !== H) { flowCv.width = W; flowCv.height = H; flowCv.style.height = h + "px"; }
@@ -1366,7 +1366,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       // from frame to frame so it sways rather than flickers; the swing is gentle and grows with the level
       const SH = 32, buf = t.buf, per = Math.floor(buf.length / SH);
       if (!t.shape) t.shape = new Float32Array(SH + 1);
-      for (let i = 0; i <= SH; i++) { let s = 0; const b0 = Math.max(0, buf.length - (i + 1) * per); for (let j = b0; j < b0 + per; j++) s += buf[j]; const want = Math.max(-1, Math.min(1, (s / per) * 6)); t.shape[i] += (want - t.shape[i]) * 0.25; }
+      for (let i = 0; i <= SH; i++) { let s = 0; const b0 = Math.max(0, buf.length - (i + 1) * per); for (let j = b0; j < b0 + per; j++) s += buf[j]; const want = Math.max(-1, Math.min(1, (s / per) * 6)); t.shape[i] += (want - t.shape[i]) * 0.4; }
       const amp = Math.min(3.5, 1 + line.total / 260) * Math.min(1, 0.35 + Math.sqrt(t.pk)), ends = (k) => Math.min(1, k / 8, (n - 1 - k) / 8);
       fg.beginPath();
       for (let k = 0; k < n; k++) {
