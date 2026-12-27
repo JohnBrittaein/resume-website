@@ -1345,7 +1345,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     flowOn = want; draw();
   }
   let flowClean = true, flowFrame = 0;
-  const FLOW_HZ = 30, HOSE_SPEED = 140; // history samples a second; how fast a bulge travels (px a second)
+  const FLOW_HZ = 30, HOSE_SPEED = 360; // history samples a second; how fast a bulge travels (px a second)
   function flowTick() {
     if (!flowOn) return;
     requestAnimationFrame(flowTick);
@@ -1368,11 +1368,11 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (const t of flowTaps.values()) {
       t.an.getFloatTimeDomainData(t.buf); let pk = 0; for (let i = 0; i < t.buf.length; i += 4) { const v = t.buf[i] < 0 ? -t.buf[i] : t.buf[i]; if (v > pk) pk = v; }
       // a rounded envelope (quick to swell, slower to shrink), so a note makes a ball rather than a spike
-      t.env = pk > (t.env || 0) ? (t.env || 0) + (pk - (t.env || 0)) * 0.6 : (t.env || 0) * 0.8;
+      t.env = pk > (t.env || 0) ? (t.env || 0) + (pk - (t.env || 0)) * 0.7 : (t.env || 0) * 0.6;
       if (!t.hist) { t.hist = new Float32Array(FLOW_HZ * 24); t.hi = 0; }
       t.hi = (t.hi + 1) % t.hist.length; t.hist[t.hi] = t.env;
       t.pk = pk; if (t.env > 0.004) t.quietFor = 0; else t.quietFor = (t.quietFor || 0) + 1;
-      if (t.quietFor < FLOW_HZ * 20) loud = true; // still something travelling down a long cable
+      if (t.quietFor < FLOW_HZ * 8) loud = true; // still something travelling down a long cable
     }
     if (!loud && !flowPulses.length) { if (!flowClean) { fg.clearRect(0, 0, W, H); flowClean = true; } return; }
     flowClean = false;
@@ -1396,14 +1396,14 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       if (LEVEL_MODE()) g.color = levelColor(g.from);
       const up = [], dn = [];
       for (let k = 0; k < n; k++) {
-        const q = line.pts[k], taper = Math.min(1, k / 6, (n - 1 - k) / 6), w = (1 + 6 * Math.min(1, Math.sqrt(at(k)) * 1.6)) * taper;
+        const q = line.pts[k], taper = Math.min(1, k / 6, (n - 1 - k) / 6), w = (0.9 + 3 * Math.min(1, Math.sqrt(at(k)) * 1.5)) * taper;
         up.push(q[0] + q[2] * w, q[1] + q[3] * w); dn.push(q[0] - q[2] * w, q[1] - q[3] * w);
       }
       fg.beginPath(); fg.moveTo(up[0], up[1]);
       for (let i = 2; i < up.length; i += 2) fg.lineTo(up[i], up[i + 1]);
       for (let i = dn.length - 2; i >= 0; i -= 2) fg.lineTo(dn[i], dn[i + 1]);
       fg.closePath();
-      fg.fillStyle = g.color; fg.globalAlpha = 0.85; fg.fill();
+      fg.fillStyle = g.color; fg.globalAlpha = 0.8; fg.fill();
       fg.globalAlpha = 1;
     }
   }
