@@ -29,9 +29,10 @@ const AudioCore = (() => {
         const lim = c.createDynamicsCompressor();
         lim.threshold.value = -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
         const clip = c.createWaveShaper(), n = 4096, curve = new Float32Array(n);
-        for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x); curve[i] = a < 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1)); }
+        for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4, a = Math.abs(x); curve[i] = a < 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1)); }
+        const room = c.createGain(); room.gain.value = 1 / 4;
         clip.curve = curve; clip.oversample = "4x";
-        master.connect(lim).connect(clip).connect(c.destination);
+        master.connect(lim).connect(room).connect(clip).connect(c.destination);
         this._post = clip;
       }
       return master;

@@ -50,9 +50,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const loop = () => {
       const lp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), sat = ctx.createWaveShaper(), n = 1024, c = new Float32Array(n);
       lp.type = "lowpass"; lp.Q.value = 0.4; hp.type = "highpass"; hp.frequency.value = 120; hp.Q.value = 0.5;
-      for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * 1.4) / Math.tanh(1.4); }
+      const room = ctx.createGain(); room.gain.value = 1 / 4;
+      for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = Math.tanh(x * 1.4) / Math.tanh(1.4); }
       sat.curve = c; sat.oversample = "2x";
-      lp.connect(hp).connect(sat);
+      lp.connect(hp).connect(room).connect(sat);
       return { lp, hp, sat };
     };
     const A = loop(), B = loop();
@@ -411,10 +412,11 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     split.connect(mid, 0); split.connect(mid, 1); split.connect(sL, 0); split.connect(sR, 1);
     sL.connect(side); sR.connect(side); side.connect(sideW);
     mid.connect(merge, 0, 0); mid.connect(merge, 0, 1); sideW.connect(merge, 0, 0); sideW.connect(inv).connect(merge, 0, 1);
-    merge.connect(pre).connect(drive).connect(post).connect(out);
+    const room = ctx.createGain(); room.gain.value = 1 / 4;
+    merge.connect(pre).connect(room).connect(drive).connect(post).connect(out);
     AudioCore.register(name, { in: input, out });
     const ease = (prm, v) => prm.setTargetAtTime(v, ctx.currentTime, 0.03);
-    const curve = (amt) => { const n = 2048, c = new Float32Array(n), k = 1 + amt * 5; for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; };
+    const curve = (amt) => { const n = 4096, c = new Float32Array(n), k = 1 + amt * 5; for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; };
     bindKnobs(w, name, {
       "m-low": (v) => { const g = ((v - 50) / 50) * 6; ease(low.gain, g); return `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`; },
       "m-air": (v) => { const g = ((v - 50) / 50) * 6; ease(air.gain, g); return `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`; },

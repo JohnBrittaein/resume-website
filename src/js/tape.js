@@ -36,7 +36,9 @@ function initTape(root, instName) {
   const tPre = ctx.createBiquadFilter(), tDe = ctx.createBiquadFilter(), tBump = ctx.createBiquadFilter();
   tPre.type = tDe.type = "highshelf"; tPre.frequency.value = tDe.frequency.value = 3000; tPre.gain.value = 6; tDe.gain.value = -6;
   tBump.type = "peaking"; tBump.Q.value = 1.1; tBump.gain.value = 2.5;
-  mix.connect(duck).connect(tPre).connect(tShape).connect(tDe).connect(tBump).connect(tLp).connect(tHp).connect(tGain).connect(mOut).connect(tOut);
+  // 12 dB of room before the tape's curve (a shaper clips hard past full scale): in at a quarter, a curve for four times the range
+  const tRoom = ctx.createGain(); tRoom.gain.value = 1 / 4;
+  mix.connect(duck).connect(tPre).connect(tRoom).connect(tShape).connect(tDe).connect(tBump).connect(tLp).connect(tHp).connect(tGain).connect(mOut).connect(tOut);
   const nb = ctx.createBuffer(1, SR * 2, SR), nd = nb.getChannelData(0);
   for (let i = 0, y = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; y = 0.6 * y + 0.4 * w; nd[i] = (w - y) * 0.5; } // hiss: brighter than white
   const hissG = ctx.createGain(); hissG.gain.value = 0; hissG.connect(mOut);
@@ -158,9 +160,10 @@ function initTape(root, instName) {
     tShape.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k);
   }
   function driveCurve(d) {
-    const k = 1 + (d / 100) * 6, n = 1024, c = new Float32Array(n);
-    const f = (x) => Math.tanh(k * (x + 0.08 * x * x)), top = Math.max(Math.abs(f(1)), Math.abs(f(-1)));
-    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = f(x) / top; }
+    const k = 1 + (d / 100) * 6, n = 4096, c = new Float32Array(n);
+    // the asymmetric term is held to the nominal range, so far past it the curve stays monotonic
+    const f = (x) => { const u = Math.max(-1.2, Math.min(1.2, x)); return Math.tanh(k * (x + 0.08 * u * u)); }, top = Math.max(Math.abs(f(1)), Math.abs(f(-1)));
+    for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = f(x) / top; }
     return c;
   }
 
@@ -376,7 +379,8 @@ function initTape(root, instName) {
       const pre = oc.createBiquadFilter(), de = oc.createBiquadFilter(), bump = oc.createBiquadFilter();
       pre.type = de.type = "highshelf"; pre.frequency.value = de.frequency.value = 3000; pre.gain.value = 6; de.gain.value = -6;
       bump.type = "peaking"; bump.Q.value = 1.1; bump.gain.value = 2.5; bump.frequency.value = 90 * r;
-      bus.connect(pre).connect(sh).connect(de).connect(bump).connect(lp).connect(hp).connect(g).connect(out); tail = out;
+      const room = oc.createGain(); room.gain.value = 1 / 4;
+      bus.connect(pre).connect(room).connect(sh).connect(de).connect(bump).connect(lp).connect(hp).connect(g).connect(out); tail = out;
       const hs = oc.createBufferSource(), hg = oc.createGain(); hs.buffer = nb; hs.loop = true; hg.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05 * NR[opts.nr].hiss; hs.connect(hg).connect(out); hs.start();
       const w = tape.wow / 100;
       wo = oc.createGain(); fo = oc.createGain(); wo.gain.value = r * 0.006 * w; fo.gain.value = r * 0.0025 * w;
