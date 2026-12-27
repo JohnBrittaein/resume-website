@@ -2042,3 +2042,31 @@
 .pb__probe--quiet:hover { color: #d8d2c0; }
 .pb__scope-strip .pb__srcpop { top: auto; bottom: 1.8rem; left: auto; right: 0; width: 11rem; }
 .rv__tool:disabled { opacity: 0.35; cursor: default; }
+/* the scope, square: tube, two plain knobs under it, a row of small buttons */
+.pb__crt { padding: 0.4rem; }
+.pb__crt .pb__scope-view, .pb__crt::after { border-radius: 14px / 16px; }
+.pb__crt::after { inset: 0.4rem; }
+.pb__crt .pb__scope-view { height: auto; aspect-ratio: 1 / 0.82; }
+.pb__scope-knobs { display: flex; justify-content: space-between; padding: 0 0.4rem; }
+.pb__scope-knobs .pb__knob svg { width: 2.4rem; height: 2.4rem; filter: none; }
+.pb__scope-knobs .pb__knob :is(.pb__arc, .pb__track, .pb__knurl) { display: none; }
+.pb__scope-knobs .pb__knob .pb__skirt { fill: #111114; stroke: #2c2c33; }
+.pb__scope-knobs .pb__knob .rv__rim { fill: #26262c; stroke: #000; }
+.pb__scope-knobs .pb__knob .rv__lbl { color: #77777f; }
+.pb__scope-btns { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0 0.1rem; }
+.pb__scope-btns .pb__keys { grid-template-columns: repeat(4, 1.6rem); gap: 0.15rem; }
+.pb__scope-btns .pb__keys button { height: 1.45rem; border-color: #2e2e35; background: #18181c; box-shadow: none; color: #6f6f78; }
+.pb__scope-btns .pb__keys button[aria-pressed="true"] { transform: none; background: #222228; color: var(--acc); box-shadow: inset 0 0 0 1px #3a3a43; }
+.pb__scope-btns .pb__keys svg { width: 0.85rem; height: 0.85rem; }
+.pb__scope-btns .pb__phos { gap: 0.3rem; padding: 0; }
+.pb__scope-btns .pb__phos button { width: 0.7rem; height: 0.7rem; }
+.pb__scope-btns .pb__probe--quiet { max-width: 1.4rem; }
+.pb__scope-btns .pb__probe--quiet span { display: none; }
+.pb__scope-btns .pb__srcpop { top: auto; bottom: 1.6rem; left: auto; right: 0; width: 11rem; }
+/* the scope's settings */
+.pb__set--scope { width: 17rem; }
+.pb__phsws { display: flex; gap: 0.3rem; }
+.pb__phsw { width: 1.05rem; height: 1.05rem; padding: 0; border: 1px solid #000; border-radius: 50%; background: var(--ph); opacity: 0.5; cursor: pointer; }
+.pb__phsw[aria-pressed="true"] { opacity: 1; outline: 2px solid #efe6cd; outline-offset: 1px; }
+.pb__scope-btns { justify-content: flex-start; }
+.pb__scope-btns .pb__probe--quiet { margin-left: auto; }

@@ -22,7 +22,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
   const ORDER = ["Sequencer", "AV Color", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
-  const WIDTH = { LFO: 290, Envelope: 330, Scope: 470, Delay: 270, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const WIDTH = { LFO: 290, Envelope: 330, Scope: 300, Delay: 270, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
   const MULTI = new Set(["LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
   const WINDOW_INIT = new Set(["Delay", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
   const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
@@ -229,11 +229,27 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     input.connect(out); input.connect(probe); probe.connect(split);
     AudioCore.register(name, { in: input, out });
     const cv = w.querySelector("[data-scope]"), srcBtn = w.querySelector("[data-scope-src]"), srcName = w.querySelector("[data-scope-srcname]"), pop = w.querySelector("[data-scope-pop]");
-    const look = { mode: "wave", color: "green" };
-    // display and phosphor: push buttons, one lit
-    for (const [attr, key] of [["[data-scope-mode]", "mode"], ["[data-scope-color]", "color"]]) {
-      const g = w.querySelector(attr);
-      g.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; look[key] = b.dataset.v; g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); clean = false; });
+    // its settings (the gear): phosphor colour, persistence, graticule; kept for this scope
+    const SKEY = "patchbay-scope:" + name, look = { mode: "wave", color: "green", persist: "medium", grid: "on" };
+    try { Object.assign(look, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
+    const keep = () => localStorage.setItem(SKEY, JSON.stringify(look));
+    const modeKeys = w.querySelector("[data-scope-mode]");
+    const lightMode = () => modeKeys.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.v === look.mode)));
+    modeKeys.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; look.mode = b.dataset.v; lightMode(); keep(); clean = false; });
+    lightMode();
+    const gear = w.querySelector("[data-mod-set]");
+    if (gear) {
+      const menu = document.createElement("div"), sw = (v, css, t) => `<button type="button" class="pb__phsw" data-o="color" data-v="${v}" title="${t}" aria-label="${t}" style="--ph: ${css}"></button>`;
+      const seg = (k, list) => `<div class="pb__seg" data-o="${k}">${list.map(([v, t]) => `<button type="button" data-v="${v}">${t}</button>`).join("")}</div>`;
+      menu.className = "pb__set pb__set--mod pb__set--scope"; menu.hidden = true;
+      menu.innerHTML = `<div class="pb__set-row"><span>Phosphor</span><div class="pb__phsws">${sw("green", "#4dff7a", "Green")}${sw("amber", "#ffb000", "Amber")}${sw("ice", "#6fd8ff", "Ice")}${sw("white", "#e8f0ff", "White")}${sw("rose", "#ff6996", "Rose")}${sw("spectrum", "linear-gradient(90deg, #8b00ff, #3b4cff, #00c8ff, #3dff6a, #fff200, #ff8a00, #ff2a2a)", "Spectrum")}</div></div>
+        <div class="pb__set-row"><span>Persistence</span>${seg("persist", [["short", "Short"], ["medium", "Medium"], ["long", "Long"]])}</div>
+        <div class="pb__set-row"><span>Graticule</span>${seg("grid", [["on", "On"], ["off", "Off"]])}</div>`;
+      w.append(menu);
+      const sync = () => menu.querySelectorAll("[data-o]").forEach((el) => { if (el.tagName === "BUTTON") el.setAttribute("aria-pressed", String(look.color === el.dataset.v)); else el.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(look[el.dataset.o] === x.dataset.v))); });
+      menu.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const k = b.dataset.o || b.parentElement.dataset.o; look[k] = b.dataset.v; sync(); keep(); clean = false; });
+      gear.addEventListener("click", () => { menu.hidden = !menu.hidden; gear.setAttribute("aria-pressed", String(!menu.hidden)); if (!menu.hidden) sync(); });
+      document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !gear.contains(e.target)) { menu.hidden = true; gear.setAttribute("aria-pressed", "false"); } });
     }
     const L = new Float32Array(8192), R = new Float32Array(8192), FL = new Float32Array(4096), FR = new Float32Array(4096);
     const st = { time: 45, gain: 50 }, span = (v) => Math.round(128 * Math.pow(32, v / 100)), amp = (v) => Math.pow(10, ((v - 50) / 50) * 1.2);
@@ -264,22 +280,30 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       an[0].getFloatTimeDomainData(L); an[1].getFloatTimeDomainData(R);
       let pk = 0; for (let i = 0; i < 8192; i += 8) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
       if (AudioCore.resting(cv, pk < 1e-4 && clean)) return;
-      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), c = PHOSPHOR[look.color] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(st.gain), mode = look.mode;
+      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), rainbow = look.color === "spectrum", c = rainbow ? [200, 210, 255] : PHOSPHOR[look.color] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(st.gain), mode = look.mode;
       // the beam fades rather than vanishing: persistence
       g.globalCompositeOperation = "source-over"; g.shadowBlur = 0;
-      g.fillStyle = "rgba(4,8,6,0.34)"; g.fillRect(0, 0, W, H);
+      g.fillStyle = `rgba(4,8,6,${{ short: 0.6, medium: 0.34, long: 0.16 }[look.persist] || 0.34})`; g.fillRect(0, 0, W, H);
       // graticule: 10 by 8, the axes with small ticks
-      g.lineWidth = 1; g.strokeStyle = rgb(0.1); g.beginPath();
+      g.lineWidth = 1; g.strokeStyle = rgb(look.grid === "off" ? 0 : 0.1); g.beginPath();
       for (let i = 1; i < 10; i++) { const x = Math.round((W * i) / 10) + 0.5; g.moveTo(x, 0); g.lineTo(x, H); }
       for (let i = 1; i < 8; i++) { const y = Math.round((H * i) / 8) + 0.5; g.moveTo(0, y); g.lineTo(W, y); }
       g.stroke();
-      g.strokeStyle = rgb(0.2); g.beginPath();
+      g.strokeStyle = rgb(look.grid === "off" ? 0 : 0.2); g.beginPath();
       for (let i = 0; i <= 50; i++) { const x = (W * i) / 50; g.moveTo(x, H / 2 - 3); g.lineTo(x, H / 2 + 3); }
       for (let i = 0; i <= 40; i++) { const y = (H * i) / 40; g.moveTo(W / 2 - 3, y); g.lineTo(W / 2 + 3, y); }
       g.stroke();
       // the trace, glowing
       g.globalCompositeOperation = "lighter"; g.lineJoin = "round";
-      const beam = (path) => { g.shadowColor = rgb(0.9); g.shadowBlur = 14; g.strokeStyle = rgb(0.85); g.lineWidth = 2.4; g.beginPath(); path(); g.stroke(); g.shadowBlur = 0; g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1; g.beginPath(); path(); g.stroke(); };
+      // Spectrum: the trace runs through the colours of visible light (along the time axis, or by frequency)
+      let ink = rgb(0.85);
+      if (rainbow) { const gr = mode === "xy" ? g.createLinearGradient(0, H, W, 0) : g.createLinearGradient(0, 0, W, 0); ["#8b00ff", "#3b4cff", "#00c8ff", "#3dff6a", "#fff200", "#ff8a00", "#ff2a2a"].forEach((col, i) => gr.addColorStop(i / 6, col)); ink = gr; }
+      // the colours of light keep their hue: no white core, no adding up
+      if (rainbow) g.globalCompositeOperation = "source-over";
+      const beam = (path) => {
+        g.shadowColor = rainbow ? "rgba(160,160,255,0.35)" : rgb(0.9); g.shadowBlur = rainbow ? 8 : 14; g.strokeStyle = ink; g.lineWidth = rainbow ? 2 : 2.4; g.beginPath(); path(); g.stroke(); g.shadowBlur = 0;
+        if (!rainbow) { g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1; g.beginPath(); path(); g.stroke(); }
+      };
       const N = span(st.time);
       let s0 = 0; for (let i = 1; i < 8192 - N; i++) if (L[i - 1] + R[i - 1] < 0 && L[i] + R[i] >= 0) { s0 = i; break; } // steady on a rising zero crossing
       if (mode === "xy") {
