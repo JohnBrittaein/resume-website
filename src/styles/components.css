@@ -2080,6 +2080,17 @@
 .pb__crt .pb__scope-view { cursor: ew-resize; touch-action: none; }
 /* Filter: type keys above the knobs */
 .pb__filter { display: grid; gap: 0.35rem; }
+.pb__tl, .pb__bn { display: grid; gap: 0.4rem; }
+.pb__tl-view, .pb__bn-view { display: block; width: 100%; height: 9rem; border-radius: 6px; background: radial-gradient(ellipse at 50% 40%, #1d1c20, #0d0d10 80%); box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.8); touch-action: none; }
+.pb__tl-view { cursor: grab; }
+.pb__tl-view.is-drag { cursor: grabbing; }
+.pb__tl-row { display: flex; justify-content: center; align-items: center; gap: 0.5rem; }
+.pb__tl-heads button { width: 1.6rem; font: 0.7rem/1 var(--font-mono); }
+.pb__tl-splice { display: grid; place-items: center; width: 1.9rem; height: 1.45rem; padding: 0; border: 1px solid #2e2e35; border-radius: 3px; background: #18181c; color: #8d8d94; cursor: pointer; }
+.pb__tl-splice:hover { color: #efe6cd; }
+.pb__tl-splice:active { transform: translateY(1px); }
+.pb__tl-splice svg { width: 0.95rem; height: 0.95rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.pb__win--util[data-pb-type="Tape Loop"] .pb__knob svg, .pb__win--util[data-pb-type="Bounce"] .pb__knob svg { width: 2.6rem; height: 2.6rem; }
 .pb__fkeys { display: flex; justify-content: center; gap: 0.2rem; }
 .pb__fkeys button { display: grid; place-items: center; width: 2.2rem; height: 1.45rem; padding: 0; border: 1px solid #2e2e35; border-radius: 3px; background: #18181c; color: #6f6f78; cursor: pointer; }
 .pb__fkeys svg { width: 1.3rem; height: 0.8rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }

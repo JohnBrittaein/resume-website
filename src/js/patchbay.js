@@ -21,10 +21,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
-  const ORDER = ["Sequencer", "AV Color", "Master", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
-  const WIDTH = { Master: 340, LFO: 290, Envelope: 330, Scope: 300, Delay: 270, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
-  const MULTI = new Set(["Master", "LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
-  const WINDOW_INIT = new Set(["Master", "Delay", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
+  const ORDER = ["Sequencer", "AV Color", "Master", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Tape Loop", "Bounce", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
+  const WIDTH = { Master: 340, LFO: 290, Envelope: 330, Scope: 300, Delay: 270, "Tape Loop": 330, Bounce: 330, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const MULTI = new Set(["Master", "LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Tape Loop", "Bounce", "Filter", "Multitrack", "Cassette"]);
+  const WINDOW_INIT = new Set(["Master", "Delay", "Tape Loop", "Bounce", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
   const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
   const jackName = (j) => j.dataset.pbOut || j.dataset.pbIn || j.dataset.pbMout || j.dataset.pbMin || j.dataset.pbModout;
   const isModJack = (j) => "pbModout" in j.dataset;
@@ -69,6 +69,209 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       "delay-tone": (v) => { const f = lerpExp(900, 16000, v / 100); ease(A.lp.frequency, f); ease(B.lp.frequency, f); return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} k`; },
       "delay-mix": (v) => { const m = v / 100; ease(dDry.gain, Math.cos((m * Math.PI) / 2)); ease(dWet.gain, Math.sin((m * Math.PI) / 2)); return `${v}%`; },
     });
+  }
+  // two echoes with a world to them: a loop of tape (public/dsp/tapeloop.js) and a bouncing ball (public/dsp/bounce.js).
+  // Both pass the dry sound straight through until their worklet has loaded.
+  const dspLoads = {};
+  const dspLoad = (file) => dspLoads[file] || (dspLoads[file] = ctx.audioWorklet.addModule((space.dataset.dsp || "/dsp/") + file));
+  const fmtT = (t) => (t < 1 ? `${Math.round(t * 1000)} ms` : `${t.toFixed(2)} s`);
+  function dryWet(w, name, file, proc) {
+    const input = ctx.createGain(), out = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
+    input.connect(dry).connect(out); wet.connect(out);
+    AudioCore.register(name, { in: input, out });
+    const box = { node: null, queue: {}, onmsg: null, send(m) { if (this.node) this.node.port.postMessage(m); else Object.assign(this.queue, m); } };
+    dspLoad(file).then(() => {
+      box.node = new AudioWorkletNode(ctx, proc, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      box.node.port.onmessage = (e) => box.onmsg && box.onmsg(e.data);
+      input.connect(box.node).connect(wet);
+      box.node.port.postMessage(box.queue);
+    }).catch(() => {});
+    box.mix = (v) => { const m = v / 100; dry.gain.setTargetAtTime(Math.cos((m * Math.PI) / 2), ctx.currentTime, 0.03); wet.gain.setTargetAtTime(Math.sin((m * Math.PI) / 2), ctx.currentTime, 0.03); return `${v}%`; };
+    return box;
+  }
+  // Tape Loop: drag the playback heads round the loop; 1-4 switch them on and off; the scissors splice in fresh tape
+  function initTapeLoop(w, name) {
+    const box = dryWet(w, name, "tapeloop.js", "pb-tapeloop"), st = { len: 0.53 };
+    let view = { bins: null, bi: 0, len: 0.53, wear: 0.3, hl: [0, 0, 0, 0] }, splicedAt = -9;
+    box.onmsg = (d) => { view = d; };
+    bindKnobs(w, name, {
+      "tl-len": (v) => { st.len = lerpExp(0.08, 2.5, v / 100); box.send({ len: st.len }); return fmtT(st.len); },
+      "tl-fb": (v) => { box.send({ fb: v / 100 }); return `${v}%`; },
+      "tl-age": (v) => { box.send({ age: v / 100 }); return `${v}%`; },
+      "tl-mix": box.mix,
+    });
+    const posEls = [...w.querySelectorAll("[data-tl-pos]")], onEls = [...w.querySelectorAll("[data-tl-on]")], btns = [...w.querySelectorAll("[data-tl-heads] button")];
+    let heads = [];
+    const readHeads = () => {
+      heads = posEls.map((p, i) => ({ pos: +p.value / 100, on: onEls[i].value === "on" }));
+      btns.forEach((b, i) => b.setAttribute("aria-pressed", String(heads[i].on)));
+      box.send({ heads });
+    };
+    posEls.forEach((el) => el.addEventListener("input", readHeads));
+    onEls.forEach((el) => el.addEventListener("change", readHeads));
+    btns.forEach((b, i) => b.addEventListener("click", () => { onEls[i].value = heads[i].on ? "off" : "on"; onEls[i].dispatchEvent(new Event("change", { bubbles: true })); }));
+    readHeads();
+    w.querySelector("[data-tl-splice]").addEventListener("click", () => { box.send({ splice: true }); if (view.bins) view.bins.fill(0); splicedAt = performance.now(); });
+    // the loop: round two reels, the record head at the bottom left, the tape running right along the bottom
+    const cv = w.querySelector("[data-tl-view]"), g2 = cv.getContext("2d");
+    let geo = null;
+    const shape = (W, H) => {
+      const r = H * 0.27, rt = r + H * 0.06, cy = H * 0.5, cx1 = W * 0.2 + r * 0.2, cx2 = W * 0.8 - r * 0.2, Lb = cx2 - cx1, Ls = Math.PI * rt;
+      return { W, H, r, rt, cy, cx1, cx2, Lb, Ls, P: 2 * Lb + 2 * Ls };
+    };
+    const at = (s) => {
+      const { rt, cy, cx1, cx2, Lb, Ls, P } = geo;
+      let d = (((s % 1) + 1) % 1) * P;
+      if (d < Lb) return [cx1 + d, cy + rt, 0, 1];
+      d -= Lb;
+      if (d < Ls) { const a = Math.PI / 2 - d / rt; return [cx2 + rt * Math.cos(a), cy + rt * Math.sin(a), Math.cos(a), Math.sin(a)]; }
+      d -= Ls;
+      if (d < Lb) return [cx2 - d, cy - rt, 0, -1];
+      d -= Lb; const a = -Math.PI / 2 - d / rt; return [cx1 + rt * Math.cos(a), cy + rt * Math.sin(a), Math.cos(a), Math.sin(a)];
+    };
+    const nearest = (x, y) => { let best = 0, bd = Infinity; for (let i = 1; i <= 400; i++) { const p = at(i / 400), dd = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (dd < bd) { bd = dd; best = i / 400; } } return [best, Math.sqrt(bd)]; };
+    const toCv = (e) => { const b = cv.getBoundingClientRect(); return [((e.clientX - b.left) / b.width) * cv.width, ((e.clientY - b.top) / b.height) * cv.height]; };
+    let drag = -1;
+    cv.addEventListener("pointerdown", (e) => {
+      if (!geo) return;
+      const [x, y] = toCv(e);
+      let pick = -1, pd = Infinity;
+      heads.forEach((h, i) => { const p = at(h.pos), off = geo.H * 0.13, hx = p[0] + p[2] * off, hy = p[1] + p[3] * off, dd = Math.hypot(hx - x, hy - y); if (dd < pd) { pd = dd; pick = i; } });
+      if (pd > geo.H * 0.16) { const [s, d] = nearest(x, y); if (d > geo.H * 0.15) return; pick = heads.reduce((b, h, i) => (Math.abs(h.pos - s) < Math.abs(heads[b].pos - s) ? i : b), 0); }
+      e.preventDefault(); drag = pick; cv.setPointerCapture(e.pointerId); cv.classList.add("is-drag");
+      if (!heads[pick].on) { onEls[pick].value = "on"; onEls[pick].dispatchEvent(new Event("change", { bubbles: true })); }
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (drag < 0) return;
+      const [x, y] = toCv(e); let [s] = nearest(x, y); if (s < 0.03) s = s < 0.015 ? 1 : 0.03;
+      posEls[drag].value = String(Math.round(s * 100)); posEls[drag].dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const up = () => { drag = -1; cv.classList.remove("is-drag"); };
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    let spin = 0, run = 0, last = performance.now();
+    const HASH = Array.from({ length: 90 }, (_, j) => [((j * 0.618034) % 1), ((j * 0.37 + 0.13) % 1) * 2 - 1]);
+    (function draw() {
+      requestAnimationFrame(draw);
+      const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000); last = now;
+      const loud = view.bins ? view.bins.some((b) => b > 0.002) : false;
+      if (AudioCore.idle(w) || !cv.clientWidth || AudioCore.resting(cv, !loud && drag < 0 && now - splicedAt > 800)) return;
+      const [W, H] = AudioCore.fit(cv); geo = shape(W, H);
+      const { r, rt, cy, cx1, cx2 } = geo, k = H / 144, len = view.len || st.len;
+      if (loud) { spin += dt * Math.min(9, geo.P / len / r * 0.12); run += dt / len; }
+      g2.clearRect(0, 0, W, H);
+      // reels
+      for (const cx of [cx1, cx2]) {
+        g2.fillStyle = "#26262c"; g2.beginPath(); g2.arc(cx, cy, r, 0, 6.2832); g2.fill();
+        g2.strokeStyle = "#3b3b43"; g2.lineWidth = 2 * k; g2.stroke();
+        g2.strokeStyle = "#55555e"; g2.lineWidth = 3 * k;
+        for (let i = 0; i < 3; i++) { const a = spin + (i * 6.2832) / 3; g2.beginPath(); g2.moveTo(cx + Math.cos(a) * r * 0.25, cy + Math.sin(a) * r * 0.25); g2.lineTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8); g2.stroke(); }
+        g2.fillStyle = "#101013"; g2.beginPath(); g2.arc(cx, cy, r * 0.2, 0, 6.2832); g2.fill();
+      }
+      // the tape, scuffed as it ages
+      const tw = 7 * k;
+      g2.strokeStyle = "#4b3121"; g2.lineWidth = tw; g2.beginPath();
+      for (let i = 0; i <= 200; i++) { const p = at(i / 200); i ? g2.lineTo(p[0], p[1]) : g2.moveTo(p[0], p[1]); }
+      g2.closePath(); g2.stroke();
+      const nSp = Math.round(HASH.length * (view.wear || 0));
+      g2.fillStyle = "rgba(10, 6, 4, 0.75)";
+      for (let j = 0; j < nSp; j++) { const p = at(HASH[j][0] + run), o = HASH[j][1] * tw * 0.35; g2.fillRect(p[0] + p[2] * o - k, p[1] + p[3] * o - k, 2 * k, 2 * k); }
+      // what is printed on it, travelling round from the record head
+      if (view.bins) {
+        const n = view.bins.length, seg = Math.max(1.5 * k, ((0.02 / len) * geo.P) * 0.9);
+        g2.lineCap = "butt";
+        for (let m = 0; m < n; m++) {
+          const s = (m * 0.02) / len; if (s > 1) break;
+          const lv = view.bins[(view.bi - m + n) % n]; if (lv < 0.003) continue;
+          const p = at(s), a = Math.min(1, Math.sqrt(lv) * 1.4), half = tw * 0.5 * Math.min(1, 0.35 + a);
+          g2.strokeStyle = `rgba(255, 178, 82, ${a.toFixed(3)})`; g2.lineWidth = seg;
+          g2.beginPath(); g2.moveTo(p[0] - p[2] * half, p[1] - p[3] * half); g2.lineTo(p[0] + p[2] * half, p[1] + p[3] * half); g2.stroke();
+        }
+      }
+      // heads sit just outside the tape: the record head red, the playback heads cream with a light
+      const head = (s, fill, edge, glow, label) => {
+        const p = at(s), off = tw * 0.5 + 5 * k, hx = p[0] + p[2] * off, hy = p[1] + p[3] * off, ang = Math.atan2(p[3], p[2]);
+        g2.save(); g2.translate(hx, hy); g2.rotate(ang);
+        g2.fillStyle = fill; g2.strokeStyle = edge; g2.lineWidth = 1.5 * k;
+        g2.beginPath(); g2.roundRect(-4 * k, -7 * k, 10 * k, 14 * k, 2 * k); if (fill !== "none") g2.fill(); g2.stroke();
+        if (glow > 0.01) { g2.fillStyle = `rgba(120, 255, 140, ${Math.min(1, glow * 3).toFixed(3)})`; g2.beginPath(); g2.arc(9 * k, 0, 2.4 * k, 0, 6.2832); g2.fill(); }
+        g2.restore();
+        if (label) { g2.fillStyle = fill === "none" ? "#55555e" : "#bdb3a0"; g2.font = `${9 * k}px ui-monospace, monospace`; g2.textAlign = "center"; g2.textBaseline = "middle"; g2.fillText(label, hx + p[2] * 15 * k, hy + p[3] * 15 * k); }
+      };
+      const recLv = view.bins ? view.bins[view.bi] : 0;
+      head(0, "#c8312b", "#ff6b5e", 0, "");
+      if (recLv > 0.003) { const p = at(0); g2.fillStyle = `rgba(255, 70, 60, ${Math.min(0.6, recLv * 2).toFixed(3)})`; g2.beginPath(); g2.arc(p[0], p[1] + tw * 0.5 + 5 * k, 11 * k, 0, 6.2832); g2.fill(); }
+      heads.forEach((h, i) => head(h.pos, h.on ? "#e6dcc4" : "none", h.on ? "#fff7e3" : "#4a4a52", h.on ? view.hl[i] || 0 : 0, String(i + 1)));
+      const sp = (now - splicedAt) / 800;
+      if (sp < 1) { const p = at(0.002); g2.strokeStyle = `rgba(255, 255, 255, ${(1 - sp).toFixed(3)})`; g2.lineWidth = 2 * k; g2.beginPath(); g2.moveTo(p[0] - 3 * k, p[1] - tw); g2.lineTo(p[0] + 3 * k, p[1] + tw); g2.stroke(); }
+    })();
+  }
+  // Bounce: each sound drops a ball; the dotted arc is the pattern every ball will follow
+  function initBounce(w, name) {
+    const box = dryWet(w, name, "bounce.js", "pb-bounce"), st = { t0: 0.245, e: 0.74, tilt: 0, rise: false };
+    let taps = [], balls = [], hue = 0;
+    const COL = ["#ff8a3d", "#ffd23d", "#6ad1ff", "#ff5fa2", "#8cff7a"];
+    box.onmsg = (d) => {
+      if (d.taps) taps = d.taps;
+      if (d.hit != null && taps.length) { balls.push({ at: performance.now() / 1000, lvl: d.hit, col: COL[hue++ % COL.length], taps }); if (balls.length > 10) balls.shift(); }
+    };
+    bindKnobs(w, name, {
+      "bn-drop": (v) => { st.t0 = lerpExp(0.06, 1, v / 100); box.send({ t0: st.t0 }); return fmtT(st.t0); },
+      "bn-e": (v) => { st.e = 0.4 + (0.57 * v) / 100; box.send({ e: st.e }); return `${v}%`; },
+      "bn-tilt": (v) => { st.tilt = (v - 50) / 50; box.send({ tilt: st.tilt }); return v === 50 ? "C" : `${st.tilt < 0 ? "L" : "R"} ${Math.round(Math.abs(st.tilt) * 100)}`; },
+      "bn-mix": box.mix,
+    });
+    const sel = w.querySelector("[data-bn-dirsel]"), keys = w.querySelector("[data-bn-dir]");
+    const setDir = (v) => { sel.value = v; st.rise = v === "rise"; keys.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v))); box.send({ rise: st.rise }); };
+    keys.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== sel.value) { sel.value = b.dataset.v; sel.dispatchEvent(new Event("change", { bubbles: true })); } });
+    sel.addEventListener("change", () => setDir(sel.value));
+    setDir(sel.value);
+    const cv = w.querySelector("[data-bn-view]"), g2 = cv.getContext("2d");
+    // where a ball is at time t after it drops: a fall from rest to the first landing, then arcs between landings
+    const flight = (tp, t) => {
+      const n = tp.length; if (!n) return null;
+      let hmax = (tp[0].t * tp[0].t) / 2;
+      for (let i = 1; i < n; i++) { const d = tp[i].t - tp[i - 1].t; hmax = Math.max(hmax, (d * d) / 8); }
+      const T0 = tp[0].t, x0 = (1 - Math.abs(st.tilt)) * -0.4;
+      if (t < T0) return { h: (T0 * T0 - t * t) / 2 / hmax, pan: x0 + (tp[0].p - x0) * (t / T0), k: -1 };
+      for (let i = 1; i < n; i++) if (t < tp[i].t) { const d = tp[i].t - tp[i - 1].t, u = t - tp[i - 1].t; return { h: (u * (d - u)) / 2 / hmax, pan: tp[i - 1].p + (tp[i].p - tp[i - 1].p) * (u / d), k: i - 1 }; }
+      return { h: 0, pan: tp[n - 1].p, k: n - 1, done: t - tp[n - 1].t };
+    };
+    (function draw() {
+      requestAnimationFrame(draw);
+      const now = performance.now() / 1000;
+      balls = balls.filter((b) => !b.taps.length || now - b.at < b.taps[b.taps.length - 1].t + 0.6);
+      if (AudioCore.idle(w) || !cv.clientWidth || AudioCore.resting(cv, !balls.length)) return;
+      const [W, H] = AudioCore.fit(cv), k = H / 144;
+      const floorY = H * 0.86, top = H * 0.1, X = (p) => W / 2 + p * W * 0.4, fy = (x) => floorY + st.tilt * (x - W / 2) * 0.1;
+      const Y = (x, h, rad) => fy(x) - rad - h * (fy(x) - rad - top);
+      g2.clearRect(0, 0, W, H);
+      // the floor
+      g2.strokeStyle = "#4a4a52"; g2.lineWidth = 2 * k; g2.beginPath(); g2.moveTo(W * 0.04, fy(W * 0.04)); g2.lineTo(W * 0.96, fy(W * 0.96)); g2.stroke();
+      g2.strokeStyle = "rgba(74, 74, 82, 0.35)"; g2.lineWidth = 1 * k;
+      for (let x = W * 0.06; x < W * 0.96; x += 10 * k) { g2.beginPath(); g2.moveTo(x, fy(x) + 2 * k); g2.lineTo(x - 5 * k, fy(x) + 7 * k); g2.stroke(); }
+      // the pattern, dotted
+      if (taps.length) {
+        const end = taps[taps.length - 1].t; g2.fillStyle = "rgba(239, 230, 205, 0.28)";
+        for (let i = 0; i <= 260; i++) { const f = flight(taps, (i / 260) * end); const x = X(f.pan); g2.beginPath(); g2.arc(x, Y(x, f.h, 3 * k), 1.1 * k, 0, 6.2832); g2.fill(); }
+      }
+      for (const b of balls) {
+        const t = now - b.at, f = flight(b.taps, t); if (!f) continue;
+        const rad = (5 + 6 * Math.sqrt(b.lvl)) * k, x = X(f.pan), y = Y(x, f.h, rad);
+        // a ripple and a squash at each landing
+        for (let i = 0; i < b.taps.length; i++) {
+          const a = t - b.taps[i].t; if (a < 0 || a > 0.25) continue;
+          const px = X(b.taps[i].p), q = a / 0.25;
+          g2.strokeStyle = b.col; g2.globalAlpha = (1 - q) * Math.min(1, b.taps[i].g * 1.4); g2.lineWidth = 1.5 * k;
+          g2.beginPath(); g2.ellipse(px, fy(px), rad * (1 + q * 2.5), rad * (0.25 + q * 0.5), 0, 0, 6.2832); g2.stroke(); g2.globalAlpha = 1;
+        }
+        const last = f.k >= 0 ? t - b.taps[f.k].t : 1, sq = last < 0.05 ? 1 - (1 - last / 0.05) * 0.35 : 1;
+        g2.globalAlpha = f.done != null ? Math.max(0, 1 - f.done / 0.6) : 1;
+        g2.fillStyle = b.col; g2.shadowColor = b.col; g2.shadowBlur = 10 * k;
+        g2.beginPath(); g2.ellipse(x, y + rad * (1 - sq), rad / sq, rad * sq, 0, 0, 6.2832); g2.fill();
+        g2.shadowBlur = 0; g2.fillStyle = "rgba(255, 255, 255, 0.5)"; g2.beginPath(); g2.arc(x - rad * 0.35, y - rad * 0.35 + rad * (1 - sq), rad * 0.28, 0, 6.2832); g2.fill();
+        g2.globalAlpha = 1;
+      }
+    })();
   }
   // the Filter: a four-pole ladder with saturating resonance (public/dsp/ladder.js); the browser's own
   // filter stands in until it has loaded
@@ -428,6 +631,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   AudioCore.defineType("Master", initMaster);
   AudioCore.defineType("Delay", initDelay);
   AudioCore.defineType("Filter", initFilter);
+  AudioCore.defineType("Tape Loop", initTapeLoop);
+  AudioCore.defineType("Bounce", initBounce);
   initAudioIn($("[data-pb-win='Audio In']"), "Audio In");
   initDelay($("[data-pb-win='Delay']"), "Delay");
   initMaster($("[data-pb-win='Master']"), "Master");
@@ -1033,6 +1238,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     "Storm outside": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Master"]], midi: [["Sequencer", "Resynth"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 30 } } },
     "Straight out": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Master"], ["Wind Generator", "Master"], ["Roomverb", "Master"], ["AV Color", "Master"]], midi: [] },
     Wobble: { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Filter"], ["Filter", "Roomverb"], ["Roomverb", "Master"]], midi: [["Sequencer", "Resynth"]], modc: [["LFO", "Filter|Cutoff"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 55 } } },
+    "Tape echoes": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Tape Loop"], ["Tape Loop", "Roomverb"], ["Roomverb", "Master"]], midi: [["Sequencer", "Resynth"]], knobs: { "Tape Loop": { "tl-mix": 45 } } },
+    "Bouncing balls": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Bounce"], ["Bounce", "Roomverb"], ["Roomverb", "Master"]], midi: [["AV Color", "Resynth"]], knobs: { Bounce: { "bn-drop": 62, "bn-mix": 45 } } },
     "Record everything": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Master"], ["Roomverb", "Multitrack"]], midi: [["Sequencer", "Resynth"]] },
   };
   const patchSel = $("[data-pb-patch]");

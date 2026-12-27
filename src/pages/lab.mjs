@@ -167,6 +167,17 @@ const masterBody = () => html`<div class="pb__knobs">${pbknob("m-low", "Low", 50
 const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-tone", "Tone", 55)}${pbknob("delay-mix", "Mix", 35)}</div>`;
 const fIcon = (d) => html`<svg viewBox="0 0 24 14" aria-hidden="true"><path d="${d}"/></svg>`;
 const filterBody = () => html`<div class="pb__filter"><div class="pb__fkeys" data-pb-fkeys role="group" aria-label="Filter type"><button type="button" data-v="lowpass" aria-pressed="true" title="Low-pass" aria-label="Low-pass">${fIcon("M1 4h12c4 0 6 2 9 9")}</button><button type="button" data-v="highpass" aria-pressed="false" title="High-pass" aria-label="High-pass">${fIcon("M2 13c3-7 5-9 9-9h12")}</button><button type="button" data-v="bandpass" aria-pressed="false" title="Band-pass" aria-label="Band-pass">${fIcon("M1 13c4-1 7-9 11-9s7 8 11 9")}</button></div><select class="pb__ftype-hidden" data-pb-ftype aria-label="Filter type" hidden><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select><div class="pb__knobs">${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}${pbknob("filter-drive", "Drive", 15)}</div></div>`;
+const tlBody = () => html`<div class="pb__tl">
+    <canvas class="pb__tl-view" data-tl-view aria-hidden="true"></canvas>
+    <div class="pb__tl-row"><div class="pb__fkeys pb__tl-heads" data-tl-heads role="group" aria-label="Playback heads">${[0, 1, 2, 3].map((h) => html`<button type="button" data-h="${h}" aria-pressed="${h < 2}" title="Head ${h + 1}" aria-label="Head ${h + 1}">${h + 1}</button>`)}</div><button class="pb__fkeys-b pb__tl-splice" type="button" data-tl-splice title="Splice a fresh loop" aria-label="Splice a fresh loop"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="6" r="2.4"/><circle cx="5" cy="14" r="2.4"/><path d="M7 7.3 17 15M7 12.7 17 5"/></svg></button></div>
+    ${[[36, "on"], [72, "on"], [92, "off"], [54, "off"]].map(([p, o], h) => html`<input type="range" min="3" max="100" value="${p}" aria-label="Head ${h + 1}" data-tl-pos="${h}" hidden><select aria-label="Head ${h + 1} on" data-tl-on="${h}" hidden><option value="on"${o === "on" ? " selected" : ""}>On</option><option value="off"${o === "off" ? " selected" : ""}>Off</option></select>`)}
+    <div class="pb__knobs">${pbknob("tl-len", "Length", 55)}${pbknob("tl-fb", "Feedback", 45)}${pbknob("tl-age", "Age", 30)}${pbknob("tl-mix", "Mix", 35)}</div>
+  </div>`;
+const bnBody = () => html`<div class="pb__bn">
+    <canvas class="pb__bn-view" data-bn-view aria-hidden="true"></canvas>
+    <div class="pb__tl-row"><div class="pb__fkeys" data-bn-dir role="group" aria-label="Direction"><button type="button" data-v="fall" aria-pressed="true" title="Fall" aria-label="Fall"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4.5" r="2.5"/><path d="M10 9v8M7 14l3 3 3-3"/></svg></button><button type="button" data-v="rise" aria-pressed="false" title="Rise" aria-label="Rise"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="15.5" r="2.5"/><path d="M10 11V3M7 6l3-3 3 3"/></svg></button></div><select data-bn-dirsel aria-label="Direction" hidden><option value="fall">Fall</option><option value="rise">Rise</option></select></div>
+    <div class="pb__knobs">${pbknob("bn-drop", "Drop", 50)}${pbknob("bn-e", "Bounce", 60)}${pbknob("bn-tilt", "Tilt", 50)}${pbknob("bn-mix", "Mix", 35)}</div>
+  </div>`;
 // modules there can be more than one of: each has a template the page makes new windows from
 const MODULES = {
   "Audio In": { outs: ["audio"], util: true, body: audioInBody },
@@ -180,6 +191,8 @@ const MODULES = {
   Master: { ins: ["audio"], outs: ["audio"], util: true, body: masterBody },
   Delay: { ins: ["audio"], outs: ["audio"], util: true, body: delayBody },
   Filter: { ins: ["audio"], outs: ["audio"], util: true, body: filterBody },
+  "Tape Loop": { ins: ["audio"], outs: ["audio"], util: true, body: tlBody },
+  Bounce: { ins: ["audio"], outs: ["audio"], util: true, body: bnBody },
   Multitrack: { ins: ["audio"], outs: ["audio"], sends: true, settings: true, body: () => tapePanel("multi") },
   Cassette: { ins: ["audio"], outs: ["audio"], settings: true, body: () => tapePanel("cassette") },
 };
