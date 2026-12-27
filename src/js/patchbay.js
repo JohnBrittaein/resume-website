@@ -1309,10 +1309,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (const id of [...modBase.keys()]) if (!sum.has(id)) restoreBase(id); // a source switched off lets its knobs go back
   }, 16);
 
-  // ---------- cable flow (a setting): each audio cable vibrates with the sound in it, the actual waveform laid
-  // along the wire (like the print on Tape Loop's tape), so a quiet cable lies still and a loud one shakes; a MIDI
-  // message runs down its cable as a spark. Drawn on one canvas over the visible part of the workspace (cheap: no
-  // SVG changes per frame). Each audio source is listened to through a small tap while flow is on.
+  // ---------- cable flow (a setting): sound swells an audio cable like a ball through a hose, the bulge travelling
+  // from the output to the input at a walking pace (louder, fatter); a MIDI message runs down its cable as a spark.
+  // Drawn 30 times a second on one canvas over the visible part of the workspace (no SVG changes per frame).
   let flowOn = false;
   const flowCv = document.createElement("canvas"); flowCv.className = "pb__flowcv"; flowCv.setAttribute("aria-hidden", "true"); flowCv.hidden = true;
   over.after(flowCv);
@@ -1346,10 +1345,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     flowOn = want; draw();
   }
   let flowClean = true, flowFrame = 0;
+  const FLOW_HZ = 30, HOSE_SPEED = 140; // history samples a second; how fast a bulge travels (px a second)
   function flowTick() {
     if (!flowOn) return;
     requestAnimationFrame(flowTick);
-    if (AudioCore.idle(space) || ++flowFrame % 2) return; // 30 redraws a second: the wires sway, they need no more
+    const tnow = performance.now();
+    if (AudioCore.idle(space) || tnow - flowFrame < 1000 / FLOW_HZ - 2) return; // 30 a second, in real time
+    flowFrame = tnow;
     const srcs = new Set(cables.map(([f]) => f));
     for (const n of srcs) if (!flowTaps.has(n) && AudioCore.module(n) && AudioCore.module(n).out) { const an = ctx.createAnalyser(); an.fftSize = 1024; AudioCore.tap(n, an); flowTaps.set(n, { an, buf: new Float32Array(1024) }); }
     for (const [n, t] of flowTaps) if (!srcs.has(n)) { AudioCore.untap(n, t.an); flowTaps.delete(n); }
@@ -1363,7 +1365,15 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     while (flowPulses.length && now - flowPulses[0].t > 700) flowPulses.shift();
     // read each source once; quiet sources are left lying still
     let loud = false;
-    for (const t of flowTaps.values()) { t.an.getFloatTimeDomainData(t.buf); let pk = 0; for (let i = 0; i < t.buf.length; i += 4) { const v = t.buf[i] < 0 ? -t.buf[i] : t.buf[i]; if (v > pk) pk = v; } t.pk = pk; if (pk > 0.002) loud = true; }
+    for (const t of flowTaps.values()) {
+      t.an.getFloatTimeDomainData(t.buf); let pk = 0; for (let i = 0; i < t.buf.length; i += 4) { const v = t.buf[i] < 0 ? -t.buf[i] : t.buf[i]; if (v > pk) pk = v; }
+      // a rounded envelope (quick to swell, slower to shrink), so a note makes a ball rather than a spike
+      t.env = pk > (t.env || 0) ? (t.env || 0) + (pk - (t.env || 0)) * 0.6 : (t.env || 0) * 0.8;
+      if (!t.hist) { t.hist = new Float32Array(FLOW_HZ * 24); t.hi = 0; }
+      t.hi = (t.hi + 1) % t.hist.length; t.hist[t.hi] = t.env;
+      t.pk = pk; if (t.env > 0.004) t.quietFor = 0; else t.quietFor = (t.quietFor || 0) + 1;
+      if (t.quietFor < FLOW_HZ * 20) loud = true; // still something travelling down a long cable
+    }
     if (!loud && !flowPulses.length) { if (!flowClean) { fg.clearRect(0, 0, W, H); flowClean = true; } return; }
     flowClean = false;
     fg.setTransform(dpr, 0, 0, dpr, 0, -top * dpr); fg.clearRect(0, top, w, h);
@@ -1376,25 +1386,24 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
         for (const p of ps) { const f = (now - p.t) / 700, k = Math.min(line.pts.length - 1, Math.round(f * (line.pts.length - 1))), q = line.pts[k]; fg.fillStyle = g.color; fg.globalAlpha = 1 - f * 0.6; fg.shadowColor = g.color; fg.shadowBlur = 10; fg.beginPath(); fg.arc(q[0], q[1], 3.5, 0, 6.2832); fg.fill(); }
         fg.globalAlpha = 1; fg.shadowBlur = 0; continue;
       }
-      const t = flowTaps.get(g.from); if (!t || t.pk <= 0.002) continue;
+      const t = flowTaps.get(g.from); if (!t || !t.hist) continue;
+      // a hose: the level history is laid along the cable (newest at the output end), so each sound swells the
+      // cable into a bulge that travels to the input at a walking pace; a silent stretch lies flat
+      const line = flowLine(g.pts), n = line.pts.length, H = t.hist, L = H.length;
+      const at = (k) => { const age = ((k / (n - 1)) * line.total) / HOSE_SPEED * FLOW_HZ; return age >= L - 1 ? 0 : H[(t.hi - Math.round(age) + L) % L]; };
+      let any = false; for (let k = 0; k < n; k += 4) if (at(k) > 0.004) { any = true; break; }
+      if (!any) continue;
       if (LEVEL_MODE()) g.color = levelColor(g.from);
-      const line = flowLine(g.pts), n = line.pts.length;
-      // the wire's shape: the waveform smoothed (32 averaged points along it, newest at the output end), eased
-      // from frame to frame so it sways rather than flickers; the swing is gentle and grows with the level
-      const SH = 32, buf = t.buf, per = Math.floor(buf.length / SH);
-      if (!t.shape) t.shape = new Float32Array(SH + 1);
-      for (let i = 0; i <= SH; i++) { let s = 0; const b0 = Math.max(0, buf.length - (i + 1) * per); for (let j = b0; j < b0 + per; j++) s += buf[j]; const want = Math.max(-1, Math.min(1, (s / per) * 6)); t.shape[i] += (want - t.shape[i]) * 0.4; }
-      const amp = Math.min(3.5, 1 + line.total / 260) * Math.min(1, 0.35 + Math.sqrt(t.pk)), ends = (k) => Math.min(1, k / 8, (n - 1 - k) / 8);
-      fg.beginPath();
+      const up = [], dn = [];
       for (let k = 0; k < n; k++) {
-        const u = (k / (n - 1)) * SH, i0 = Math.floor(u), f = u - i0, x = t.shape[i0] * (1 - f) + t.shape[Math.min(SH, i0 + 1)] * f;
-        const v = x * amp * ends(k), q = line.pts[k], X = q[0] + q[2] * v, Y = q[1] + q[3] * v;
-        k ? fg.lineTo(X, Y) : fg.moveTo(X, Y);
+        const q = line.pts[k], taper = Math.min(1, k / 6, (n - 1 - k) / 6), w = (1 + 6 * Math.min(1, Math.sqrt(at(k)) * 1.6)) * taper;
+        up.push(q[0] + q[2] * w, q[1] + q[3] * w); dn.push(q[0] - q[2] * w, q[1] - q[3] * w);
       }
-      // a soft halo and the wire itself (two strokes: much cheaper than a canvas blur)
-      const al = 0.45 + 0.4 * Math.min(1, t.pk * 2);
-      fg.strokeStyle = g.color; fg.globalAlpha = al * 0.15; fg.lineWidth = 4; fg.stroke();
-      fg.globalAlpha = al; fg.lineWidth = 1.4; fg.stroke();
+      fg.beginPath(); fg.moveTo(up[0], up[1]);
+      for (let i = 2; i < up.length; i += 2) fg.lineTo(up[i], up[i + 1]);
+      for (let i = dn.length - 2; i >= 0; i -= 2) fg.lineTo(dn[i], dn[i + 1]);
+      fg.closePath();
+      fg.fillStyle = g.color; fg.globalAlpha = 0.85; fg.fill();
       fg.globalAlpha = 1;
     }
   }
