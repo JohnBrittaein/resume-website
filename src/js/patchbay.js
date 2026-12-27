@@ -16,15 +16,15 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
   const LKEY = "patchbay-layout-3", CKEY = "patchbay-current", SKEY = "patchbay-settings";
-  const prefs = { exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "" };
+  const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   let GAP = prefs.spacing === "compact" ? 14 : 22;
   // the order windows are packed in, roughly the way signal flows
-  const ORDER = ["Sequencer", "AV Color", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
-  const WIDTH = { LFO: 290, Envelope: 330, Scope: 300, Delay: 270, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
-  const MULTI = new Set(["LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
-  const WINDOW_INIT = new Set(["Delay", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
+  const ORDER = ["Sequencer", "AV Color", "Master", "Audio In", "LFO", "Envelope", "MIDI In", "MIDI Out", "Resynth", "Wind Generator", "Delay", "Filter", "Scope", "Multitrack", "Cassette", "Output", "Roomverb"];
+  const WIDTH = { Master: 340, LFO: 290, Envelope: 330, Scope: 300, Delay: 270, Filter: 300, "MIDI In": 250, "MIDI Out": 250, "Audio In": 290, Output: 200, Sequencer: 500, "AV Color": 430, Resynth: "full", "Wind Generator": 600, Roomverb: "full", Multitrack: "auto", Cassette: "auto" };
+  const MULTI = new Set(["Master", "LFO", "Envelope", "Scope", "Audio In", "Sequencer", "Resynth", "Wind Generator", "Roomverb", "Delay", "Filter", "Multitrack", "Cassette"]);
+  const WINDOW_INIT = new Set(["Master", "Delay", "Filter", "Audio In", "LFO", "Envelope", "Scope"]);
   const ROOT_SEL = "[data-synth], [data-wind], [data-roomverb], [data-seq], [data-tape]";
   const jackName = (j) => j.dataset.pbOut || j.dataset.pbIn || j.dataset.pbMout || j.dataset.pbMin || j.dataset.pbModout;
   const isModJack = (j) => "pbModout" in j.dataset;
@@ -393,10 +393,42 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   AudioCore.defineType("LFO", initLFO);
   AudioCore.defineType("Envelope", initEnv);
   AudioCore.defineType("Scope", initScope);
+  // Master: the mix bus. Low and Air shelves, Glue (a bus compressor: low ratio, slow attack, auto-ish
+  // release, so it holds a mix together without squashing it), Width (mid and side), Drive (soft, 4x)
+  function initMaster(w, name) {
+    const input = ctx.createGain(), out = ctx.createGain();
+    const low = ctx.createBiquadFilter(), air = ctx.createBiquadFilter(), glue = ctx.createDynamicsCompressor(), makeup = ctx.createGain();
+    low.type = "lowshelf"; low.frequency.value = 110; air.type = "highshelf"; air.frequency.value = 9000;
+    glue.ratio.value = 2; glue.attack.value = 0.03; glue.release.value = 0.25; glue.knee.value = 6;
+    // width: mid = (L+R)/2, side = (L-R)/2 times the width, back to L = mid+side, R = mid-side
+    const split = ctx.createChannelSplitter(2), merge = ctx.createChannelMerger(2), mid = ctx.createGain(), side = ctx.createGain(), sideW = ctx.createGain(), inv = ctx.createGain();
+    input.channelCount = 2; input.channelCountMode = "explicit"; input.channelInterpretation = "speakers";
+    mid.gain.value = 0.5; inv.gain.value = -1;
+    const sL = ctx.createGain(), sR = ctx.createGain(); sL.gain.value = 0.5; sR.gain.value = -0.5;
+    const drive = ctx.createWaveShaper(), pre = ctx.createGain(), post = ctx.createGain();
+    drive.oversample = "4x";
+    input.connect(low).connect(air).connect(glue).connect(makeup).connect(split);
+    split.connect(mid, 0); split.connect(mid, 1); split.connect(sL, 0); split.connect(sR, 1);
+    sL.connect(side); sR.connect(side); side.connect(sideW);
+    mid.connect(merge, 0, 0); mid.connect(merge, 0, 1); sideW.connect(merge, 0, 0); sideW.connect(inv).connect(merge, 0, 1);
+    merge.connect(pre).connect(drive).connect(post).connect(out);
+    AudioCore.register(name, { in: input, out });
+    const ease = (prm, v) => prm.setTargetAtTime(v, ctx.currentTime, 0.03);
+    const curve = (amt) => { const n = 2048, c = new Float32Array(n), k = 1 + amt * 5; for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; };
+    bindKnobs(w, name, {
+      "m-low": (v) => { const g = ((v - 50) / 50) * 6; ease(low.gain, g); return `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`; },
+      "m-air": (v) => { const g = ((v - 50) / 50) * 6; ease(air.gain, g); return `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`; },
+      "m-glue": (v) => { const t = -(v / 100) * 22; glue.threshold.setTargetAtTime(t, ctx.currentTime, 0.05); ease(makeup.gain, Math.pow(10, (-t * 0.45) / 20)); return `${v}%`; },
+      "m-width": (v) => { const wv = v / 50; ease(sideW.gain, wv); return `${Math.round(wv * 100)}%`; },
+      "m-drive": (v) => { const a = v / 100; drive.curve = curve(a); ease(pre.gain, 1 + a * 1.5); ease(post.gain, 1 / (1 + a * 0.9)); return `${v}%`; },
+    });
+  }
+  AudioCore.defineType("Master", initMaster);
   AudioCore.defineType("Delay", initDelay);
   AudioCore.defineType("Filter", initFilter);
   initAudioIn($("[data-pb-win='Audio In']"), "Audio In");
   initDelay($("[data-pb-win='Delay']"), "Delay");
+  initMaster($("[data-pb-win='Master']"), "Master");
   initLFO($("[data-pb-win='LFO']"), "LFO");
   initFilter($("[data-pb-win='Filter']"), "Filter");
   // Output: a fader for the master and a stereo meter
@@ -460,11 +492,14 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   outSel.addEventListener("change", () => { hwOut = access && outSel.value ? access.outputs.get(outSel.value) : null; });
   AudioCore.register("MIDI In", { midiOut: true });
   AudioCore.register("MIDI Out", {
+    timed: true,
     midiIn(m) {
       if (!hwOut) return;
       const ch = Math.max(0, Math.min(15, (m.ch || 1) - 1));
-      if (m.type === "on") hwOut.send([0x90 | ch, m.note & 127, (m.vel || 100) & 127]);
-      else if (m.type === "off") hwOut.send([0x80 | ch, m.note & 127, 0]);
+      // stamped notes go out with a timestamp, so the device plays them on time
+      const ts = m.at != null ? performance.now() + Math.max(0, (m.at - ctx.currentTime) * 1000) : undefined;
+      if (m.type === "on") hwOut.send([0x90 | ch, m.note & 127, (m.vel || 100) & 127], ts);
+      else if (m.type === "off") hwOut.send([0x80 | ch, m.note & 127, 0], ts);
       else if (m.type === "cc") hwOut.send([0xb0 | ch, m.cc & 127, m.value & 127]);
       else if (m.type === "panic") for (let c = 0; c < 16; c++) hwOut.send([0xb0 | c, 123, 0]);
       flash(outAct);
@@ -977,13 +1012,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
 
   // ---------- patches ----------
   const BUILT = {
-    "Sequenced Resynth": { cables: [["Multitrack", "Output"], ["Resynth", "Roomverb"], ["Roomverb", "Output"], ["Wind Generator", "Output"], ["AV Color", "Output"]], midi: [["Sequencer", "Resynth"]] },
-    "AV Color plays Resynth": { cables: [["Multitrack", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Output"]], midi: [["AV Color", "Resynth"]], knobs: { Delay: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } } },
-    "Sequencer jumps AV Color": { cables: [["Multitrack", "Output"], ["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
-    "Storm outside": { cables: [["Multitrack", "Output"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 30 } } },
-    "Straight out": { cables: [["Multitrack", "Output"], ["Resynth", "Output"], ["Wind Generator", "Output"], ["Roomverb", "Output"], ["AV Color", "Output"]], midi: [] },
-    Wobble: { cables: [["Multitrack", "Output"], ["Resynth", "Filter"], ["Filter", "Roomverb"], ["Roomverb", "Output"]], midi: [["Sequencer", "Resynth"]], modc: [["LFO", "Filter|Cutoff"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 55 } } },
-    "Record everything": { cables: [["Multitrack", "Output"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Output"], ["Roomverb", "Multitrack"]], midi: [["Sequencer", "Resynth"]] },
+    "Sequenced Resynth": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Roomverb"], ["Roomverb", "Master"], ["Wind Generator", "Master"], ["AV Color", "Master"]], midi: [["Sequencer", "Resynth"]] },
+    "AV Color plays Resynth": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Roomverb", "Master"]], midi: [["AV Color", "Resynth"]], knobs: { Delay: { "delay-time": 55, "delay-fb": 35, "delay-mix": 30 } } },
+    "Sequencer jumps AV Color": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["AV Color", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Master"]], midi: [["Sequencer", "AV Color"], ["Sequencer", "Resynth"]] },
+    "Storm outside": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Wind Generator", "Filter"], ["Filter", "Roomverb"], ["Resynth", "Roomverb"], ["Roomverb", "Master"]], midi: [["Sequencer", "Resynth"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 30 } } },
+    "Straight out": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Master"], ["Wind Generator", "Master"], ["Roomverb", "Master"], ["AV Color", "Master"]], midi: [] },
+    Wobble: { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Filter"], ["Filter", "Roomverb"], ["Roomverb", "Master"]], midi: [["Sequencer", "Resynth"]], modc: [["LFO", "Filter|Cutoff"]], knobs: { Filter: { "filter-cut": 45, "filter-res": 55 } } },
+    "Record everything": { cables: [["Master", "Output"], ["Multitrack", "Master"], ["Resynth", "Delay"], ["Delay", "Roomverb"], ["Wind Generator", "Roomverb"], ["AV Color", "Roomverb"], ["Roomverb", "Master"], ["Roomverb", "Multitrack"]], midi: [["Sequencer", "Resynth"]] },
   };
   const patchSel = $("[data-pb-patch]");
   let mine = [];
@@ -1242,6 +1277,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     <div class="pb__set-row"><span>Map</span>${seg("map", [["auto", "Auto"], ["always", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Spacing</span>${seg("spacing", [["compact", "Compact"], ["roomy", "Roomy"]])}</div>
     <div class="pb__set-row"><span>Snap windows</span>${seg("snap", [["on", "On"], ["off", "Off"]])}</div>
+    <div class="pb__set-row"><span>Sample rate</span>${seg("sampleRate", [["0", "Device"], ["48000", "48k"], ["96000", "96k"]])}</div>
     <div class="pb__set-row"><span>Export</span>${seg("exportBits", [["16", "16-bit"], ["24", "24-bit"], ["32", "32 float"]])}</div>
     <div class="pb__set-row"><span>MIDI controller</span><select class="rv__select" data-set="midiIn" aria-label="MIDI controller"><option value="">All inputs</option></select></div>
     <div class="pb__set-row pb__set-acts"><button type="button" class="rv__btn" data-act="clearmidi">Clear MIDI maps</button><button type="button" class="rv__btn" data-act="reset">Reset layout</button></div>`;
@@ -1253,6 +1289,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     slackIn.value = prefs.slack; slackIn.disabled = prefs.cables !== "rope";
   }
   function prefChanged(k) {
+    // a new sample rate needs a new audio engine: the page reloads (the patch and tapes are kept)
+    if (k === "sampleRate") { if (AudioCore.ctx().sampleRate !== (prefs.sampleRate || AudioCore.ctx().sampleRate)) setTimeout(() => location.reload(), 150); else if (!prefs.sampleRate) setTimeout(() => location.reload(), 150); return; }
     if (k === "cables") { ropes.clear(); simOn = false; draw(); }
     else if (k === "show") draw();
     else if (k === "map") drawMap();
@@ -1260,7 +1298,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest(".pb__seg button");
-    if (b) { const k = b.parentElement.dataset.set; prefs[k] = k === "snap" ? b.dataset.v === "on" : k === "exportBits" ? +b.dataset.v : b.dataset.v; savePrefs(); syncPanel(); prefChanged(k); return; }
+    if (b) { const k = b.parentElement.dataset.set; prefs[k] = k === "snap" ? b.dataset.v === "on" : k === "exportBits" || k === "sampleRate" ? +b.dataset.v : b.dataset.v; savePrefs(); syncPanel(); prefChanged(k); return; }
     const a = e.target.closest("[data-act]"); if (!a) return;
     if (a.dataset.act === "reset") resetLayout();
     else if (a.dataset.act === "clearmidi") { maps = {}; saveMaps(); markMaps(); }
@@ -1533,7 +1571,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const stems = {};
     for (const name of AudioCore.modules()) { const m = AudioCore.module(name), w = winOf(name); if (!m || !m.out || (w && w.hidden)) continue; stems[name] = grab(); AudioCore.tap(name, stems[name].n); }
     const mix = grab(); AudioCore.master().connect(mix.n);
-    const midiEv = [], off = AudioCore.onMidi((from, msg) => midiEv.push({ from, msg: { ...msg }, t: performance.now() }));
+    const midiEv = [], off = AudioCore.onMidi((from, msg) => midiEv.push({ from, msg: { ...msg }, t: msg.at != null ? performance.now() + (msg.at - ctx.currentTime) * 1000 : performance.now() }));
     rendering = { stems, mix, midiEv, off, t0: performance.now() + 50, frame0, mute, bpm: AudioCore.transport().bpm };
     renderBtn.setAttribute("aria-pressed", "true"); renderBtn.title = "Stop and save the stems";
   });
@@ -1556,7 +1594,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       files.push({ name: `${safeName(name)}.wav`, data: new Uint8Array(await AudioCore.wav([l, r], ctx.sampleRate).arrayBuffer()) });
     }
     const bySrc = {};
-    for (const e of R.midiEv) (bySrc[e.from] = bySrc[e.from] || []).push(e);
+    for (const e of R.midiEv.sort((a, b) => a.t - b.t)) (bySrc[e.from] = bySrc[e.from] || []).push(e);
     if (Object.keys(bySrc).length) files.push({ name: "MIDI.mid", data: smf(bySrc, R.t0, R.bpm) });
     R.mute.disconnect();
     const a = document.createElement("a"); a.href = URL.createObjectURL(zip(files)); a.download = "Patchy Lab render.zip"; a.click();

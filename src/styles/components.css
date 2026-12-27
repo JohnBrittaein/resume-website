@@ -2081,3 +2081,5 @@
 .pb__out { grid-template-rows: 7.5rem auto auto; }
 .pb__lufs { color: #b9b3a5; }
 .rv__knobs .rv__knob { min-width: 0; }
+.pb__win--util[data-pb-type="Master"] { --acc: #e9e3d3; }
+.pb__win--util[data-pb-type="Master"] .pb__knob svg { width: 2.5rem; height: 2.5rem; }

@@ -74,17 +74,32 @@ function initTape(root, instName) {
   const dB = (d) => Math.pow(10, d / 20);
 
   // ---------- a channel strip (also built in the offline context for bounces and the WAV) ----------
-  function stripNodes(c) {
+  // the strip compressor runs in its own worklet (public/dsp/comp.js: RMS, soft knee, program-dependent
+  // release); the browser's compressor stands in where that can't load
+  const dspBase = () => (document.querySelector("[data-pb-space]") || { dataset: {} }).dataset.dsp || "/dsp/";
+  const compLoad = (c) => (c.__comp = c.__comp || c.audioWorklet.addModule(dspBase() + "comp.js").then(() => true, () => false));
+  let compOK = false;
+  if (ctx.audioWorklet) compLoad(ctx).then((ok) => { compOK = ok; if (ok) tracks.forEach((t) => upgradeComp(t.n, ctx)); });
+  function upgradeComp(n, c) {
+    if (n.wk) return;
+    n.wk = new AudioWorkletNode(c, "pb-comp", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+    n.lo.disconnect(); n.lo.connect(n.wk).connect(n.fader);
+    if (n.set) stripSet(n, n.set, false);
+  }
+  function stripNodes(c, useWk) {
     const n = { hi: c.createBiquadFilter(), lo: c.createBiquadFilter(), comp: c.createDynamicsCompressor(), makeup: c.createGain(), fader: c.createGain(), pan: c.createStereoPanner() };
     n.hi.type = "highshelf"; n.hi.frequency.value = 6000; n.lo.type = "lowshelf"; n.lo.frequency.value = 120;
     n.comp.knee.value = 12; n.comp.attack.value = 0.005; n.comp.release.value = 0.15;
     n.hi.connect(n.lo).connect(n.comp).connect(n.makeup).connect(n.fader).connect(n.pan);
+    if (useWk) upgradeComp(n, c);
     return n;
   }
   function stripSet(n, s, smooth) {
     const put = (p, v) => (smooth ? p.setTargetAtTime(v, ctx.currentTime, 0.02) : (p.value = v));
     const c = s.comp / 100, ratio = 1 + c * 7;
+    n.set = s;
     put(n.hi.gain, ((s.hi - 50) / 50) * 12); put(n.lo.gain, ((s.lo - 50) / 50) * 12);
+    if (n.wk) n.wk.parameters.get("amount").setValueAtTime(c, n.wk.context.currentTime);
     n.comp.threshold.value = -c * 36; n.comp.ratio.value = ratio;
     put(n.makeup.gain, dB(c * 36 * (1 - 1 / ratio) * 0.5));
     put(n.fader.gain, Math.pow(s.vol / 75, 2));
@@ -96,7 +111,7 @@ function initTape(root, instName) {
     t.inNode = ctx.createGain(); t.busSend = ctx.createGain(); t.busSend.gain.value = 0; mainIn.connect(t.busSend);
     t.inSum = ctx.createGain(); t.inNode.connect(t.inSum); t.busSend.connect(t.inSum);
     t.monGate = ctx.createGain(); t.monGate.gain.value = 0; t.play = ctx.createGain();
-    t.n = stripNodes(ctx); t.inSum.connect(t.monGate).connect(t.n.hi); t.play.connect(t.n.hi);
+    t.n = stripNodes(ctx, compOK); t.inSum.connect(t.monGate).connect(t.n.hi); t.play.connect(t.n.hi);
     t.gate = ctx.createGain(); t.n.pan.connect(t.gate);
     t.sendG = ctx.createGain(); t.sendG.gain.value = 0; t.gate.connect(t.sendG); if (sendBus) t.sendG.connect(sendBus);
     t.mixSend = ctx.createGain(); t.gate.connect(t.mixSend).connect(mix);
@@ -352,6 +367,7 @@ function initTape(root, instName) {
   async function renderMix(master) {
     const L = lenS(); if (!L) return null;
     const r = master ? rate : 1, n = Math.ceil(L / r) + Math.round(SR * 0.05), oc = new OfflineAudioContext(2, n, SR), cs = cablesNow();
+    const wkOK = oc.audioWorklet ? await compLoad(oc) : false;
     const bus = oc.createGain(); let tail = bus;
     let wo = null, fo = null;
     if (master) {
@@ -373,7 +389,7 @@ function initTape(root, instName) {
       if (!t.len || s.mute || (anySolo && !s.solo) || cs.some(([f]) => f === name(t))) continue;
       const src = oc.createBufferSource(); src.buffer = buf(t, L, false); src.playbackRate.value = r;
       if (wo) { wo.connect(src.playbackRate); fo.connect(src.playbackRate); }
-      const sn = stripNodes(oc); stripSet(sn, s, false);
+      const sn = stripNodes(oc, wkOK); stripSet(sn, s, false);
       src.connect(sn.hi); sn.pan.connect(bus); src.start(0);
     }
     return oc.startRendering();

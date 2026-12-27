@@ -34,6 +34,7 @@ function initWind(root, NAME = "Wind Generator") {
       mL.fftSize = mR.fftSize = 1024;
       noise.connect(input).connect(hp).connect(body).connect(peak).connect(soft).connect(out).connect(lim);
       const port = ctx.createGain();
+      port.gain.value = 2.2; // level calibration: up to the nominal level the other modules share
       lim.connect(port);
       lim.connect(split); split.connect(mL, 0); split.connect(mR, 1);
       nodes = { ctx, noise, input, body, peak, out, mL, mR };

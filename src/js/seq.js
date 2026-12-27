@@ -85,8 +85,10 @@ function initSeq(root, name) {
     for (let r = 0; r < ROWS; r++) {
       const v = grid[s * ROWS + r]; if (!v) continue;
       const note = scaleNote(scale, key, oct, r), vel = v === 2 ? 120 : 88;
-      setTimeout(() => AudioCore.midi(NAME, { type: "on", note, vel }), Math.max(0, at - now));
-      setTimeout(() => AudioCore.midi(NAME, { type: "off", note }), Math.max(0, at - now + gate * stepMs));
+      // stamped with the audio clock and sent now: whatever plays it starts exactly on the step
+      const c = AudioCore.ctx(), t = c.currentTime + Math.max(0, at - now) / 1000 + 0.005;
+      AudioCore.midi(NAME, { type: "on", note, vel, at: t });
+      AudioCore.midi(NAME, { type: "off", note, at: t + (gate * stepMs) / 1000 });
     }
   });
   showOct();

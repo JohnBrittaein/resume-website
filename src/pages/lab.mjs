@@ -163,6 +163,7 @@ const scopeBody = () => html`<div class="pb__scope">
       <div class="pb__srcpop" data-scope-pop hidden></div>
     </div>
   </div>`;
+const masterBody = () => html`<div class="pb__knobs">${pbknob("m-low", "Low", 50)}${pbknob("m-air", "Air", 50)}${pbknob("m-glue", "Glue", 30)}${pbknob("m-width", "Width", 50)}${pbknob("m-drive", "Drive", 15)}</div>`;
 const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-tone", "Tone", 55)}${pbknob("delay-mix", "Mix", 35)}</div>`;
 const fIcon = (d) => html`<svg viewBox="0 0 24 14" aria-hidden="true"><path d="${d}"/></svg>`;
 const filterBody = () => html`<div class="pb__filter"><div class="pb__fkeys" data-pb-fkeys role="group" aria-label="Filter type"><button type="button" data-v="lowpass" aria-pressed="true" title="Low-pass" aria-label="Low-pass">${fIcon("M1 4h12c4 0 6 2 9 9")}</button><button type="button" data-v="highpass" aria-pressed="false" title="High-pass" aria-label="High-pass">${fIcon("M2 13c3-7 5-9 9-9h12")}</button><button type="button" data-v="bandpass" aria-pressed="false" title="Band-pass" aria-label="Band-pass">${fIcon("M1 13c4-1 7-9 11-9s7 8 11 9")}</button></div><select class="pb__ftype-hidden" data-pb-ftype aria-label="Filter type" hidden><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select><div class="pb__knobs">${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}${pbknob("filter-drive", "Drive", 15)}</div></div>`;
@@ -176,6 +177,7 @@ const MODULES = {
   Resynth: { ins: ["midi"], outs: ["midi", "audio"], body: () => synthSection() },
   "Wind Generator": { outs: ["audio"], body: () => windSection() },
   Roomverb: { ins: ["audio"], outs: ["audio"], body: () => roomverbSection() },
+  Master: { ins: ["audio"], outs: ["audio"], util: true, body: masterBody },
   Delay: { ins: ["audio"], outs: ["audio"], util: true, body: delayBody },
   Filter: { ins: ["audio"], outs: ["audio"], util: true, body: filterBody },
   Multitrack: { ins: ["audio"], outs: ["audio"], sends: true, settings: true, body: () => tapePanel("multi") },
@@ -210,6 +212,7 @@ ${pageHead({ title: "Patchy Lab" })}
     <svg class="pb__cables pb__cables--top" data-pb-cables-top aria-hidden="true"></svg>
     ${modWin("Sequencer")}
     ${win("AV Color", { ins: ["midi"], outs: ["midi", "audio"], body: avcPanel() })}
+    ${modWin("Master")}
     ${modWin("Audio In")}
     ${modWin("LFO")}
     ${modWin("Delay")}

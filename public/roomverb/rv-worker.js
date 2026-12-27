@@ -7,7 +7,9 @@
 // Each wall has its own material. Objects in the room (a footprint, a height, a material) take part:
 // they absorb (the decay), block the paths behind them (more in the highs, as sound bends round them)
 // and give first reflections off their faces. One speaker gives a stereo response (two mics); a stereo
-// pair of speakers gives four (each speaker to each mic) for true-stereo convolution.
+// pair of speakers gives four (each speaker to each mic) for true-stereo convolution. The Head mics are
+// binaural: two ears on a head facing the speakers, each echo shaded by the head (more in the highs on
+// the far side) and a little duller from behind, so on headphones the room is all around you.
 "use strict";
 const BANDS = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
 // absorption coefficients per octave band
@@ -111,6 +113,13 @@ const inside = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i
 const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 const segX = (p, q, a, b) => { const d1 = orient(a, b, p), d2 = orient(a, b, q), d3 = orient(p, q, a), d4 = orient(p, q, b); return d1 * d2 < 0 && d3 * d4 < 0; };
 const through = (p, q, poly) => { for (let i = 0; i < poly.length; i++) if (segX(p, q, poly[i], poly[(i + 1) % poly.length])) return true; return inside(poly, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2); };
+// the head: how much quieter the far side is per band (dB), and the outer ear's dulling from behind
+const SHADOW = [0, 0.5, 1.2, 2.5, 4.5, 7, 10, 13], BEHIND = [0, 0, 0, 0.3, 0.8, 1.6, 3, 4.5];
+function earBands(M, dx, dy) {
+  const h = Math.hypot(dx, dy) || 1, cE = (dx * Math.cos(M.axis) + dy * Math.sin(M.axis)) / h, cF = (dx * Math.cos(M.face) + dy * Math.sin(M.face)) / h;
+  const s = (1 - cE) / 2, bk = Math.max(0, -cF);
+  return BANDS.map((_, b) => Math.pow(10, -(SHADOW[b] * s + BEHIND[b] * bk) / 20));
+}
 // how much a tall object lets through, per band (low frequencies bend round it)
 const OBS = [0.72, 0.6, 0.46, 0.33, 0.23, 0.16, 0.11, 0.08];
 function blocked(pts, objs, H, skip) {
@@ -146,7 +155,15 @@ function compute(msg) {
   const speakers = msg.spk === "stereo" && msg.srcL && msg.srcR ? [msg.srcL, msg.srcR] : [msg.src];
   const aim = [(speakers[0][0] + speakers[speakers.length - 1][0]) / 2, (speakers[0][1] + speakers[speakers.length - 1][1]) / 2];
   let mics, spacing, cohK;
-  if (mic === "split" && msg.micL && msg.micR) {
+  if (mic === "binaural") {
+    // ears 17.5 cm apart, each looking out to its side; the arrival times give the delay between them
+    const facing = Math.atan2(aim[1] - lis[1], aim[0] - lis[0]), left = [Math.sin(facing), -Math.cos(facing)], la = Math.atan2(left[1], left[0]);
+    spacing = 0.175; cohK = 1;
+    mics = [
+      { pos: [lis[0] + left[0] * 0.0875, lis[1] + left[1] * 0.0875], axis: la, face: facing, card: false, ear: true },
+      { pos: [lis[0] - left[0] * 0.0875, lis[1] - left[1] * 0.0875], axis: la + Math.PI, face: facing, card: false, ear: true },
+    ];
+  } else if (mic === "split" && msg.micL && msg.micR) {
     // two microphones placed anywhere, each an omni
     mics = [msg.micL, msg.micR].map((pos) => ({ pos, axis: Math.atan2(aim[1] - pos[1], aim[0] - pos[0]), card: false }));
     spacing = Math.max(0.05, Math.hypot(msg.micL[0] - msg.micR[0], msg.micL[1] - msg.micR[1])); cohK = 1;
@@ -194,6 +211,7 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
       const ob = objs.length ? blocked([...p, src], objs, H, null) : null;
       if (c === 0 && node.seq.length >= 1 && node.seq.length <= 2) paths.push(p.slice().reverse());
       const nw = node.seq.length, dx = node.img[0] - M.pos[0], dy = node.img[1] - M.pos[1], d2 = Math.hypot(dx, dy);
+      let earB = null;
       for (const zi of zImgs) {
         const order = nw + zi.fl + zi.ce;
         if (order > Ntot) continue;
@@ -203,8 +221,8 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
         tMaxRefl = Math.max(tMaxRefl, t);
         let g = 1 / Math.max(d, 0.2);
         if (M.card) { const cosA = (dx * Math.cos(M.axis) + dy * Math.sin(M.axis)) / d; g *= 0.5 + 0.5 * cosA; }
-        const gains = new Float32Array(BANDS.length);
-        for (let b = 0; b < BANDS.length; b++) gains[b] = g * wr[b] * rf[b] ** zi.fl * rc[b] ** zi.ce * Math.pow(10, -air[b] * d) * (ob ? ob[b] : 1);
+        const gains = new Float32Array(BANDS.length), eb = M.ear ? earB || (earB = earBands(M, dx, dy)) : null;
+        for (let b = 0; b < BANDS.length; b++) gains[b] = g * wr[b] * rf[b] ** zi.fl * rc[b] ** zi.ce * Math.pow(10, -air[b] * d) * (ob ? ob[b] : 1) * (eb ? eb[b] : 1);
         refl[c].push({ t, gains });
       }
     }
@@ -226,8 +244,8 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
           const d = Math.hypot(d2, z - zR), t = d / C;
           let g = (1 / Math.max(d, 0.2)) * hk;
           if (M.card) { const cosA = (dx * Math.cos(M.axis) + dy * Math.sin(M.axis)) / d; g *= 0.5 + 0.5 * cosA; }
-          const gains = new Float32Array(BANDS.length);
-          for (let b = 0; b < BANDS.length; b++) gains[b] = g * ro[b] * rf[b] ** fl * Math.pow(10, -air[b] * d) * (ob ? ob[b] : 1);
+          const gains = new Float32Array(BANDS.length), eb = M.ear ? earBands(M, dx, dy) : null;
+          for (let b = 0; b < BANDS.length; b++) gains[b] = g * ro[b] * rf[b] ** fl * Math.pow(10, -air[b] * d) * (ob ? ob[b] : 1) * (eb ? eb[b] : 1);
           refl[c].push({ t, gains });
         }
       }

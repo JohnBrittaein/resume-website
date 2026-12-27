@@ -14,7 +14,11 @@ const AudioCore = (() => {
   const transport = { bpm: 110, playing: false, start: 0 };
   return {
     ctx() {
-      if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
+      if (!ctx) {
+        // the sample rate is a setting (the device default, 48 kHz or 96 kHz); a browser that refuses gets its default
+        let rate = 0; try { rate = +JSON.parse(localStorage.getItem("patchbay-settings") || "{}").sampleRate || 0; } catch {}
+        try { ctx = new AudioContext(rate ? { latencyHint: "interactive", sampleRate: rate } : { latencyHint: "interactive" }); } catch { ctx = new AudioContext({ latencyHint: "interactive" }); }
+      }
       return ctx;
     },
     // the master: everything ends in a transparent limiter just under full scale, then a soft clip for
@@ -109,12 +113,19 @@ const AudioCore = (() => {
       }
     },
     // send a MIDI message from a module along its MIDI cables
+    // a message may carry at: the AudioContext time it should sound. Modules registered with timed: true
+    // schedule it themselves (sample-accurate); the rest are handed it when the moment comes.
     midi(from, msg) {
       midiListeners.forEach((f) => f(from, msg));
       for (const [f, to] of midiCables) {
         if (f !== from) continue;
         const m = mods.get(to);
-        if (m && m.midiIn) m.midiIn(msg);
+        if (!m || !m.midiIn) continue;
+        if (msg.at != null && !m.timed) {
+          const wait = (msg.at - this.ctx().currentTime) * 1000;
+          if (wait > 1) { setTimeout(() => m.midiIn(msg), wait); continue; }
+        }
+        m.midiIn(msg);
       }
     },
     // ---------- transport ----------

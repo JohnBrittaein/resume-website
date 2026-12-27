@@ -780,6 +780,11 @@ class AdditiveSynth extends AudioWorkletProcessor {
     this.voices.push(v);
   }
   handle(m) {
+    // stamped notes wait for their moment (started on the right audio block)
+    if (m.at != null && (m.type === "on" || m.type === "off") && m.at > currentTime) {
+      (this.queue = this.queue || []).push(m); this.queue.sort((a, b) => a.at - b.at); return;
+    }
+    if (m.type === "panic") this.queue = [];
     switch (m.type) {
       case "instrument":
         this.a = m.a.map((z, i) => ({ ...z, index: i }));
@@ -822,6 +827,10 @@ class AdditiveSynth extends AudioWorkletProcessor {
     }
   }
   process(_, outputs) {
+    if (this.queue && this.queue.length) {
+      const end = currentTime + 128 / sampleRate;
+      while (this.queue.length && this.queue[0].at < end) { const q = this.queue.shift(); q.at = null; this.handle(q); }
+    }
     const out = outputs[0], ch0 = out[0];
     if (!ch0) return true;
     const n = ch0.length;
@@ -841,7 +850,9 @@ class AdditiveSynth extends AudioWorkletProcessor {
     if (this.params.room > 0) this.room.run(mix, mixR, mix, mixR, n, this.params.room * 3);
     // peak limiter (instant attack, 200 ms recovery) ahead of the soft clipper, so a sudden jump in
     // level gets turned down instead of distorted
-    const vol = this.params.volume, rel = 1 - Math.exp(-1 / (0.2 * sampleRate));
+    // level calibration: the engine sits at the same nominal level as the other modules (about -16 LUFS
+    // for one held note), ahead of its limiter, so the limiter only catches what it should
+    const vol = this.params.volume * 0.355, rel = 1 - Math.exp(-1 / (0.2 * sampleRate));
     let lg = this.limGain === undefined ? 1 : this.limGain;
     for (let i = 0; i < n; i++) {
       const a = mix[i] * vol, b = mixR[i] * vol, pk = Math.max(Math.abs(a), Math.abs(b));

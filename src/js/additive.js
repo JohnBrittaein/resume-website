@@ -213,8 +213,15 @@ function initResynth(root, NAME = "Resynth") {
     });
     return best;
   };
-  function noteOn(src, note, velocity = 100) {
+  function noteOn(src, note, velocity = 100, at) {
     if (!inst || !inst.zones.length) return;
+    if (at != null) {
+      // a stamped note from a cable: the engine starts it on the audio clock
+      const go = () => post({ type: "on", note, velocity, at });
+      if (node) go(); else wake().then(go);
+      paintKey(note, true); setTimeout(() => paintKey(note, false), 160);
+      return;
+    }
     envT0 = performance.now();
     if (src[0] !== "m") midiSend([0x90 | Math.max(0, (settings.midiCh || 1) - 1), note, velocity]);
     // what is played here goes out the patch bay MIDI jack too (not notes that came in by cable: no loops)
@@ -1932,8 +1939,10 @@ function initResynth(root, NAME = "Resynth") {
   // MIDI from other modules (the patch bay's sequencer and color studio)
   AudioCore.register(NAME, {
     midiOut: true,
+    timed: true,
     midiIn(m) {
-      if (m.type === "on") noteOn("q" + m.note, m.note, m.vel || 100);
+      if (m.type === "on") noteOn("q" + m.note, m.note, m.vel || 100, m.at);
+      else if (m.type === "off" && m.at != null) post({ type: "off", note: m.note, at: m.at });
       else if (m.type === "off") noteOff("q" + m.note);
       else if (m.type === "panic") { [...held.keys()].filter((s) => s[0] === "q").forEach(noteOff); }
     },

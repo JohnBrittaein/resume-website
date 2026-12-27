@@ -164,7 +164,7 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
         <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>
         <label class="rv__mat"><span>Ceiling</span><select class="rv__select" data-rv-mat="ceiling"></select></label>
         <div class="rv__mat"><span>Speakers</span><div class="rv__seg" data-rv-spk><button type="button" data-v="mono" aria-pressed="true">Mono</button><button type="button" data-v="stereo" aria-pressed="false">L \u00b7 R</button></div></div>
-        <div class="rv__mat rv__mat--wide"><span>Mics</span><div class="rv__seg" data-rv-mic><button type="button" data-v="ortf" aria-pressed="true">ORTF</button><button type="button" data-v="ab" aria-pressed="false">Spaced</button><button type="button" data-v="split" aria-pressed="false">L \u00b7 R</button></div></div>
+        <div class="rv__mat rv__mat--wide"><span>Mics</span><div class="rv__seg" data-rv-mic><button type="button" data-v="binaural" aria-pressed="true" title="Binaural: a head and two ears, for headphones">Head</button><button type="button" data-v="ortf" aria-pressed="false">ORTF</button><button type="button" data-v="ab" aria-pressed="false">Spaced</button><button type="button" data-v="split" aria-pressed="false">L \u00b7 R</button></div></div>
       </div>
       <dl class="rv__stats"><div><dt>Decay</dt><dd data-rv-rt></dd></div><div><dt>Volume</dt><dd data-rv-vol></dd></div><div><dt>Direct</dt><dd data-rv-echo></dd></div></dl>
       <div class="rv__irwrap">

@@ -10,6 +10,7 @@ document.querySelectorAll("[data-avc]").forEach((root) => {
   const $$ = (s) => [...root.querySelectorAll(s)];
   const S = () => AVC.settings();
   const ctx = AudioCore.ctx(), out = ctx.createGain(), voiceGain = ctx.createGain();
+  out.gain.value = 2.5; // level calibration: up to the nominal level the other modules share
   voiceGain.connect(out);
   AVC.setupSynth(ctx, voiceGain);
   AVC.loadExample("piece");

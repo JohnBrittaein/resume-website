@@ -26,7 +26,7 @@ function initRoomverb(root, NAME = "Roomverb") {
     Cathedral: { pts: [[0, 6], [18, 6], [18, 0], [26, 0], [26, 6], [44, 6], [44, 14], [26, 14], [26, 20], [18, 20], [18, 14], [0, 14]], h: 24, walls: "Stone", floor: "Stone", ceiling: "Stone", furn: 15, objects: [6, 12, 32, 38].flatMap((x) => [7.6, 11.4].map((y) => ({ pts: [[x - 0.6, y - 0.6], [x + 0.6, y - 0.6], [x + 0.6, y + 0.6], [x - 0.6, y + 0.6]], h: 24, mat: "Stone" }))) },
     Corridor: { pts: rect(30, 2.2), h: 2.8, walls: "Concrete", floor: "Tile", ceiling: "Concrete", furn: 0 },
   };
-  let room = null, src = null, lis = null, mic = "ortf";
+  let room = null, src = null, lis = null, mic = "binaural";
   let spk = "mono", srcL = null, srcR = null, micL = null, micR = null, tool = "move", sel = null, paint = "Wood";
   const speakers = () => (spk === "stereo" ? [srcL, srcR] : [src]);
   const ears = () => (mic === "split" ? [micL, micR] : [lis]);
@@ -271,7 +271,7 @@ function initRoomverb(root, NAME = "Roomverb") {
     spk = p.spk || spk; mic = p.mic || mic;
     if (spk === "stereo" && (!srcL || !srcR)) srcL = srcR = null;
     if (mic === "split" && (!micL || !micR)) micL = micR = null;
-    const sp = spk, mc = mic; spk = "mono"; mic = "ortf"; setMic(mc); setSpk(sp); setMic(mc); showObj();
+    const sp = spk, mc = mic; spk = "mono"; mic = "binaural"; setMic(mc); setSpk(sp); setMic(mc); showObj();
     if (p.mix !== undefined) mixK.set(p.mix);
     Object.entries(matSel).forEach(([k, sel]) => { sel.value = room[k]; });
     heightK.set(hToKnob(room.h)); furnK.set(room.furn);
@@ -455,6 +455,13 @@ function initRoomverb(root, NAME = "Roomverb") {
         pg.fillStyle = "#8fd3ff"; pg.beginPath(); pg.arc(x, y, 4, 0, 2 * Math.PI); pg.fill();
         pg.font = "bold 10px ui-monospace, monospace"; pg.textAlign = "center"; pg.fillText(label, x, y - 13);
       });
+    } else if (mic === "binaural") {
+      const [lx, ly] = toPx(lis), facing = Math.atan2(S0[1] - lis[1], S0[0] - lis[0]), r = 9;
+      pg.fillStyle = "rgba(143,211,255,0.18)"; pg.beginPath(); pg.arc(lx, ly, 15, 0, 2 * Math.PI); pg.fill();
+      pg.fillStyle = "#8fd3ff"; pg.beginPath(); pg.arc(lx, ly, r, 0, 2 * Math.PI); pg.fill();
+      pg.beginPath(); pg.moveTo(lx + Math.cos(facing) * (r + 6), ly + Math.sin(facing) * (r + 6)); pg.lineTo(lx + Math.cos(facing + 0.5) * r, ly + Math.sin(facing + 0.5) * r); pg.lineTo(lx + Math.cos(facing - 0.5) * r, ly + Math.sin(facing - 0.5) * r); pg.fill();
+      for (const sg of [-1, 1]) { const a = facing + (sg * Math.PI) / 2; pg.beginPath(); pg.ellipse(lx + Math.cos(a) * r, ly + Math.sin(a) * r, 2.5, 4, a, 0, 2 * Math.PI); pg.fill(); }
+      pg.fillStyle = "#0b1220"; pg.beginPath(); pg.arc(lx, ly, 3, 0, 2 * Math.PI); pg.fill();
     } else {
       const [lx, ly] = toPx(lis), facing = Math.atan2(S0[1] - lis[1], S0[0] - lis[0]);
       pg.fillStyle = "rgba(143,211,255,0.18)"; pg.beginPath(); pg.arc(lx, ly, 13, 0, 2 * Math.PI); pg.fill();
