@@ -1372,6 +1372,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       if (!t.hist) { t.hist = new Float32Array(FLOW_HZ * 24); t.hi = 0; }
       t.hi = (t.hi + 1) % t.hist.length; t.hist[t.hi] = t.env;
       t.pk = pk; if (t.env > 0.004) t.quietFor = 0; else t.quietFor = (t.quietFor || 0) + 1;
+      if (!t.shape) t.shape = new Float32Array(33);
+      const per = Math.floor(t.buf.length / 32);
+      for (let i = 0; i <= 32; i++) { let sum = 0; const b0 = Math.max(0, t.buf.length - (i + 1) * per); for (let j = b0; j < b0 + per; j++) sum += t.buf[j]; t.shape[i] += (Math.max(-1, Math.min(1, (sum / per) * 6)) - t.shape[i]) * 0.4; }
       if (t.quietFor < FLOW_HZ * 8) loud = true; // still something travelling down a long cable
     }
     if (!loud && !flowPulses.length) { if (!flowClean) { fg.clearRect(0, 0, W, H); flowClean = true; } return; }
@@ -1387,23 +1390,31 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
         fg.globalAlpha = 1; fg.shadowBlur = 0; continue;
       }
       const t = flowTaps.get(g.from); if (!t || !t.hist) continue;
-      // a hose: the level history is laid along the cable (newest at the output end), so each sound swells the
-      // cable into a bulge that travels to the input at a walking pace; a silent stretch lies flat
+      // a hose that also sways: the level history is laid along the cable (newest at the output end), so each sound
+      // swells it into a small bulge travelling to the input, and the wire sways gently with the waveform in it
       const line = flowLine(g.pts), n = line.pts.length, H = t.hist, L = H.length;
       const at = (k) => { const age = ((k / (n - 1)) * line.total) / HOSE_SPEED * FLOW_HZ; return age >= L - 1 ? 0 : H[(t.hi - Math.round(age) + L) % L]; };
       let any = false; for (let k = 0; k < n; k += 4) if (at(k) > 0.004) { any = true; break; }
       if (!any) continue;
       if (LEVEL_MODE()) g.color = levelColor(g.from);
-      const up = [], dn = [];
+      // drawn as a stroke whose width follows the swell (round joins: tight corners stay clean, no pinching),
+      // never thinner than the cable under it; consecutive pieces of one width share a path
+      const sway = Math.min(2, 0.6 + line.total / 400) * Math.min(1, 0.35 + Math.sqrt(t.pk)), SH = t.shape, CW = 3;
+      const cx = new Float32Array(n), cy = new Float32Array(n), wd = new Float32Array(n);
       for (let k = 0; k < n; k++) {
-        const q = line.pts[k], taper = Math.min(1, k / 6, (n - 1 - k) / 6), w = (0.9 + 3 * Math.min(1, Math.sqrt(at(k)) * 1.5)) * taper;
-        up.push(q[0] + q[2] * w, q[1] + q[3] * w); dn.push(q[0] - q[2] * w, q[1] - q[3] * w);
+        const q = line.pts[k], u = (k / (n - 1)) * 32, i0 = Math.floor(u), f = u - i0;
+        const off = (SH[i0] * (1 - f) + SH[Math.min(32, i0 + 1)] * f) * sway * Math.min(1, k / 10, (n - 1 - k) / 10);
+        cx[k] = q[0] + q[2] * off; cy[k] = q[1] + q[3] * off;
+        wd[k] = CW + 4 * Math.min(1, Math.sqrt(at(k)) * 1.5);
       }
-      fg.beginPath(); fg.moveTo(up[0], up[1]);
-      for (let i = 2; i < up.length; i += 2) fg.lineTo(up[i], up[i + 1]);
-      for (let i = dn.length - 2; i >= 0; i -= 2) fg.lineTo(dn[i], dn[i + 1]);
-      fg.closePath();
-      fg.fillStyle = g.color; fg.globalAlpha = 0.8; fg.fill();
+      fg.strokeStyle = g.color; fg.globalAlpha = 1; fg.lineCap = "round"; fg.lineJoin = "round"; // opaque, so pieces meeting at a join leave no darker beads
+      let cur = -1;
+      for (let k = 1; k < n; k++) {
+        const w = Math.round(((wd[k - 1] + wd[k]) / 2) * 2) / 2;
+        if (w !== cur) { if (cur > 0) fg.stroke(); cur = w; fg.lineWidth = w; fg.beginPath(); fg.moveTo(cx[k - 1], cy[k - 1]); }
+        fg.lineTo(cx[k], cy[k]);
+      }
+      if (cur > 0) fg.stroke();
       fg.globalAlpha = 1;
     }
   }
@@ -1515,8 +1526,10 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       node.port.onmessage = (e) => {
         if (prefs.perf === "off") return;
         const d = e.data;
-        lastLoad = d.render >= 0 ? Math.min(1.5, d.render / d.budget) : null;
-        if (lastLoad != null) { loads.push(lastLoad); if (loads.length > 20) loads.shift(); }
+        // the shown load is smoothed (the estimate is coarse from second to second); the peak keeps the raw values
+        const raw = d.render >= 0 ? Math.min(1.5, d.render / d.budget) : null;
+        if (raw != null) { loads.push(raw); if (loads.length > 10) loads.shift(); }
+        lastLoad = raw == null ? null : lastLoad == null ? raw : lastLoad * 0.65 + raw * 0.35;
         // blocks the audio thread did not get to in time (it ran behind the clock)
         if (ctx.state === "running" && d.q < (d.span / d.budget) * 0.96) late++;
         show();
