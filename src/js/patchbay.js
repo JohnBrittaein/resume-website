@@ -252,11 +252,29 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !menu.contains(e.target) && !gear.contains(e.target)) { menu.hidden = true; gear.setAttribute("aria-pressed", "false"); } });
     }
     const L = new Float32Array(8192), R = new Float32Array(8192), FL = new Float32Array(4096), FR = new Float32Array(4096);
-    const st = { time: 45, gain: 50 }, span = (v) => Math.round(128 * Math.pow(32, v / 100)), amp = (v) => Math.pow(10, ((v - 50) / 50) * 1.2);
-    bindKnobs(w, name, {
-      "scope-time": (v) => { st.time = v; const ms = (span(v) / ctx.sampleRate) * 1000; return `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`; },
-      "scope-gain": (v) => { st.gain = v; return `\u00d7${amp(v).toFixed(amp(v) < 1 ? 2 : 1)}`; },
-    });
+    // it sizes itself: the height follows the level, the time shows about three cycles of the pitch.
+    // Scroll on the screen for the height, drag sideways for the time; double-click for auto again.
+    const st = { k: 1, n: 1024, manK: null, manN: null, shownAt: 0 };
+    const pitchSpan = (buf) => {
+      // the first strong peak of the autocorrelation (on every 2nd sample) is one period
+      const M = 2048, step = 2; let r0 = 0; for (let i = 0; i < M; i += step) r0 += buf[i] * buf[i];
+      if (r0 < 1e-6) return null;
+      let prev = r0, best = 0, bl = 0, rising = false;
+      for (let lag = 24; lag < 1600; lag += 2) {
+        let r = 0; for (let i = 0; i < M; i += step) r += buf[i] * buf[i + lag];
+        if (r > prev) rising = true;
+        else if (rising && prev > r0 * 0.45) { best = lag - 2; bl = prev; break; }
+        prev = r;
+      }
+      return best && bl ? best : null;
+    };
+    const mono = new Float32Array(8192);
+    cv.addEventListener("wheel", (e) => { e.preventDefault(); st.manK = Math.max(0.05, Math.min(60, (st.manK || st.k) * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); st.shownAt = performance.now(); clean = false; }, { passive: false });
+    let dragX = null;
+    cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); dragX = { x: e.clientX, n: st.manN || st.n }; });
+    cv.addEventListener("pointermove", (e) => { if (!dragX) return; st.manN = Math.round(Math.max(64, Math.min(8000, dragX.n * Math.pow(2, (dragX.x - e.clientX) / 80)))); st.shownAt = performance.now(); clean = false; });
+    ["pointerup", "pointercancel"].forEach((t) => cv.addEventListener(t, () => { dragX = null; }));
+    cv.addEventListener("dblclick", () => { st.manK = st.manN = null; st.shownAt = performance.now(); clean = false; });
     let tapped = null;
     // what it shows: its input jack, or any module's output (a panel of buttons)
     function setSrc(v) {
@@ -280,7 +298,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       an[0].getFloatTimeDomainData(L); an[1].getFloatTimeDomainData(R);
       let pk = 0; for (let i = 0; i < 8192; i += 8) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i]));
       if (AudioCore.resting(cv, pk < 1e-4 && clean)) return;
-      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), rainbow = look.color === "spectrum", c = rainbow ? [200, 210, 255] : PHOSPHOR[look.color] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(st.gain), mode = look.mode;
+      for (let i = 0; i < 8192; i++) mono[i] = (L[i] + R[i]) / 2;
+      if (pk > 1e-4) {
+        // height: up fast, down slowly
+        const target = Math.max(0.25, Math.min(40, 0.85 / pk));
+        st.k += (target - st.k) * (target < st.k ? 0.35 : 0.04);
+        const per = look.mode === "wave" || look.mode === "dual" ? pitchSpan(mono) : null, nT = per ? Math.max(192, Math.min(6000, per * 3)) : 2048;
+        st.n += (nT - st.n) * 0.15;
+      }
+      const amp = () => st.manK || st.k, span = () => Math.round(st.manN || st.n);
+      const [W, H] = AudioCore.fit(cv), g = cv.getContext("2d"), rainbow = look.color === "spectrum", c = rainbow ? [200, 210, 255] : PHOSPHOR[look.color] || PHOSPHOR.green, rgb = (a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, k = amp(), mode = look.mode;
       // the beam fades rather than vanishing: persistence
       g.globalCompositeOperation = "source-over"; g.shadowBlur = 0;
       g.fillStyle = `rgba(4,8,6,${{ short: 0.6, medium: 0.34, long: 0.16 }[look.persist] || 0.34})`; g.fillRect(0, 0, W, H);
@@ -304,7 +331,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
         g.shadowColor = rainbow ? "rgba(160,160,255,0.35)" : rgb(0.9); g.shadowBlur = rainbow ? 8 : 14; g.strokeStyle = ink; g.lineWidth = rainbow ? 2 : 2.4; g.beginPath(); path(); g.stroke(); g.shadowBlur = 0;
         if (!rainbow) { g.strokeStyle = "rgba(255,255,255,0.35)"; g.lineWidth = 1; g.beginPath(); path(); g.stroke(); }
       };
-      const N = span(st.time);
+      const N = span();
       let s0 = 0; for (let i = 1; i < 8192 - N; i++) if (L[i - 1] + R[i - 1] < 0 && L[i] + R[i] >= 0) { s0 = i; break; } // steady on a rising zero crossing
       if (mode === "xy") {
         // X/Y, turned so mono stands straight up: side across, mid up
@@ -320,7 +347,13 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
         beam(() => { for (let i = 0; i < N; i++) { const x = (i / (N - 1)) * W, y = H / 2 - ((L[s0 + i] + R[s0 + i]) / 2) * k * H * 0.45; i ? g.lineTo(x, y) : g.moveTo(x, y); } });
       }
       g.globalCompositeOperation = "source-over";
-      clean = pk < 1e-4;
+      // a small readout after a change: AUTO, or the height and time set by hand
+      const since = performance.now() - st.shownAt;
+      if (since < 1800) {
+        g.globalAlpha = Math.min(1, (1800 - since) / 500); g.fillStyle = rainbow ? "#c8d2ff" : rgb(0.9); g.font = `${Math.round(H / 22)}px ui-monospace, monospace`; g.textAlign = "right";
+        g.fillText(st.manK || st.manN ? `\u00d7${amp().toFixed(1)}  ${((span() / ctx.sampleRate) * 1000).toFixed(1)} ms` : "AUTO", W - 14, H / 14 + 8);
+        g.globalAlpha = 1; clean = false;
+      } else clean = pk < 1e-4;
     })();
   }
   AudioCore.defineType("LFO", initLFO);

@@ -2070,3 +2070,4 @@
 .pb__phsw[aria-pressed="true"] { opacity: 1; outline: 2px solid #efe6cd; outline-offset: 1px; }
 .pb__scope-btns { justify-content: flex-start; }
 .pb__scope-btns .pb__probe--quiet { margin-left: auto; }
+.pb__crt .pb__scope-view { cursor: ew-resize; touch-action: none; }

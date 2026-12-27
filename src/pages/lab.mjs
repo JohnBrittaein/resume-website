@@ -152,7 +152,6 @@ const lfoBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data
 const envBody = () => html`<div class="pb__mod"><canvas class="pb__modview" data-mod-view aria-hidden="true"></canvas><div class="pb__knobs">${pbknob("env-a", "Attack", 10)}${pbknob("env-d", "Decay", 35)}${pbknob("env-s", "Sustain", 60)}${pbknob("env-r", "Release", 40)}${pbknob("env-depth", "Depth", 80)}</div></div>`;
 const scopeBody = () => html`<div class="pb__scope">
     <div class="pb__crt"><canvas class="pb__scope-view" data-scope aria-hidden="true"></canvas></div>
-    <div class="pb__scope-knobs">${pbknob("scope-time", "Time", 45)}${pbknob("scope-gain", "Gain", 50)}</div>
     <div class="pb__scope-btns">
       <div class="pb__keys" data-scope-mode role="group" aria-label="Display">
         <button type="button" data-v="wave" aria-pressed="true" title="Wave" aria-label="Wave"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10c2-6 4-6 6 0s4 6 6 0 3-4 4-3"/></svg></button>
