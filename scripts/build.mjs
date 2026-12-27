@@ -32,7 +32,8 @@ const CSS_FILES = ["tokens.css", "base.css", "layout.css", "components.css", "pa
 // the site script goes on every page; the instruments (audio engine, Resynth, Wind, Roomverb, Sequencer,
 // AV Color, tape, Patchy Lab) only on pages that have one
 const JS_FILES = ["nav.js", "lightbox.js", "filters.js", "video.js", "audio.js", "forms.js", "banner.js", "wackah-mole.js"];
-const LAB_FILES = ["audio-core.js", "additive.js", "wind.js", "roomverb.js", "seq.js", "avc-engine.js", "avcolor.js", "tape.js", "patchbay.js"];
+// (paths under src/: the engine, each module's folder in src/modules/, then the patcher)
+const LAB_FILES = ["js/audio-core.js", "modules/resynth/module.js", "modules/wind-generator/module.js", "modules/roomverb/module.js", "modules/sequencer/module.js", "modules/av-color/engine.js", "modules/av-color/module.js", "modules/multitrack/module.js", "modules/kit.js", "modules/audio-in/module.js", "modules/delay/module.js", "modules/filter/module.js", "modules/master/module.js", "modules/lfo/module.js", "modules/envelope/module.js", "modules/scope/module.js", "modules/tape-loop/module.js", "modules/bounce/module.js", "js/patchbay.js"];
 const NEEDS_LAB = /data-(synth|wind|roomverb|seq|tape|patchbay|avc)[\s=>"]/;
 
 export async function build({ drafts = process.argv.includes("--drafts"), quiet = false } = {}) {
@@ -72,7 +73,13 @@ export async function build({ drafts = process.argv.includes("--drafts"), quiet 
   // 3. CSS + JS bundles (plain concatenation, content-hashed file names).
   const css = await bundle("src/styles", CSS_FILES, "css");
   const js = await bundle("src/js", JS_FILES, "js");
-  const lab = await bundle("src/js", LAB_FILES, "js", "lab");
+  const lab = await bundle("src", LAB_FILES, "js", "lab");
+  // each module's audio-thread code (src/modules/<name>/dsp/) is served at /dsp/
+  await fs.mkdir(path.join(DIST, "dsp"), { recursive: true });
+  for (const m of await fs.readdir(path.join(ROOT, "src/modules"), { withFileTypes: true })) {
+    const d = path.join(ROOT, "src/modules", m.name, "dsp");
+    if (m.isDirectory() && existsSync(d)) for (const f of await fs.readdir(d)) await fs.copyFile(path.join(d, f), path.join(DIST, "dsp", f));
+  }
 
   // 4. Pages.
   const ctx = { site, about, items, hero: hero.filter((h) => meta.has(h.abs)), portrait: portrait && meta.has(portrait.abs) ? portrait : null, portraitOg, musicBanner: musicBanner && meta.has(musicBanner.abs) ? musicBanner : null, absUrl: abs };

@@ -1,4 +1,4 @@
-// Builds src/js/avc-engine.js: the Audio Visual Color Project's engine (vendor/avc-engine/, copied from the
+// Builds src/modules/av-color/engine.js: the Audio Visual Color Project's engine (vendor/avc-engine/, copied from the
 // project's engine/ folder) wrapped in one object, AVC, the way the project's build.py wraps it for Max, plus
 // the plugin host (vendor/avc-host.js: the studio's built-in synth, playing into the patch bay).
 //
@@ -35,5 +35,5 @@ ${host}
 return { ${api.join(", ")}, isPlaying: () => playing, settings: () => settings, piece: () => piece, curPhrase: () => curPhrase, conns: () => conns, envs: () => envs };
 })();
 `;
-fs.writeFileSync(path.join(ROOT, "src", "js", "avc-engine.js"), out);
-console.log(`wrote src/js/avc-engine.js (${order.length} engine files + host, ${(out.length / 1024).toFixed(0)} KB)`);
+fs.writeFileSync(path.join(ROOT, "src", "modules", "av-color", "engine.js"), out);
+console.log(`wrote src/modules/av-color/engine.js (${order.length} engine files + host, ${(out.length / 1024).toFixed(0)} KB)`);

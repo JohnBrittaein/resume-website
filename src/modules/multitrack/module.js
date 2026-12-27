@@ -76,7 +76,7 @@ function initTape(root, instName) {
   const dB = (d) => Math.pow(10, d / 20);
 
   // ---------- a channel strip (also built in the offline context for bounces and the WAV) ----------
-  // the strip compressor runs in its own worklet (public/dsp/comp.js: RMS, soft knee, program-dependent
+  // the strip compressor runs in its own worklet (dsp/comp.js: RMS, soft knee, program-dependent
   // release); the browser's compressor stands in where that can't load
   const dspBase = () => (document.querySelector("[data-pb-space]") || { dataset: {} }).dataset.dsp || "/dsp/";
   const compLoad = (c) => (c.__comp = c.__comp || c.audioWorklet.addModule(dspBase() + "comp.js").then(() => true, () => false));
