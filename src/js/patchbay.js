@@ -485,7 +485,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to), cs = kind === "audio" ? clipState(from) : "";
       const tip = kind === "audio" && clipSt[from] && prefs.clips !== "off" ? `: peak ${dbfs(clipSt[from].hold)}${cs === "hot" ? ", close to clipping" : cs ? `, ${cs} clipping` : ""}` : "";
       (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}${cs ? " is-" + cs : ""}"${kind === "audio" ? ` data-f="${from}" data-t="${to}"` : ` data-m="${from}"`} data-k="${key}" d="${d}" stroke="${kind === "midi" ? (LEVEL_MODE() ? MIDI_DIM : color) : LEVEL_MODE() && cs !== "soft" && cs !== "hard" ? levelColor(from) : clipColor(cs, color)}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}${tip}</title></path>`);
-      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color: clipColor(cs, color), pts: null });
+      if (prefs.flow === "on" && !off) flowGeo.set(key, { kind, from, color: clipColor(cs, color), pts: flowPts(kind, from, to, key, sig) });
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
@@ -496,8 +496,6 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     }
     if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : temp.kind === "mod" ? MOD_COLOR : "#efe6cd"}"/>`);
     under.innerHTML = ""; over.innerHTML = lo.join("") + hi.join("");
-    // the flow runs along each cable exactly as it is drawn (corners included): points sampled from the path itself
-    if (flowGeo.size) for (const [k, g] of flowGeo) { const el = over.querySelector(`path[data-k="${CSS.escape(k)}"]`); g.pts = el ? pathPts(el) : null; }
     drawMap();
     if (!full) return;
     const used = new Set([...cables, ...midi, ...modc].flatMap(([f, t]) => [`o:${f}`, `i:${t}`]));
@@ -1319,10 +1317,31 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   over.after(flowCv);
   const fg = flowCv.getContext("2d");
   AudioCore.onMidi((from) => { if (flowOn && flowPulses.length < 60) flowPulses.push({ from, t: performance.now() }); });
-  function pathPts(el) {
-    const L = el.getTotalLength(); if (!L) return null;
-    const n = Math.max(8, Math.min(300, Math.round(L / 5))), out = [];
-    for (let i = 0; i <= n; i++) { const p = el.getPointAtLength((i / n) * L); out.push([p.x, p.y]); }
+  // the points of a cable exactly as drawn (the same curves as smooth(), roundedPath() and curve(), worked out
+  // directly rather than measured from the SVG, which is slow)
+  function quadInto(out, x0, y0, cx, cy, x1, y1, steps) { for (let i = 1; i <= steps; i++) { const t = i / steps, u = 1 - t; out.push([u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1]); } }
+  function smoothPts(p) {
+    const out = [[p[0][0], p[0][1]]]; let x = p[0][0], y = p[0][1];
+    for (let i = 1; i < p.length - 1; i++) { const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; quadInto(out, x, y, p[i][0], p[i][1], mx, my, 4); x = mx; y = my; }
+    out.push([p[p.length - 1][0], p[p.length - 1][1]]); return out;
+  }
+  function roundedPts(p) {
+    const out = [[p[0][0], p[0][1]]];
+    for (let i = 1; i < p.length - 1; i++) {
+      const [px, py] = p[i - 1], [cx, cy] = p[i], [nx, ny] = p[i + 1], l1 = Math.hypot(cx - px, cy - py), l2 = Math.hypot(nx - cx, ny - cy), r = Math.min(9, l1 / 2, l2 / 2);
+      if (!l1 || !l2) continue;
+      const ax = cx - ((cx - px) / l1) * r, ay = cy - ((cy - py) / l1) * r; out.push([ax, ay]);
+      quadInto(out, ax, ay, cx, cy, cx + ((nx - cx) / l2) * r, cy + ((ny - cy) / l2) * r, 5);
+    }
+    out.push([p[p.length - 1][0], p[p.length - 1][1]]); return out;
+  }
+  function flowPts(kind, from, to, key, sig) {
+    if (prefs.cables === "rope") { const r = ropes.get(key); return r && r.on ? smoothPts(r.p) : null; }
+    const A = jackPos(jackEl(ATTR[kind][0], from)), B = jackPos(jackEl(ATTR[kind][1], to)); if (!A || !B) return null;
+    if (sig === routedFor && routes[key]) return roundedPts(routes[key]);
+    const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(B[0] - A[0]) * 0.45)), sag = 40 + Math.abs(B[0] - A[0]) * 0.06;
+    const c1 = [Math.min(W - 4, A[0] + dx), A[1] + sag], c2 = [Math.max(4, B[0] - dx), B[1] + sag], out = [];
+    for (let i = 0; i <= 32; i++) { const t = i / 32, u = 1 - t; out.push([u * u * u * A[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * B[0], u * u * u * A[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * B[1]]); }
     return out;
   }
   // a polyline evenly respaced (every ~5 px), with the unit normal at each point
@@ -1350,13 +1369,15 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   let flowClean = true, flowFrame = 0;
   const FLOW_HZ = 30, HOSE_SPEED = 360; // history samples a second; how fast a bulge travels (px a second)
-  let flowScrolled = false;
+  let flowScrolled = false, flowDrawn = 0, flowCost = 0;
   addEventListener("scroll", () => { flowScrolled = true; }, { passive: true });
   addEventListener("resize", () => { flowScrolled = true; });
   function flowTick() {
     if (!flowOn) return;
     requestAnimationFrame(flowTick);
     const tnow = performance.now(), sample = tnow - flowFrame >= 1000 / FLOW_HZ - 2;
+    // drawing slows itself down if it gets expensive on this machine (it times itself); sampling stays at 30 a second
+    const drawDue = flowScrolled || tnow - flowDrawn >= Math.min(200, Math.max(1000 / FLOW_HZ - 2, flowCost * 8));
     if (document.hidden || (!sample && !flowScrolled)) return; // 30 a second, in real time, and with the page as it scrolls
     flowScrolled = false;
     if (sample) flowFrame = tnow;
@@ -1386,6 +1407,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     }
     if (!loud && !flowPulses.length) { if (!flowClean) { fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, W, H); flowClean = true; } return; }
     flowClean = false;
+    if (!drawDue) return;
+    flowDrawn = tnow;
+    const t0 = performance.now();
     fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, W, H);
     fg.setTransform(dpr, 0, 0, dpr, r.left * dpr, r.top * dpr);
     fg.lineCap = "round"; fg.lineJoin = "round";
@@ -1405,26 +1429,30 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       let any = false; for (let k = 0; k < n; k += 4) if (at(k) > 0.004) { any = true; break; }
       if (!any) continue;
       if (LEVEL_MODE()) g.color = levelColor(g.from);
-      // drawn as a stroke whose width follows the swell (round joins: tight corners stay clean, no pinching),
-      // never thinner than the cable under it; consecutive pieces of one width share a path
-      const sway = Math.min(2, 0.6 + line.total / 400) * Math.min(1, 0.35 + Math.sqrt(t.pk)), SH = t.shape, CW = 3;
-      const cx = new Float32Array(n), cy = new Float32Array(n), wd = new Float32Array(n);
+      // one filled outline per cable (a single fill: cheap), its width following the swell and never thinner than the
+      // cable under it; the normals are smoothed, so the outline doesn't pinch at a corner; round ends
+      const sway = Math.min(2, 0.6 + line.total / 400) * Math.min(1, 0.35 + Math.sqrt(t.pk)), SH = t.shape, HW = 1.6;
+      const upX = new Float32Array(n), upY = new Float32Array(n), dnX = new Float32Array(n), dnY = new Float32Array(n);
+      let w0 = HW, w1 = HW;
       for (let k = 0; k < n; k++) {
         const q = line.pts[k], u = (k / (n - 1)) * 32, i0 = Math.floor(u), f = u - i0;
         const off = (SH[i0] * (1 - f) + SH[Math.min(32, i0 + 1)] * f) * sway * Math.min(1, k / 10, (n - 1 - k) / 10) * q[4];
-        cx[k] = q[0] + q[2] * off; cy[k] = q[1] + q[3] * off;
-        wd[k] = CW + 4 * Math.min(1, Math.sqrt(at(k)) * 1.5);
+        const w = HW + 2 * Math.min(1, Math.sqrt(at(k)) * 1.5) * (0.4 + 0.6 * q[4]);
+        const x = q[0] + q[2] * off, y = q[1] + q[3] * off;
+        upX[k] = x + q[2] * w; upY[k] = y + q[3] * w; dnX[k] = x - q[2] * w; dnY[k] = y - q[3] * w;
+        if (k === 0) w0 = w; if (k === n - 1) w1 = w;
       }
-      fg.strokeStyle = g.color; fg.globalAlpha = 1; fg.lineCap = "round"; fg.lineJoin = "round"; // opaque, so pieces meeting at a join leave no darker beads
-      let cur = -1;
-      for (let k = 1; k < n; k++) {
-        const w = Math.round(((wd[k - 1] + wd[k]) / 2) * 2) / 2;
-        if (w !== cur) { if (cur > 0) fg.stroke(); cur = w; fg.lineWidth = w; fg.beginPath(); fg.moveTo(cx[k - 1], cy[k - 1]); }
-        fg.lineTo(cx[k], cy[k]);
-      }
-      if (cur > 0) fg.stroke();
+      fg.fillStyle = g.color; fg.globalAlpha = 1;
+      fg.beginPath(); fg.moveTo(upX[0], upY[0]);
+      for (let k = 1; k < n; k++) fg.lineTo(upX[k], upY[k]);
+      for (let k = n - 1; k >= 0; k--) fg.lineTo(dnX[k], dnY[k]);
+      fg.closePath();
+      fg.moveTo(line.pts[0][0] + w0, line.pts[0][1]); fg.arc(line.pts[0][0], line.pts[0][1], w0, 0, 6.2832);
+      fg.moveTo(line.pts[n - 1][0] + w1, line.pts[n - 1][1]); fg.arc(line.pts[n - 1][0], line.pts[n - 1][1], w1, 0, 6.2832);
+      fg.fill("nonzero");
       fg.globalAlpha = 1;
     }
+    flowCost = flowCost * 0.85 + (performance.now() - t0) * 0.15; flowCv.dataset.ms = flowCost.toFixed(2);
   }
   if (prefs.flow === "on") setTimeout(flowSet);
 
