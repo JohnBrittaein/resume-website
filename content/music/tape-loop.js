@@ -1,4 +1,4 @@
-// Patchy Lab's tape echo, with its own page: the patcher embedded with just the echo and an audio input.
+// Patchy Lab's tape echo, with its own page: the echo on its own with an audio input.
 export default {
   title: "Tape Loop",
   subtitle: "Tape echo with movable heads",
@@ -18,8 +18,8 @@ export default {
     def: { name: "Tape Loop", cables: [["Audio In", "Tape Loop"], ["Tape Loop", "Output"]], midi: [], knobs: { "Tape Loop": { "tl-mix": 45 } } },
   },
   description:
-    "Tape Loop is a module in [Patchy Lab](/lab/patch-bay/), shown here with an audio input (a microphone or interface) to play through it. The sound is printed onto a loop of tape as it passes the record head and travels round it. Each of the four playback heads is an echo; drag a head round the loop to change its timing, and switch heads on and off with 1 to 4.\n\n" +
-    "Length is the tape speed, so turning it bends the pitch, as on a real machine. Feedback sends the heads back to the record head through the tape's losses (top end, low end and saturation). Age wears the tape: duller, more wow and flutter, short dropouts and hiss under the sound. The scissors splice in fresh tape, which then wears back to the Age setting. With Sync on, the loop length steps through note lengths at the patcher's tempo and the heads land on sixteenths.",
+    "Choose an input (a microphone or interface) to play through it. The sound is printed onto a loop of tape as it passes the record head and travels round it. Each of the four playback heads is an echo; drag a head round the loop to change its timing, and switch heads on and off with 1 to 4.\n\n" +
+    "Length is the tape speed, so turning it bends the pitch, as on a real machine. Feedback sends the heads back to the record head through the tape's losses (top end, low end and saturation). Age wears the tape: duller, more wow and flutter, short dropouts and hiss under the sound. The scissors splice in fresh tape, which then wears back to the Age setting. With Sync on, the loop length steps through note lengths at the patcher's tempo and the heads land on sixteenths. Tape Loop is also a module in [Patchy Lab](/lab/patch-bay/).",
   role: "Sole developer.",
   tools: ["JavaScript (Web Audio, AudioWorklet)"],
   skills: ["Delay effects", "Tape modelling", "Digital signal processing", "Interface design"],

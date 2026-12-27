@@ -1944,6 +1944,22 @@
 .pb__clipst.is-lim { color: #ffb020; }
 .pb__clipst.is-clip { color: #ff5a50; }
 .item__patch .pb__space { min-height: 0; margin-bottom: 1.5rem; }
+/* a module on its own page: just the module, with the input as a slim strip above it */
+.item__patch--solo > .pb, .item__patch--solo .pb__cables, .item__patch--solo [data-pb-win="Output"] { display: none !important; }
+.item__patch--solo .pb__space { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; height: auto !important; min-height: 0; margin: 1.5rem 0 2.5rem; }
+.item__patch--solo .pb__win { position: static !important; max-width: 100% !important; }
+.item__patch--solo .pb__jack, .item__patch--solo [data-pb-power], .item__patch--solo [data-pb-fold], .item__patch--solo [data-pb-close] { display: none !important; }
+.item__patch--solo .pb__win-head { cursor: default; }
+.item__patch--solo [data-pb-win="Audio In"] { display: none !important; }
+.pb__solo-in { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem 0.5rem; margin-bottom: 0.4rem; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.pb__solo-lbl { color: #77777f; font: 0.62rem/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; }
+.pb__solo-in .pb__ain { display: flex; align-items: center; gap: 0.6rem; flex: 1; }
+.pb__solo-in .pb__ain > select { flex: 0 1 14rem; min-width: 8rem; }
+.pb__solo-in .pb__ain .pb__knob { transform: scale(0.8); margin: -0.4rem 0; }
+.pb__solo-in .pb__ain-row { display: flex; align-items: center; gap: 0.4rem; flex: 1; }
+.pb__solo-in .pb__ain-meter { flex: 1; min-width: 4rem; height: 0.5rem; }
+.item__patch--solo [data-pb-win="Tape Loop"], .item__patch--solo [data-pb-win="Bounce"] { width: min(100%, 36rem) !important; }
+.item__patch--solo .pb__tl-view, .item__patch--solo .pb__bn-view { height: 15rem; }
 .pb__win.is-sel { outline: 2px solid rgba(77, 255, 122, 0.55); outline-offset: 2px; }
 .pb__win.is-bypassed > .pb__win-body { opacity: 0.42; filter: grayscale(0.7); }
 .pb__win.is-bypassed .pb__win-name { opacity: 0.55; }

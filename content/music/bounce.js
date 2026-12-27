@@ -1,4 +1,4 @@
-// Patchy Lab's bouncing-ball echo, with its own page: the patcher embedded with just the echo and an audio input.
+// Patchy Lab's bouncing-ball echo, with its own page: the echo on its own with an audio input.
 export default {
   title: "Bounce",
   subtitle: "Echoes that bounce like a ball",
@@ -18,8 +18,8 @@ export default {
     def: { name: "Bounce", cables: [["Audio In", "Bounce"], ["Bounce", "Output"]], midi: [], knobs: { Bounce: { "bn-mix": 45 } } },
   },
   description:
-    "Bounce is a module in [Patchy Lab](/lab/patch-bay/), shown here with an audio input (a microphone or interface) to play through it. A ball that loses part of its energy at each bounce lands after shorter and shorter gaps, so the echoes speed up as they fade, and later ones are duller. Drop sets the height (the time to the first bounce), Bounce how much energy the ball keeps, and Tilt rolls it across the stereo field. Rise plays the pattern backwards: quiet, quick taps building to the big one.\n\n" +
-    "The echoes are taps on one delay line rather than feedback, so the pattern is exact. Each sound is detected as it arrives and drops its own ball on the display, which follows the same timing as the echoes. With Sync on, Drop steps through note lengths at the patcher's tempo.",
+    "Choose an input (a microphone or interface) to play through it. A ball that loses part of its energy at each bounce lands after shorter and shorter gaps, so the echoes speed up as they fade, and later ones are duller. Drop sets the height (the time to the first bounce), Bounce how much energy the ball keeps, and Tilt rolls it across the stereo field. Rise plays the pattern backwards: quiet, quick taps building to the big one.\n\n" +
+    "The echoes are taps on one delay line rather than feedback, so the pattern is exact. Each sound is detected as it arrives and drops its own ball on the display, which follows the same timing as the echoes. With Sync on, Drop steps through note lengths at the tempo. Bounce is also a module in [Patchy Lab](/lab/patch-bay/).",
   role: "Sole developer.",
   tools: ["JavaScript (Web Audio, AudioWorklet)"],
   skills: ["Delay effects", "Physical modelling", "Digital signal processing", "Interface design"],

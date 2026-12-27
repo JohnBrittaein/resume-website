@@ -1,4 +1,4 @@
-// Patchy Lab's tape recorder, with its own page: the patcher embedded with just the deck and an audio input.
+// Patchy Lab's tape recorder, with its own page: the deck on its own with an audio input.
 export default {
   title: "Multitrack",
   subtitle: "Four-track tape recorder for the browser",
@@ -18,7 +18,7 @@ export default {
     def: { name: "Multitrack", cables: [["Audio In", "Multitrack"], ["Multitrack", "Output"]], midi: [] },
   },
   description:
-    "Multitrack is a module in [Patchy Lab](/lab/patch-bay/), shown here with an audio input (a microphone or interface) to record. Arm a track, press record and play; the transport, rewind, loop region and count-in work like a portastudio. Tracks can be overdubbed, bounced down to a free track, sent to effects, compressed and mixed on faders with stereo meters. Cassette is the same deck with one stereo track.\n\n" +
+    "Choose an input (a microphone or interface) and arm a track, press record and play; the transport, rewind, loop region and count-in work like a portastudio. Tracks can be overdubbed, bounced down to a free track, sent to effects, compressed and mixed on faders with stereo meters. Cassette is the same deck with one stereo track. Both are also modules in [Patchy Lab](/lab/patch-bay/).\n\n" +
     "The tape is modelled rather than sampled. Recording goes through pre-emphasis, saturation at four times the sample rate and de-emphasis on playback, so loud highs compress first, as on real tape. The low end has a head bump, the top end follows the tape speed, and the speed drifts slightly (wow and flutter). Tape types and noise reduction change the saturation, hiss and top end. Each strip has a compressor that follows the average level with a soft knee and a release that slows the longer it works. Recording stays in time with the patcher's transport, and the input latency can be measured and taken out.",
   role: "Sole developer.",
   tools: ["JavaScript (Web Audio, AudioWorklet)"],

@@ -16,6 +16,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
   // an embedded patcher (a module's own page) keeps its own layout and patch; settings are shared
+  // solo: a module on its own page (Multitrack, Tape Loop, Bounce): no toolbar, no cables, no moving windows;
+  // the routing (input, module, output) still runs underneath
+  const SOLO = "pbSolo" in bar.dataset;
   const KP = bar.dataset.pbKey ? `pb-${bar.dataset.pbKey}:` : "";
   const LKEY = KP + "patchbay-layout-3", CKEY = KP + "patchbay-current", SKEY = "patchbay-settings";
   const prefs = { sampleRate: 0, exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "", visuals: "full", quality: "high", flow: "off", clips: "on" };
@@ -759,6 +762,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const st = (n) => (layout.wins[n] = layout.wins[n] || {});
   const shown = () => Object.keys(wins).filter((n) => !wins[n].hidden);
   function fit() {
+    if (SOLO) { space.style.height = ""; return; }
     let b = 0;
     for (const w of Object.values(wins)) if (!w.hidden) b = Math.max(b, w.offsetTop + w.offsetHeight);
     space.style.height = b + GAP + "px";
@@ -1016,7 +1020,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
     });
     space.addEventListener("dblclick", (e) => {
-      if (e.target.closest(".pb__win, .pb__menu") || learning) return;
+      if (SOLO || e.target.closest(".pb__win, .pb__menu") || learning) return;
       const r = space.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       if (cableNear(x, y)) return;
       el.open({ x, y }, e.clientX, e.clientY);
@@ -1063,6 +1067,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // cables leave outputs to the right and enter inputs from the left, sagging a little; the bends stay inside the workspace
   const curve = ([x1, y1], [x2, y2]) => { const W = space.clientWidth, dx = Math.min(160, Math.max(50, Math.abs(x2 - x1) * 0.45)), sag = 40 + Math.abs(x2 - x1) * 0.06, c1 = Math.min(W - 4, x1 + dx), c2 = Math.max(4, x2 - dx); return `M ${x1} ${y1} C ${c1} ${y1 + sag}, ${c2} ${y2 + sag}, ${x2} ${y2}`; };
   function draw(full = true) {
+    if (SOLO) return;
     const W = space.clientWidth, H = space.clientHeight;
     under.setAttribute("viewBox", `0 0 ${W} ${H}`); over.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const lo = [], hi = [];
@@ -2116,12 +2121,19 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
 
   // ---------- start ----------
   $$(".pb__space > [data-pb-win]").forEach((w) => { baseNames.add(w.dataset.pbWin); setupWindow(w.dataset.pbWin, w); });
+  // solo: the input's controls become a row at the top of the module (the Audio In window itself stays out of sight)
+  if (SOLO) {
+    const ai = $(".pb__space > [data-pb-win='Audio In']"), mod = $$(".pb__space > [data-pb-win]").find((w) => !["Audio In", "Output"].includes(w.dataset.pbWin));
+    if (ai && mod) { const row = document.createElement("div"); row.className = "pb__solo-in"; const lbl = document.createElement("span"); lbl.className = "pb__solo-lbl"; lbl.textContent = "Input"; row.append(lbl, ...ai.querySelector(".pb__win-body").childNodes); mod.querySelector(".pb__win-body").prepend(row); }
+  }
   if (Object.keys(maps).length && navigator.permissions) navigator.permissions.query({ name: "midi" }).then((q) => { if (q.state === "granted") listenCtl(); }).catch(() => {});
   // instances made on earlier visits
-  for (const [n, s] of Object.entries(layout.wins)) if (!wins[n] && s.type && MULTI.has(s.type)) instantiate(s.type, n);
+  // (a solo page always starts as built: just its module, nothing saved from before)
+  if (SOLO) layout = { wins: {}, over: false };
+  else for (const [n, s] of Object.entries(layout.wins)) if (!wins[n] && s.type && MULTI.has(s.type)) instantiate(s.type, n);
   fillAdd();
   let cur = null;
-  try { cur = JSON.parse(localStorage.getItem(CKEY) || "null"); } catch {}
+  if (!SOLO) try { cur = JSON.parse(localStorage.getItem(CKEY) || "null"); } catch {}
   // lay out once the panels inside have their sizes, then put back the patch as it was left
   requestAnimationFrame(() => requestAnimationFrame(() => {
     restoreLayout();
@@ -2130,7 +2142,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     load(cur && Array.isArray(cur.cables) ? cur : BUILT[FIRST], false);
     fillAdd();
     // a shared link opens its patch (then the address goes back to normal)
-    const link = location.hash.match(/^#p=([zj][\w-]+)$/);
+    const link = !SOLO && location.hash.match(/^#p=([zj][\w-]+)$/);
     if (link) unpackLink(link[1]).then((d) => { applySession(d); history.replaceState(null, "", location.pathname + location.search); fill("custom"); }).catch(() => {}).finally(() => { booting = false; });
     else booting = false;
   }));

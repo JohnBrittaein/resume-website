@@ -200,9 +200,9 @@ const modWin = (type, name = type) => win(name, { type, ...MODULES[type], body: 
 
 // The patcher, as on /lab/patch-bay/ (all windows) or embedded on a module's own page: a few windows, its own
 // starting patch (def) and its own saved layout (key)
-export function patchLab({ key = "", def = null, windows = null } = {}) {
+export function patchLab({ key = "", def = null, windows = null, solo = false } = {}) {
   const full = !windows, has = (n) => full || windows.includes(n);
-  return html`  <section class="pb" data-patchbay aria-label="Patchy Lab"${key ? html` data-pb-key="${key}"` : ""}${def ? html` data-pb-default="${JSON.stringify(def)}"` : ""}>
+  return html`  <section class="pb" data-patchbay aria-label="Patchy Lab"${solo ? html` data-pb-solo` : ""}${key ? html` data-pb-key="${key}"` : ""}${def ? html` data-pb-default="${JSON.stringify(def)}"` : ""}>
     <div class="pb__bar">
       <span class="pb__name">Patchy Lab</span>
       <select class="rv__select pb__patch" data-pb-patch aria-label="Patch"></select>

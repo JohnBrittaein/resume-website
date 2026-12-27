@@ -358,7 +358,7 @@ export function musicItem(ctx, item) {
   ${item.synth ? synthSection() : ""}
   ${item.wind ? windSection() : ""}
   ${item.roomverb ? roomverbSection() : ""}
-  ${item.patch ? html`<div class="item__patch">${patchLab(item.patch)}</div>` : ""}
+  ${item.patch ? html`<div class="item__patch item__patch--solo">${patchLab({ ...item.patch, solo: true })}</div>` : ""}
   <div class="item__grid">
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}
