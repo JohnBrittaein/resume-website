@@ -4,7 +4,7 @@
 // head through the tape's own losses: top end, low end, saturation. Age wears the tape: duller, more
 // wow and flutter, dropouts and a little hiss. Splice puts in a fresh loop.
 // Messages in: { len, fb, age, heads: [{ pos, on }], splice }. Out (about 25 a second): the level printed
-// on the tape in 20 ms bins, the newest bin's index, the current length and each head's level.
+// on the tape in 5 ms bins, the newest bin's index, the current length and each head's level.
 class TapeLoop extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -20,8 +20,8 @@ class TapeLoop extends AudioWorkletProcessor {
     this.ph1 = 0; this.ph2 = 0; this.drift = 0; this.driftT = 0;
     this.drop = 1; this.dropT = 1; this.dropLeft = 0;
     this.env = 0;
-    this.binLen = Math.round(sr * 0.02); this.binN = 0; this.binPk = 0;
-    this.bins = new Float32Array(160); this.bi = 0; this.post = 0;
+    this.binLen = Math.round(sr * 0.005); this.binN = 0; this.binPk = 0;
+    this.bins = new Float32Array(640); this.bi = 0; this.post = 0;
     this.port.onmessage = (e) => {
       const d = e.data;
       if (d.len != null) this.len = d.len;
@@ -84,7 +84,7 @@ class TapeLoop extends AudioWorkletProcessor {
       const aw = Math.abs(wv); if (aw > this.binPk) this.binPk = aw;
       if (++this.binN >= this.binLen) {
         this.bi = (this.bi + 1) % this.bins.length; this.bins[this.bi] = this.binPk; this.binN = 0; this.binPk = 0;
-        if (++this.post >= 2) {
+        if (++this.post >= 8) {
           this.post = 0;
           this.port.postMessage({ bins: this.bins.slice(), bi: this.bi, len: this.lenS, wear: wr, hl: Array.from(this.hl) });
           this.hl.fill(0);

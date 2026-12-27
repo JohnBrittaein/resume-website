@@ -1,6 +1,9 @@
 // Browser version of the Wind Generator (MUS 4460 Unit 2, Reaktor) on /music/wind-generator/.
 // Pink Noise -> HP 80 Hz -> LP (Body) -> Peak EQ (Air, Openness, Pitch) -> LP 3.5 kHz -> Output,
-// with Turbulence: slow random drift on the main controls, never a repeating loop.
+// with Turbulence: slow random drift on the main controls, never a repeating loop. On top of the original:
+// a second, quieter whistle, gusts that brighten and rumble as they swell, a fast flutter, the wind moving
+// across the stereo field, and the level held steady (the whistle's boost is compensated, a slow leveler
+// narrows the gusts) so it sits with the other modules instead of slamming the limiter.
 function initWind(root, NAME = "Wind Generator") {
   const base = root.dataset.wind;
   const $ = (s) => root.querySelector(s);
@@ -26,18 +29,26 @@ function initWind(root, NAME = "Wind Generator") {
       const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 80; hp.Q.value = 0.707;
       const body = ctx.createBiquadFilter(); body.type = "lowpass"; body.Q.value = 0.707;
       const peak = ctx.createBiquadFilter(); peak.type = "peaking";
+      const peak2 = ctx.createBiquadFilter(); peak2.type = "peaking";
+      const rumbleLp = ctx.createBiquadFilter(); rumbleLp.type = "lowpass"; rumbleLp.frequency.value = 110; rumbleLp.Q.value = 0.9;
+      const rumble = ctx.createGain(); rumble.gain.value = 0;
+      const pan = ctx.createStereoPanner();
+      const level = ctx.createDynamicsCompressor();
+      level.threshold.value = -24; level.knee.value = 12; level.ratio.value = 4; level.attack.value = 0.08; level.release.value = 0.8;
+      const unmake = ctx.createGain(); unmake.gain.value = 0.3; // the compressor adds its own make-up gain (about +10.8 dB here): take it back
       const soft = ctx.createBiquadFilter(); soft.type = "lowpass"; soft.frequency.value = 3500; soft.Q.value = 0.707;
       const out = ctx.createGain();
       const lim = ctx.createDynamicsCompressor();
       lim.threshold.value = -6; lim.knee.value = 3; lim.ratio.value = 20; lim.attack.value = 0.003; lim.release.value = 0.15;
       const split = ctx.createChannelSplitter(2), mL = ctx.createAnalyser(), mR = ctx.createAnalyser();
       mL.fftSize = mR.fftSize = 1024;
-      noise.connect(input).connect(hp).connect(body).connect(peak).connect(soft).connect(out).connect(lim);
+      noise.connect(input).connect(hp).connect(body).connect(peak).connect(peak2).connect(soft).connect(pan).connect(out).connect(level).connect(unmake).connect(lim);
+      input.connect(rumbleLp).connect(rumble).connect(pan);
       const port = ctx.createGain();
-      port.gain.value = 2.2; // level calibration: up to the nominal level the other modules share
+      port.gain.value = 2.1; // level calibration: up to the nominal level the other modules share
       lim.connect(port);
       lim.connect(split); split.connect(mL, 0); split.connect(mR, 1);
-      nodes = { ctx, noise, input, body, peak, out, mL, mR };
+      nodes = { ctx, noise, input, body, peak, peak2, soft, rumble, pan, out, mL, mR };
       AudioCore.register(NAME, { out: port });
       apply(true);
       return nodes;
@@ -46,9 +57,9 @@ function initWind(root, NAME = "Wind Generator") {
   }
 
   // ---------- turbulence: smooth random drift (cosine-interpolated random targets) ----------
-  const drift = ["air", "pitch", "body", "open", "gust"].map(() => ({ a: 0, b: Math.random() * 2 - 1, t: 1 }));
-  const RATE = [0.6, 2.4, 1.2, 1.0, 0.45];
-  let mod = [0, 0, 0, 0, 0], last = performance.now();
+  const drift = ["air", "pitch", "body", "open", "gust", "flutter", "pan", "whistle"].map(() => ({ a: 0, b: Math.random() * 2 - 1, t: 1 }));
+  const RATE = [0.6, 2.4, 1.2, 1.0, 0.45, 9, 0.25, 1.7];
+  let mod = [0, 0, 0, 0, 0, 0, 0, 0], last = performance.now();
   function stepTurbulence(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const rate = lerpExp(0.05, 3, val.speed / 100); // new targets per second
@@ -66,15 +77,26 @@ function initWind(root, NAME = "Wind Generator") {
     const I = val.intensity / 100, t = nodes.ctx.currentTime, tc = now === true ? 0.01 : 0.05;
     const air = Math.max(0, Math.min(1, val.air / 100 + mod[0] * I * 0.45));
     const pitch = Math.max(0, Math.min(1, val.pitch / 100 + mod[1] * I * 0.28));
-    const body = Math.max(0, Math.min(1, val.body / 100 + mod[2] * I * 0.3));
+    const gust = mod[4] * I, swell = Math.max(0, gust);
+    const body = Math.max(0, Math.min(1, val.body / 100 + mod[2] * I * 0.3 + gust * 0.18));
     const open = Math.max(0, Math.min(1, val.open / 100 + mod[3] * I * 0.2));
     nodes.peak.gain.setTargetAtTime(air * 30, t, tc);                       // Air: boost of the peak
     nodes.peak.Q.setTargetAtTime(lerpExp(8, 0.8, open), t, tc);             // Openness: wide open = low resonance
     nodes.peak.frequency.setTargetAtTime(lerpExp(250, 3000, pitch), t, tc); // Pitch: centre frequency
     nodes.body.frequency.setTargetAtTime(lerpExp(200, 4000, body), t, tc);  // Body: first low-pass
+    // a second whistle a little under a fifth above, quieter and drifting on its own
+    const f1 = lerpExp(250, 3000, pitch), q1 = lerpExp(8, 0.8, open), g1 = air * 30, g2 = air * 16 * (0.6 + 0.4 * mod[7]), q2 = q1 * 1.4;
+    nodes.peak2.frequency.setTargetAtTime(f1 * (1.45 + 0.12 * mod[7]), t, tc); nodes.peak2.Q.setTargetAtTime(q2, t, tc); nodes.peak2.gain.setTargetAtTime(g2, t, tc);
+    // gusts open the top and push a low rumble; the wind wanders across the stereo field
+    nodes.soft.frequency.setTargetAtTime(3500 * (1 + 0.6 * swell), t, tc);
+    nodes.rumble.gain.setTargetAtTime(swell * swell * 0.9, t, 0.2);
+    nodes.pan.pan.setTargetAtTime(mod[6] * 0.4 * (val.width / 100), t, 0.3);
+    // the whistles add a lot of energy in their band: take most of it back so turning up Air brightens more than it booms
+    const band = (g, q) => (Math.pow(10, g / 10) - 1) * (1.4 / q) / 6;
+    const comp = Math.pow(1 + band(g1, q1) + band(g2, q2), -0.35);
     // more air also means more wind overall
     // gusts swell and drop the level as well (about +/-6 dB at the default Intensity)
-    nodes.input.gain.setTargetAtTime((val.input / 100) * (0.25 + 0.75 * air) * Math.pow(10, (32 * I * mod[4]) / 20), t, 0.15);
+    nodes.input.gain.setTargetAtTime((val.input / 100) * (0.25 + 0.75 * air) * comp * Math.pow(10, (14 * gust + 1.5 * I * mod[5]) / 20), t, 0.06);
     nodes.out.gain.setTargetAtTime(on ? Math.pow(val.output / 100, 2) * 0.35 : 0, t, 0.03);
     nodes.noise.port.postMessage({ width: val.width / 100 });
     windLevel = air;

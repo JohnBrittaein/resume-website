@@ -74,6 +74,20 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // Both pass the dry sound straight through until their worklet has loaded.
   const dspLoads = {};
   const dspLoad = (file) => dspLoads[file] || (dspLoads[file] = ctx.audioWorklet.addModule((space.dataset.dsp || "/dsp/") + file));
+  // tempo sync: the knob steps through note lengths that fit its range at the current tempo
+  const NOTE_DIVS = [["1/32", 0.125], ["1/16", 0.25], ["1/8T", 1 / 3], ["1/8", 0.5], ["1/4T", 2 / 3], ["1/8.", 0.75], ["1/4", 1], ["1/2T", 4 / 3], ["1/4.", 1.5], ["1/2", 2], ["1/2.", 3], ["1 bar", 4], ["2 bars", 8]];
+  const synced = (v, lo, hi) => {
+    const beat = 60 / AudioCore.transport().bpm, fit = NOTE_DIVS.filter(([, b]) => b * beat >= lo && b * beat <= hi), list = fit.length ? fit : [NOTE_DIVS[6]];
+    const [lab, b] = list[Math.round((v / 100) * (list.length - 1))];
+    return [lab, b * beat];
+  };
+  function syncSwitch(w, sel, btn, resync) {
+    const light = () => btn.setAttribute("aria-pressed", String(sel.value === "on"));
+    btn.addEventListener("click", () => { sel.value = sel.value === "on" ? "off" : "on"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    sel.addEventListener("change", () => { light(); resync(); });
+    AudioCore.onTransport(() => { if (sel.value === "on") resync(); });
+    light();
+  }
   const fmtT = (t) => (t < 1 ? `${Math.round(t * 1000)} ms` : `${t.toFixed(2)} s`);
   function dryWet(w, name, file, proc) {
     const input = ctx.createGain(), out = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
@@ -91,11 +105,11 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   // Tape Loop: drag the playback heads round the loop; 1-4 switch them on and off; the scissors splice in fresh tape
   function initTapeLoop(w, name) {
-    const box = dryWet(w, name, "tapeloop.js", "pb-tapeloop"), st = { len: 0.53 };
+    const box = dryWet(w, name, "tapeloop.js", "pb-tapeloop"), st = { len: 0.53 }, syncSel = w.querySelector("select[data-tl-sync]");
     let view = { bins: null, bi: 0, len: 0.53, wear: 0.3, hl: [0, 0, 0, 0] }, splicedAt = -9;
     box.onmsg = (d) => { view = d; };
     bindKnobs(w, name, {
-      "tl-len": (v) => { st.len = lerpExp(0.08, 2.5, v / 100); box.send({ len: st.len }); return fmtT(st.len); },
+      "tl-len": (v) => { let lab; if (syncSel.value === "on") [lab, st.len] = synced(v, 0.08, 2.5); else st.len = lerpExp(0.08, 2.5, v / 100); box.send({ len: st.len }); return lab || fmtT(st.len); },
       "tl-fb": (v) => { box.send({ fb: v / 100 }); return `${v}%`; },
       "tl-age": (v) => { box.send({ age: v / 100 }); return `${v}%`; },
       "tl-mix": box.mix,
@@ -111,6 +125,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     onEls.forEach((el) => el.addEventListener("change", readHeads));
     btns.forEach((b, i) => b.addEventListener("click", () => { onEls[i].value = heads[i].on ? "off" : "on"; onEls[i].dispatchEvent(new Event("change", { bubbles: true })); }));
     readHeads();
+    syncSwitch(w, syncSel, w.querySelector("[data-tl-syncb]"), () => knobs[name]["tl-len"].set(val[name]["tl-len"]));
     w.querySelector("[data-tl-splice]").addEventListener("click", () => { box.send({ splice: true }); if (view.bins) view.bins.fill(0); splicedAt = performance.now(); });
     // the loop: round two reels, the record head at the bottom left, the tape running right along the bottom
     const cv = w.querySelector("[data-tl-view]"), g2 = cv.getContext("2d");
@@ -143,7 +158,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     });
     cv.addEventListener("pointermove", (e) => {
       if (drag < 0) return;
-      const [x, y] = toCv(e); let [s] = nearest(x, y); if (s < 0.03) s = s < 0.015 ? 1 : 0.03;
+      const [x, y] = toCv(e); let [s] = nearest(x, y);
+      if (syncSel.value === "on") s = Math.round(s * 16) / 16 || 1; // synced: heads land on sixteenths of the loop
+      else if (s < 0.03) s = s < 0.015 ? 1 : 0.03;
       posEls[drag].value = String(Math.round(s * 100)); posEls[drag].dispatchEvent(new Event("input", { bubbles: true }));
     });
     const up = () => { drag = -1; cv.classList.remove("is-drag"); };
@@ -177,14 +194,18 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       for (let j = 0; j < nSp; j++) { const p = at(HASH[j][0] + run), o = HASH[j][1] * tw * 0.35; g2.fillRect(p[0] + p[2] * o - k, p[1] + p[3] * o - k, 2 * k, 2 * k); }
       // what is printed on it, travelling round from the record head
       if (view.bins) {
-        const n = view.bins.length, seg = Math.max(1.5 * k, ((0.02 / len) * geo.P) * 0.9);
-        g2.lineCap = "butt";
+        let ref = 0.004; for (const v of view.bins) if (v > ref) ref = v; // drawn relative to the loudest on the tape
+        const n = view.bins.length, up = [], dn = [];
         for (let m = 0; m < n; m++) {
-          const s = (m * 0.02) / len; if (s > 1) break;
-          const lv = view.bins[(view.bi - m + n) % n]; if (lv < 0.003) continue;
-          const p = at(s), a = Math.min(1, Math.sqrt(lv) * 1.4), half = tw * 0.5 * Math.min(1, 0.35 + a);
-          g2.strokeStyle = `rgba(255, 178, 82, ${a.toFixed(3)})`; g2.lineWidth = seg;
-          g2.beginPath(); g2.moveTo(p[0] - p[2] * half, p[1] - p[3] * half); g2.lineTo(p[0] + p[2] * half, p[1] + p[3] * half); g2.stroke();
+          const s = (m * 0.005) / len; if (s > 1) break;
+          const lv = Math.min(1, view.bins[(view.bi - m + n) % n] / ref) ** 1.3, p = at(s), half = tw * 0.46 * lv;
+          up.push([p[0] + p[2] * half, p[1] + p[3] * half]); dn.push([p[0] - p[2] * half, p[1] - p[3] * half]);
+        }
+        if (up.length > 1) {
+          g2.fillStyle = "rgba(255, 196, 102, 0.9)"; g2.beginPath();
+          up.forEach(([x, y], i) => (i ? g2.lineTo(x, y) : g2.moveTo(x, y)));
+          for (let i = dn.length - 1; i >= 0; i--) g2.lineTo(dn[i][0], dn[i][1]);
+          g2.closePath(); g2.fill();
         }
       }
       // heads sit just outside the tape: the record head red, the playback heads cream with a light
@@ -207,7 +228,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   // Bounce: each sound drops a ball; the dotted arc is the pattern every ball will follow
   function initBounce(w, name) {
-    const box = dryWet(w, name, "bounce.js", "pb-bounce"), st = { t0: 0.245, e: 0.74, tilt: 0, rise: false };
+    const box = dryWet(w, name, "bounce.js", "pb-bounce"), st = { t0: 0.245, e: 0.74, tilt: 0, rise: false }, syncSel = w.querySelector("select[data-bn-sync]");
     let taps = [], balls = [], hue = 0;
     const COL = ["#ff8a3d", "#ffd23d", "#6ad1ff", "#ff5fa2", "#8cff7a"];
     box.onmsg = (d) => {
@@ -215,7 +236,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       if (d.hit != null && taps.length) { balls.push({ at: performance.now() / 1000, lvl: d.hit, col: COL[hue++ % COL.length], taps }); if (balls.length > 10) balls.shift(); }
     };
     bindKnobs(w, name, {
-      "bn-drop": (v) => { st.t0 = lerpExp(0.06, 1, v / 100); box.send({ t0: st.t0 }); return fmtT(st.t0); },
+      "bn-drop": (v) => { let lab; if (syncSel.value === "on") [lab, st.t0] = synced(v, 0.06, 1.5); else st.t0 = lerpExp(0.06, 1, v / 100); box.send({ t0: st.t0 }); return lab || fmtT(st.t0); },
       "bn-e": (v) => { st.e = 0.4 + (0.57 * v) / 100; box.send({ e: st.e }); return `${v}%`; },
       "bn-tilt": (v) => { st.tilt = (v - 50) / 50; box.send({ tilt: st.tilt }); return v === 50 ? "C" : `${st.tilt < 0 ? "L" : "R"} ${Math.round(Math.abs(st.tilt) * 100)}`; },
       "bn-mix": box.mix,
@@ -225,6 +246,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     keys.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && b.dataset.v !== sel.value) { sel.value = b.dataset.v; sel.dispatchEvent(new Event("change", { bubbles: true })); } });
     sel.addEventListener("change", () => setDir(sel.value));
     setDir(sel.value);
+    syncSwitch(w, syncSel, w.querySelector("[data-bn-syncb]"), () => knobs[name]["bn-drop"].set(val[name]["bn-drop"]));
     const cv = w.querySelector("[data-bn-view]"), g2 = cv.getContext("2d");
     // where a ball is at time t after it drops: a fall from rest to the first landing, then arcs between landings
     const flight = (tp, t) => {
@@ -739,16 +761,22 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const head = w.querySelector("[data-pb-drag]");
     head.addEventListener("pointerdown", (e) => {
       if (e.target.closest(".pb__jack, button") || narrow()) return;
+      if (e.shiftKey) { e.preventDefault(); select(name, !selected.has(name)); return; }
+      if (!selected.has(name)) clearSel();
       e.preventDefault(); head.setPointerCapture(e.pointerId);
       w.style.zIndex = ++z;
-      const sx = e.clientX, sy = e.clientY, ox = w.offsetLeft, oy = w.offsetTop;
+      // a selection (or a rack just added) moves together
+      const group = selected.has(name) ? [...selected].filter((n) => wins[n] && !wins[n].hidden) : [name];
+      const sx = e.clientX, sy = e.clientY, ox = w.offsetLeft, oy = w.offsetTop, org = group.map((n) => [n, wins[n].offsetLeft - ox, wins[n].offsetTop - oy]);
       let moved = false;
       const move = (ev) => {
         if (!moved) { moved = true; remember(); }
         const snap = (v) => (prefs.snap ? Math.round(v / 10) * 10 : Math.round(v));
-        const x = Math.max(0, Math.min(space.clientWidth - w.offsetWidth, snap(ox + ev.clientX - sx)));
-        const y = Math.max(0, snap(oy + ev.clientY - sy));
-        put(name, x, y); fit();
+        const minX = Math.max(...org.map(([, dx]) => -dx)), maxX = Math.min(...org.map(([n, dx]) => space.clientWidth - wins[n].offsetWidth - dx)), minY = Math.max(...org.map(([, , dy]) => -dy));
+        const x = Math.max(Math.max(0, minX), Math.min(maxX, snap(ox + ev.clientX - sx)));
+        const y = Math.max(Math.max(0, minY), snap(oy + ev.clientY - sy));
+        for (const [n, dx, dy] of org) put(n, x + dx, y + dy);
+        fit();
       };
       const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); saveLayout(); };
       head.addEventListener("pointermove", move); head.addEventListener("pointerup", up);
@@ -773,6 +801,54 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     if (on) delete st(n).off; else st(n).off = true;
     if (!booting) draw();
   }
+  // ---------- racks: a few modules saved together (settings and the cables between them), added again in one go ----------
+  const selected = new Set(), rackBtn = $("[data-pb-rack]");
+  function select(n, on) { if (on) selected.add(n); else selected.delete(n); wins[n].classList.toggle("is-sel", on); rackBtn.disabled = [...selected].filter((x) => MULTI.has(wins[x].dataset.pbType)).length < 2; }
+  function clearSel() { [...selected].forEach((n) => select(n, false)); }
+  const RKEY = "patchbay-racks";
+  let racks = [];
+  try { racks = JSON.parse(localStorage.getItem(RKEY) || "[]"); } catch {}
+  const RACKS = {
+    "Dub echo": { mods: [{ type: "Filter", controls: { Cutoff: "55", Res: "35" } }, { type: "Tape Loop", controls: { Feedback: "68", Age: "45", Mix: "50" } }], cables: [[0, "", 1, ""]] },
+    "Echo stack": { mods: [{ type: "Bounce", controls: { Mix: "40" } }, { type: "Tape Loop", controls: { Mix: "35", Feedback: "35" } }], cables: [[0, "", 1, ""]] },
+  };
+  rackBtn.addEventListener("click", () => {
+    const names = [...selected].filter((n) => wins[n] && !wins[n].hidden && MULTI.has(wins[n].dataset.pbType));
+    if (names.length < 2) return;
+    const name = (prompt("Rack name", "") || "").trim(); if (!name) return;
+    const x0 = Math.min(...names.map((n) => wins[n].offsetLeft)), y0 = Math.min(...names.map((n) => wins[n].offsetTop));
+    const els = controlEls(), byLen = names.map((n, i) => i).sort((a, b) => names[b].length - names[a].length), idx = (jack) => { const i = byLen.find((k) => jack === names[k] || jack.startsWith(names[k] + " ")); return i == null ? null : [i, jack.slice(names[i].length)]; };
+    const mods = names.map((n) => {
+      const controls = {};
+      for (const [id, el] of els) if (id.startsWith(n + "|")) controls[id.slice(n.length + 1)] = modBase.has(id) ? String(modBase.get(id)) : el.value;
+      return { type: wins[n].dataset.pbType, dx: wins[n].offsetLeft - x0, dy: wins[n].offsetTop - y0, controls, off: !!st(n).off };
+    });
+    const inner = (list) => list.map(([f, t]) => [idx(f), idx(t)]).filter(([a, b]) => a && b).map(([a, b]) => [a[0], a[1], b[0], b[1]]);
+    const r = { name, mods, cables: inner(cables), midi: inner(midi) };
+    racks = racks.filter((x) => x.name !== name).concat(r);
+    localStorage.setItem(RKEY, JSON.stringify(racks)); fillAdd();
+  });
+  function addRack(r) {
+    remember(); clearSel();
+    const names = r.mods.map((m) => { const n = freeName(m.type); instantiate(m.type, n); return n; });
+    const W = space.clientWidth;
+    let cx = 0;
+    const offs = names.map((n, i) => { const wd = sizeWin(n, W), m = r.mods[i]; const o = m.dx != null ? [m.dx, m.dy] : [cx, 0]; cx += wd + GAP; return o; });
+    const bw = Math.min(W, Math.max(...names.map((n, i) => offs[i][0] + wins[n].offsetWidth))), bh = Math.max(...names.map((n, i) => offs[i][1] + wins[n].offsetHeight));
+    const placed = shown().filter((m) => !names.includes(m)).map(rect), p = narrow() ? { x: 0, y: placed.reduce((m, q) => Math.max(m, q.y + q.h + GAP), 0) } : spot(bw, bh, placed, W);
+    names.forEach((n, i) => { put(n, Math.min(p.x + offs[i][0], Math.max(0, W - wins[n].offsetWidth)), p.y + offs[i][1]); wins[n].style.zIndex = ++z; });
+    const els = controlEls();
+    names.forEach((n, i) => {
+      for (const [label, v] of Object.entries(r.mods[i].controls || {})) { const el = els.get(n + "|" + label); if (!el || el.value === v) continue; el.value = v; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }
+      if (r.mods[i].off) power(n, false);
+    });
+    const link = (list, into) => (list || []).forEach(([a, sa, b, sb]) => { const f = names[a] + sa, t = names[b] + sb; if (!into.some(([x, y]) => x === f && y === t)) into.push([f, t]); });
+    link(r.cables, cables); link(r.midi, midi);
+    patchSel.value = "custom"; apply(); fit(); saveLayout(); fillAdd();
+    names.forEach((n) => select(n, true));
+    wins[names[0]].scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  space.addEventListener("pointerdown", (e) => { if (selected.size && !e.shiftKey && !e.target.closest(".pb__win")) clearSel(); });
   function sizeWin(n, W) {
     const w = wins[n], pref = WIDTH[w.dataset.pbType] || 400;
     w.style.maxWidth = W + "px";
@@ -857,10 +933,21 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const addSel = $("[data-pb-add]");
   function fillAdd() {
     const types = ORDER.filter((t) => MULTI.has(t) || Object.values(wins).some((w) => w.dataset.pbType === t && w.hidden));
-    addSel.replaceChildren(new Option("+ Module", ""), ...types.map((t) => new Option(t, t)));
+    const og = (label, opts) => { const g = document.createElement("optgroup"); g.label = label; g.append(...opts); return g; };
+    addSel.replaceChildren(new Option("+ Module", ""), og("Modules", types.map((t) => new Option(t, t))), og("Racks", [...Object.keys(RACKS).map((n) => new Option(n, "R:" + n)), ...racks.map((r) => new Option(r.name, "r:" + r.name)), ...(racks.length ? [new Option("Delete a rack…", "rdel")] : [])]));
     addSel.value = "";
   }
-  addSel.addEventListener("change", () => { const t = addSel.value; addSel.value = ""; if (t) openType(t); });
+  addSel.addEventListener("change", () => {
+    const t = addSel.value; addSel.value = "";
+    if (t.startsWith("R:")) return addRack(RACKS[t.slice(2)]);
+    if (t.startsWith("r:")) { const r = racks.find((x) => x.name === t.slice(2)); return r && addRack(r); }
+    if (t === "rdel") {
+      const n = (prompt("Delete which rack? " + racks.map((r) => r.name).join(", "), "") || "").trim();
+      if (n && racks.some((r) => r.name === n)) { racks = racks.filter((r) => r.name !== n); localStorage.setItem(RKEY, JSON.stringify(racks)); fillAdd(); }
+      return;
+    }
+    if (t) openType(t);
+  });
   $("[data-pb-tidy]").addEventListener("click", tidy);
 
   // ---------- cables ----------
