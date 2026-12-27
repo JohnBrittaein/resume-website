@@ -17,9 +17,38 @@ const AudioCore = (() => {
       if (!ctx) ctx = new AudioContext({ latencyHint: "interactive" });
       return ctx;
     },
+    // the master: everything ends in a transparent limiter just under full scale, then a soft clip for
+    // anything that slips past, so stacking modules never hits hard digital clipping
     master() {
-      if (!master) { const c = this.ctx(); master = c.createGain(); master.connect(c.destination); }
+      if (!master) {
+        const c = this.ctx(); master = c.createGain();
+        const lim = c.createDynamicsCompressor();
+        lim.threshold.value = -1.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.12;
+        const clip = c.createWaveShaper(), n = 4096, curve = new Float32Array(n);
+        for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x); curve[i] = a < 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1)); }
+        clip.curve = curve; clip.oversample = "4x";
+        master.connect(lim).connect(clip).connect(c.destination);
+        this._post = clip;
+      }
       return master;
+    },
+    // what actually goes out (after the limiter): for meters
+    post() { this.master(); return this._post; },
+    // the export format (Settings), 16-bit (dithered), 24-bit or 32-bit float
+    exportBits() { try { return JSON.parse(localStorage.getItem("patchbay-settings") || "{}").exportBits || 24; } catch { return 24; } },
+    // a WAV from channels of samples; 16-bit gets triangular dither, as mastering tools do
+    wav(chs, sr, bits = this.exportBits()) {
+      const n = chs[0].length, ch = chs.length, bps = bits / 8, float = bits === 32, v = new DataView(new ArrayBuffer(44 + n * ch * bps));
+      const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      ws(0, "RIFF"); v.setUint32(4, 36 + n * ch * bps, true); ws(8, "WAVE"); ws(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, float ? 3 : 1, true); v.setUint16(22, ch, true);
+      v.setUint32(24, sr, true); v.setUint32(28, sr * ch * bps, true); v.setUint16(32, ch * bps, true); v.setUint16(34, bits, true); ws(36, "data"); v.setUint32(40, n * ch * bps, true);
+      for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += bps) {
+        const x = chs[c][i];
+        if (float) v.setFloat32(o, x, true);
+        else if (bits === 24) { const s = Math.round(Math.max(-1, Math.min(1, x)) * 8388607); v.setUint8(o, s & 255); v.setUint8(o + 1, (s >> 8) & 255); v.setUint8(o + 2, (s >> 16) & 255); }
+        else v.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(x * 32767 + (Math.random() - Math.random())))), true);
+      }
+      return new Blob([v], { type: "audio/wav" });
     },
     async wake() {
       const c = this.ctx();

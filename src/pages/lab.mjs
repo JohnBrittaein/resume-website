@@ -163,8 +163,9 @@ const scopeBody = () => html`<div class="pb__scope">
       <div class="pb__srcpop" data-scope-pop hidden></div>
     </div>
   </div>`;
-const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-mix", "Mix", 35)}</div>`;
-const filterBody = () => html`<div class="pb__knobs"><select class="rv__select pb__ftype" data-pb-ftype aria-label="Filter type"><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select>${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}</div>`;
+const delayBody = () => html`<div class="pb__knobs">${pbknob("delay-time", "Time", 45)}${pbknob("delay-fb", "Feedback", 40)}${pbknob("delay-tone", "Tone", 55)}${pbknob("delay-mix", "Mix", 35)}</div>`;
+const fIcon = (d) => html`<svg viewBox="0 0 24 14" aria-hidden="true"><path d="${d}"/></svg>`;
+const filterBody = () => html`<div class="pb__filter"><div class="pb__fkeys" data-pb-fkeys role="group" aria-label="Filter type"><button type="button" data-v="lowpass" aria-pressed="true" title="Low-pass" aria-label="Low-pass">${fIcon("M1 4h12c4 0 6 2 9 9")}</button><button type="button" data-v="highpass" aria-pressed="false" title="High-pass" aria-label="High-pass">${fIcon("M2 13c3-7 5-9 9-9h12")}</button><button type="button" data-v="bandpass" aria-pressed="false" title="Band-pass" aria-label="Band-pass">${fIcon("M1 13c4-1 7-9 11-9s7 8 11 9")}</button></div><select class="pb__ftype-hidden" data-pb-ftype aria-label="Filter type" hidden><option value="lowpass">Low-pass</option><option value="highpass">High-pass</option><option value="bandpass">Band-pass</option></select><div class="pb__knobs">${pbknob("filter-cut", "Cutoff", 70)}${pbknob("filter-res", "Res", 15)}${pbknob("filter-drive", "Drive", 15)}</div></div>`;
 // modules there can be more than one of: each has a template the page makes new windows from
 const MODULES = {
   "Audio In": { outs: ["audio"], util: true, body: audioInBody },
@@ -204,7 +205,7 @@ ${pageHead({ title: "Patchy Lab" })}
     </div>
   </section>
   <svg class="pb__defs" aria-hidden="true" focusable="false"><defs><radialGradient id="pbCap" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#7a7a84"/><stop offset="0.45" stop-color="#34343b"/><stop offset="1" stop-color="#121216"/></radialGradient></defs></svg>
-  <div class="pb__space" data-pb-space>
+  <div class="pb__space" data-pb-space data-dsp="${url("/dsp/")}">
     <svg class="pb__cables" data-pb-cables aria-hidden="true"></svg>
     <svg class="pb__cables pb__cables--top" data-pb-cables-top aria-hidden="true"></svg>
     ${modWin("Sequencer")}
@@ -223,6 +224,7 @@ ${pageHead({ title: "Patchy Lab" })}
       <div class="mt__slot pb__oslot" data-pb-ofader tabindex="0" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80"><i class="mt__cap"></i></div>
       <canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas>
       <output class="pb__outval mono" data-pb-outval></output>
+      <output class="pb__outval pb__lufs mono" data-pb-lufs title="Loudness, the last 3 seconds">\u2013 LUFS</output>
       <input type="range" min="0" max="100" value="80" data-default="80" data-pb-outvol aria-label="Volume level" hidden>
     </div>` })}
   </div>

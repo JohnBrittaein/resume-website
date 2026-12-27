@@ -1003,19 +1003,13 @@ function initResynth(root, NAME = "Resynth") {
     takeBtn.classList.add("is-rec");
   });
   function finishTake() {
-    const len = take.reduce((s, c) => s + c.length, 0); // interleaved left/right samples
-    const wav = new DataView(new ArrayBuffer(44 + len * 2));
-    const str = (o, s) => [...s].forEach((c, i) => wav.setUint8(o + i, c.charCodeAt(0)));
-    const sr = ctx.sampleRate;
-    str(0, "RIFF"); wav.setUint32(4, 36 + len * 2, true); str(8, "WAVE"); str(12, "fmt ");
-    wav.setUint32(16, 16, true); wav.setUint16(20, 1, true); wav.setUint16(22, 2, true);
-    wav.setUint32(24, sr, true); wav.setUint32(28, sr * 4, true); wav.setUint16(32, 4, true); wav.setUint16(34, 16, true);
-    str(36, "data"); wav.setUint32(40, len * 2, true);
-    let o = 44;
-    for (const c of take) for (let i = 0; i < c.length; i++, o += 2) wav.setInt16(o, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+    const len = take.reduce((s, c) => s + c.length, 0) / 2, L = new Float32Array(len), R = new Float32Array(len); // interleaved left/right samples
+    let o = 0;
+    for (const c of take) for (let i = 0; i < c.length; i += 2, o++) { L[o] = c[i]; R[o] = c[i + 1]; }
+    const wavBlob = AudioCore.wav([L, R], ctx.sampleRate);
     if (takeLink.href) URL.revokeObjectURL(takeLink.href);
-    takeLink.href = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-    takeLink.textContent = `WAV ${(len / 2 / sr).toFixed(1)} s`;
+    takeLink.href = URL.createObjectURL(wavBlob);
+    takeLink.textContent = `WAV ${(len / ctx.sampleRate).toFixed(1)} s`;
     takeLink.hidden = false;
     take = null;
     takeBtn.disabled = false;

@@ -16,7 +16,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   const ctx = AudioCore.ctx();
   const lerpExp = (a, b, x) => a * Math.pow(b / a, x);
   const LKEY = "patchbay-layout-3", CKEY = "patchbay-current", SKEY = "patchbay-settings";
-  const prefs = { cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "" };
+  const prefs = { exportBits: 24, cables: "rope", slack: 40, show: "always", map: "auto", spacing: "roomy", snap: true, midiIn: "" };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem(SKEY) || "{}")); } catch {}
   const savePrefs = () => localStorage.setItem(SKEY, JSON.stringify(prefs));
   let GAP = prefs.spacing === "compact" ? 14 : 22;
@@ -45,27 +45,61 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const dIn = ctx.createGain(), dOut = ctx.createGain(), dDry = ctx.createGain(), dWet = ctx.createGain();
     const mono = ctx.createGain(); mono.channelCount = 1; mono.channelCountMode = "explicit";
     const dl = ctx.createDelay(2), dr = ctx.createDelay(2), fbL = ctx.createGain(), fbR = ctx.createGain(), merge = ctx.createChannelMerger(2);
+    // like the classic echoes: each repeat goes through a tone filter, a low cut and a little saturation,
+    // so it darkens and warms instead of piling up harsh copies; the time wanders very slightly, like tape
+    const loop = () => {
+      const lp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), sat = ctx.createWaveShaper(), n = 1024, c = new Float32Array(n);
+      lp.type = "lowpass"; lp.Q.value = 0.4; hp.type = "highpass"; hp.frequency.value = 120; hp.Q.value = 0.5;
+      for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(x * 1.4) / Math.tanh(1.4); }
+      sat.curve = c; sat.oversample = "2x";
+      lp.connect(hp).connect(sat);
+      return { lp, hp, sat };
+    };
+    const A = loop(), B = loop();
     dIn.connect(dDry).connect(dOut); dIn.connect(mono).connect(dl);
-    dl.connect(fbL).connect(dr); dr.connect(fbR).connect(dl);
+    dl.connect(A.lp); A.sat.connect(fbL).connect(dr); dr.connect(B.lp); B.sat.connect(fbR).connect(dl);
     dl.connect(merge, 0, 0); dr.connect(merge, 0, 1); merge.connect(dWet).connect(dOut);
+    const wob = ctx.createOscillator(), wobG = ctx.createGain(); wob.frequency.value = 0.35; wobG.gain.value = 0.0012; wob.connect(wobG); wobG.connect(dl.delayTime); wobG.connect(dr.delayTime); wob.start();
     AudioCore.register(name, { in: dIn, out: dOut });
+    const ease = (prm, v, tau = 0.03) => prm.setTargetAtTime(v, ctx.currentTime, tau);
     bindKnobs(w, name, {
-      "delay-time": (v) => { const t = lerpExp(0.03, 1.2, v / 100); dl.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05); dr.delayTime.setTargetAtTime(t, ctx.currentTime, 0.05); return `${Math.round(t * 1000)} ms`; },
-      "delay-fb": (v) => { const g = (v / 100) * 0.9; fbL.gain.value = g; fbR.gain.value = g; return `${v}%`; },
-      "delay-mix": (v) => { const m = v / 100; dDry.gain.value = Math.cos((m * Math.PI) / 2); dWet.gain.value = Math.sin((m * Math.PI) / 2); return `${v}%`; },
+      "delay-time": (v) => { const t = lerpExp(0.03, 1.2, v / 100); ease(dl.delayTime, t, 0.08); ease(dr.delayTime, t, 0.08); return `${Math.round(t * 1000)} ms`; },
+      "delay-fb": (v) => { const g = (v / 100) * 0.92; ease(fbL.gain, g); ease(fbR.gain, g); return `${v}%`; },
+      "delay-tone": (v) => { const f = lerpExp(900, 16000, v / 100); ease(A.lp.frequency, f); ease(B.lp.frequency, f); return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} k`; },
+      "delay-mix": (v) => { const m = v / 100; ease(dDry.gain, Math.cos((m * Math.PI) / 2)); ease(dWet.gain, Math.sin((m * Math.PI) / 2)); return `${v}%`; },
     });
   }
+  // the Filter: a four-pole ladder with saturating resonance (public/dsp/ladder.js); the browser's own
+  // filter stands in until it has loaded
+  let ladderReady = null;
+  const ladderLoad = () => ladderReady || (ladderReady = ctx.audioWorklet.addModule((space.dataset.dsp || "/dsp/") + "ladder.js"));
   function initFilter(w, name) {
     const fIn = ctx.createGain(), biq = ctx.createBiquadFilter(), fOut = ctx.createGain();
     fIn.connect(biq).connect(fOut);
     AudioCore.register(name, { in: fIn, out: fOut });
+    const st = { cut: 2000, res: 0.2, drive: 1, type: "lowpass" };
+    let lad = null;
+    const MODES = { lowpass: 0, highpass: 1, bandpass: 2 };
+    const push = () => {
+      biq.type = st.type; biq.frequency.setTargetAtTime(st.cut, ctx.currentTime, 0.02); biq.Q.setTargetAtTime(0.5 + st.res * 17, ctx.currentTime, 0.02);
+      if (lad) { const t = ctx.currentTime; lad.parameters.get("cutoff").setValueAtTime(st.cut, t); lad.parameters.get("res").setValueAtTime(st.res, t); lad.parameters.get("drive").setValueAtTime(st.drive, t); lad.parameters.get("mode").setValueAtTime(MODES[st.type], t); }
+    };
+    ladderLoad().then(() => {
+      lad = new AudioWorkletNode(ctx, "pb-ladder", { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+      push(); fIn.disconnect(biq); fIn.connect(lad).connect(fOut);
+    }).catch(() => {});
     bindKnobs(w, name, {
-      "filter-cut": (v) => { const f = lerpExp(40, 18000, v / 100); biq.frequency.setTargetAtTime(f, ctx.currentTime, 0.02); return f < 1000 ? `${Math.round(f)} Hz` : `${(f / 1000).toFixed(1)} k`; },
-      "filter-res": (v) => { biq.Q.value = lerpExp(0.5, 18, v / 100); return `${v}%`; },
+      "filter-cut": (v) => { st.cut = lerpExp(40, 18000, v / 100); push(); return st.cut < 1000 ? `${Math.round(st.cut)} Hz` : `${(st.cut / 1000).toFixed(1)} k`; },
+      "filter-res": (v) => { st.res = v / 100; push(); return `${v}%`; },
+      "filter-drive": (v) => { st.drive = 0.7 + Math.pow(v / 100, 1.5) * 7; push(); return `${Math.round(20 * Math.log10(st.drive / 0.7))} dB`; },
     });
-    const sel = w.querySelector("[data-pb-ftype]");
-    sel.addEventListener("change", () => { biq.type = sel.value; val[name].ftype = sel.value; });
-    biq.type = sel.value; val[name].ftype = sel.value; filters[name] = { sel, biq };
+    // type: three push buttons (a hidden menu keeps saved patches and MIDI learn working)
+    const sel = w.querySelector("[data-pb-ftype]"), keys = w.querySelector("[data-pb-fkeys]");
+    const setType = (t) => { st.type = t; sel.value = t; val[name].ftype = t; keys.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === t))); push(); };
+    keys.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setType(b.dataset.v); });
+    sel.addEventListener("change", () => setType(sel.value));
+    setType(sel.value);
+    filters[name] = { set: setType };
   }
   // Audio In: a microphone or an interface input, with the browser's voice processing off
   function initAudioIn(w, name) {
@@ -367,7 +401,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   initFilter($("[data-pb-win='Filter']"), "Filter");
   // Output: a fader for the master and a stereo meter
   const mSplit = ctx.createChannelSplitter(2), meterLR = [ctx.createAnalyser(), ctx.createAnalyser()];
-  meterLR.forEach((a, i) => { a.fftSize = 1024; mSplit.connect(a, i); }); AudioCore.master().connect(mSplit);
+  meterLR.forEach((a, i) => { a.fftSize = 1024; mSplit.connect(a, i); }); AudioCore.post().connect(mSplit);
   {
     const slot = $("[data-pb-ofader]"), cap = slot.firstElementChild, hidden = $("[data-pb-outvol]"), shown = $("[data-pb-outval]");
     let vol = 80;
@@ -975,7 +1009,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     return false;
   }
   function setVal(inst, k, v) {
-    if (k === "ftype") { const f = filters[inst]; if (f) { f.sel.value = v; f.biq.type = v; val[inst].ftype = v; } }
+    if (k === "ftype") { const f = filters[inst]; if (f) f.set(v); }
     else if (knobs[inst] && knobs[inst][k]) knobs[inst][k].set(v);
   }
   function load(p, reveal = true) {
@@ -1012,10 +1046,24 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     }
   });
 
+  // ---------- loudness: short-term LUFS, K-weighted, over the last 3 seconds ----------
+  const kPre = ctx.createBiquadFilter(), kHp = ctx.createBiquadFilter(), kSplit = ctx.createChannelSplitter(2), kAn = [ctx.createAnalyser(), ctx.createAnalyser()], kBuf = new Float32Array(2048), kHist = [];
+  kPre.type = "highshelf"; kPre.frequency.value = 1681; kPre.gain.value = 4; kHp.type = "highpass"; kHp.frequency.value = 38; kHp.Q.value = 0.5;
+  kAn.forEach((a, i) => { a.fftSize = 2048; kSplit.connect(a, i); });
+  AudioCore.post().connect(kPre).connect(kHp).connect(kSplit);
+  const lufsEl = $("[data-pb-lufs]");
+  let lufsAt = 0;
   // ---------- output meter: stereo LEDs, green, yellow, red at the top ----------
   const mc = $("[data-pb-meter]"), mg = mc.getContext("2d"), td = new Float32Array(1024), lvs = [0, 0];
-  (function meter() {
+  (function meter(now) {
     requestAnimationFrame(meter);
+    if (lufsEl && !document.hidden && now - lufsAt > 100) {
+      lufsAt = now;
+      let ms = 0; for (const a of kAn) { a.getFloatTimeDomainData(kBuf); let s = 0; for (const x of kBuf) s += x * x; ms += s / kBuf.length; }
+      kHist.push([now, ms]); while (kHist.length && now - kHist[0][0] > 3000) kHist.shift();
+      const avg = kHist.reduce((t, [, v]) => t + v, 0) / kHist.length, L = -0.691 + 10 * Math.log10(avg + 1e-12);
+      lufsEl.textContent = L < -60 ? "\u2013 LUFS" : `${L.toFixed(1)} LUFS`;
+    }
     if (AudioCore.idle(mc) || AudioCore.resting(mc, lvs[0] < 0.002 && lvs[1] < 0.002 && AudioCore.master().gain.value >= 0 && !(meterLR[0].getFloatTimeDomainData(td), td.some((v) => Math.abs(v) > 1e-4)))) return;
     const [W, H] = AudioCore.fit(mc), segs = 24, pad = 3, gap = 3, cw = (W - pad * 2 - gap) / 2, sh = (H - pad * 2) / segs;
     mg.clearRect(0, 0, W, H);
@@ -1194,6 +1242,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     <div class="pb__set-row"><span>Map</span>${seg("map", [["auto", "Auto"], ["always", "On"], ["off", "Off"]])}</div>
     <div class="pb__set-row"><span>Spacing</span>${seg("spacing", [["compact", "Compact"], ["roomy", "Roomy"]])}</div>
     <div class="pb__set-row"><span>Snap windows</span>${seg("snap", [["on", "On"], ["off", "Off"]])}</div>
+    <div class="pb__set-row"><span>Export</span>${seg("exportBits", [["16", "16-bit"], ["24", "24-bit"], ["32", "32 float"]])}</div>
     <div class="pb__set-row"><span>MIDI controller</span><select class="rv__select" data-set="midiIn" aria-label="MIDI controller"><option value="">All inputs</option></select></div>
     <div class="pb__set-row pb__set-acts"><button type="button" class="rv__btn" data-act="clearmidi">Clear MIDI maps</button><button type="button" class="rv__btn" data-act="reset">Reset layout</button></div>`;
   const prefVal = (k) => (k === "snap" ? (prefs.snap ? "on" : "off") : String(prefs[k]));
@@ -1211,7 +1260,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   panel.addEventListener("click", (e) => {
     const b = e.target.closest(".pb__seg button");
-    if (b) { const k = b.parentElement.dataset.set; prefs[k] = k === "snap" ? b.dataset.v === "on" : b.dataset.v; savePrefs(); syncPanel(); prefChanged(k); return; }
+    if (b) { const k = b.parentElement.dataset.set; prefs[k] = k === "snap" ? b.dataset.v === "on" : k === "exportBits" ? +b.dataset.v : b.dataset.v; savePrefs(); syncPanel(); prefChanged(k); return; }
     const a = e.target.closest("[data-act]"); if (!a) return;
     if (a.dataset.act === "reset") resetLayout();
     else if (a.dataset.act === "clearmidi") { maps = {}; saveMaps(); markMaps(); }
@@ -1397,7 +1446,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const sum = new Map();
     for (const [f, id] of modc) { if (!(f in cur)) continue; const s = modSources[f]; sum.set(id, (sum.get(id) || 0) + cur[f] * s.depth() * (s.uni ? 1 : 0.5)); }
     for (const [id, off] of sum) applyMod(id, off);
-  }, 33);
+  }, 16);
 
   // ---------- links: the patch (windows, cables, controls; not the tape) in the address ----------
   const shareBtn = $("[data-pb-share]");
@@ -1504,7 +1553,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       for (const c of s.chunks) { const o = c.t - R.frame0; for (let i = 0; i < c.l.length; i++) { const j = o + i; if (j >= 0 && j < n) { l[j] = c.l[i]; r[j] = c.r[i]; pk = Math.max(pk, Math.abs(c.l[i]), Math.abs(c.r[i])); } } }
       s.n.disconnect();
       if (pk < 1e-4 && name !== "Mix") continue; // silent stems are left out
-      files.push({ name: `${safeName(name)}.wav`, data: wavBytes([l, r], ctx.sampleRate) });
+      files.push({ name: `${safeName(name)}.wav`, data: new Uint8Array(await AudioCore.wav([l, r], ctx.sampleRate).arrayBuffer()) });
     }
     const bySrc = {};
     for (const e of R.midiEv) (bySrc[e.from] = bySrc[e.from] || []).push(e);

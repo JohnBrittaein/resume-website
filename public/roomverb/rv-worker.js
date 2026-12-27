@@ -256,6 +256,20 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
     fft(accRe, accIm, true);
     return accRe;
   });
+  // a little diffusion: every reflection after the direct sound is smeared over about 2 ms, as real
+  // surfaces scatter, so the early echoes sound like a room rather than a row of clicks
+  {
+    const bl = Math.max(8, Math.round(0.002 * sr)), burst = new Float64Array(bl);
+    let sd = (12345 + id * 7919) >>> 0 || 1, bs = 0;
+    for (let i = 0; i < bl; i++) { sd ^= sd << 13; sd ^= sd >>> 17; sd ^= sd << 5; burst[i] = (((sd >>> 0) / 4294967296) * 2 - 1) * Math.exp(-i / (bl / 4)); bs += burst[i] * burst[i]; }
+    for (let i = 0; i < bl; i++) burst[i] /= Math.sqrt(bs);
+    early.forEach((e, c) => {
+      const iD = Math.round((Math.hypot(src[0] - mics[c].pos[0], src[1] - mics[c].pos[1], zS - zR) / C) * sr) + Math.round(0.002 * sr);
+      const sm = new Float64Array(e.length);
+      for (let i = iD; i < e.length; i++) { const v = e[i]; if (!v) continue; for (let j = 0; j < bl && i + j < e.length; j++) sm[i + j] += v * burst[j]; }
+      for (let i = iD; i < e.length; i++) e[i] = e[i] * 0.6 + sm[i] * 0.55;
+    });
+  }
 
   // energy the reflections carry per band just before the mixing time (per sample)
   // (at least the last 12 reflections before it, so a sparse moment doesn't leave the tail silent)

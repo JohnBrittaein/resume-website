@@ -88,9 +88,17 @@ function initRoomverb(root, NAME = "Roomverb") {
     const input = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain(), out = ctx.createGain();
     // two convolvers, so a new room crossfades in instead of clicking
     const conv = [ctx.createConvolver(), ctx.createConvolver()], cg = [ctx.createGain(), ctx.createGain()];
-    conv.forEach((c, i) => { c.normalize = true; input.connect(c); c.connect(cg[i]).connect(wet); cg[i].gain.value = i ? 0 : 1; });
+    // pre-delay: a gap before the room answers
+    const pre = ctx.createDelay(0.3); pre.delayTime.value = preK ? preMs(preK.get()) / 1000 : 0.01; input.connect(pre);
+    conv.forEach((c, i) => { c.normalize = true; pre.connect(c); c.connect(cg[i]).connect(wet); cg[i].gain.value = i ? 0 : 1; });
     input.connect(dry).connect(out); wet.connect(out);
-    A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null };
+    // a slow motion in the tail: two softly wandering copies, so it never sits still and metallic
+    for (const [ms, hz] of [[11, 0.21], [17, 0.33]]) {
+      const d = ctx.createDelay(0.05), g = ctx.createGain(), lfo = ctx.createOscillator(), lg = ctx.createGain();
+      d.delayTime.value = ms / 1000; lfo.frequency.value = hz; lg.gain.value = 0.0009; lfo.connect(lg).connect(d.delayTime); lfo.start();
+      g.gain.value = 0.16; wet.connect(d).connect(g).connect(out);
+    }
+    A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null, pre };
     AudioCore.register(NAME, { out, in: input });
     A.meter = ctx.createAnalyser(); A.meter.fftSize = 512; input.connect(A.meter);
     setMix();
@@ -197,6 +205,9 @@ function initRoomverb(root, NAME = "Roomverb") {
   const heightK = AudioCore.knob($("[data-rv-knob='height']"), (v) => { room.h = 1.8 * Math.pow(40 / 1.8, v / 100); $("[data-rv-height]").textContent = `${room.h.toFixed(1)} m`; soon(); });
   const furnK = AudioCore.knob($("[data-rv-knob='furn']"), (v) => { if (!room) return; room.furn = v; $("[data-rv-furn]").textContent = `${v}%`; soon(); });
   const mixK = AudioCore.knob($("[data-rv-knob='mix']"), (v) => { $("[data-rv-mix]").textContent = `${v}%`; setMix(); });
+  var preMs = (v) => Math.round(Math.pow(v / 100, 1.6) * 200);
+  var preK = AudioCore.knob($("[data-rv-knob='pre']"), (v) => { $("[data-rv-pre]").textContent = `${preMs(v)} ms`; if (A) A.pre.delayTime.setTargetAtTime(preMs(v) / 1000, A.ctx.currentTime, 0.03); });
+  $("[data-rv-pre]").textContent = `${preMs(preK.get())} ms`;
   $("[data-rv-mix]").textContent = `${mixK.get()}%`;
   const matSel = { walls: $("[data-rv-mat='walls']"), floor: $("[data-rv-mat='floor']"), ceiling: $("[data-rv-mat='ceiling']") };
   Object.entries(matSel).forEach(([k, sel]) => {

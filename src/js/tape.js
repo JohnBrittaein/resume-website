@@ -30,14 +30,25 @@ function initTape(root, instName) {
   // ---------- master: the mix through the tape ----------
   const mainIn = ctx.createGain(), mix = ctx.createGain(), duck = ctx.createGain();
   const tShape = ctx.createWaveShaper(), tLp = ctx.createBiquadFilter(), tHp = ctx.createBiquadFilter(), tGain = ctx.createGain(), mOut = ctx.createGain(), tOut = ctx.createGain();
-  tLp.type = "lowpass"; tLp.Q.value = 0.5; tHp.type = "highpass"; tHp.frequency.value = 45; tShape.oversample = "2x"; tGain.gain.value = 0.9;
-  mix.connect(duck).connect(tShape).connect(tLp).connect(tHp).connect(tGain).connect(mOut).connect(tOut);
+  tLp.type = "lowpass"; tLp.Q.value = 0.5; tHp.type = "highpass"; tHp.frequency.value = 45; tShape.oversample = "4x"; tGain.gain.value = 0.9;
+  // like a real machine: the record EQ lifts the highs before the tape (so they saturate first) and the
+  // playback EQ puts them back; a head bump in the lows and a top end that both follow the tape speed
+  const tPre = ctx.createBiquadFilter(), tDe = ctx.createBiquadFilter(), tBump = ctx.createBiquadFilter();
+  tPre.type = tDe.type = "highshelf"; tPre.frequency.value = tDe.frequency.value = 3000; tPre.gain.value = 6; tDe.gain.value = -6;
+  tBump.type = "peaking"; tBump.Q.value = 1.1; tBump.gain.value = 2.5;
+  mix.connect(duck).connect(tPre).connect(tShape).connect(tDe).connect(tBump).connect(tLp).connect(tHp).connect(tGain).connect(mOut).connect(tOut);
   const nb = ctx.createBuffer(1, SR * 2, SR), nd = nb.getChannelData(0);
   for (let i = 0, y = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; y = 0.6 * y + 0.4 * w; nd[i] = (w - y) * 0.5; } // hiss: brighter than white
   const hissG = ctx.createGain(); hissG.gain.value = 0; hissG.connect(mOut);
   const hissSrc = ctx.createBufferSource(); hissSrc.buffer = nb; hissSrc.loop = true; hissSrc.connect(hissG); hissSrc.start();
   const wowO = ctx.createOscillator(), wowG = ctx.createGain(), flutO = ctx.createOscillator(), flutG = ctx.createGain();
   wowO.frequency.value = 0.55; flutO.frequency.value = 7.3; wowO.connect(wowG); flutO.connect(flutG); wowO.start(); flutO.start();
+  // and a slow random drift on top of the wow, so the speed never wobbles like a clock
+  const dnb = ctx.createBuffer(1, SR * 4, SR), dnd = dnb.getChannelData(0);
+  for (let i = 0; i < dnd.length; i++) dnd[i] = Math.random() * 2 - 1;
+  const driftS = ctx.createBufferSource(), driftF1 = ctx.createBiquadFilter(), driftF2 = ctx.createBiquadFilter(), driftG = ctx.createGain();
+  driftS.buffer = dnb; driftS.loop = true; driftF1.type = driftF2.type = "lowpass"; driftF1.frequency.value = driftF2.frequency.value = 1.5; driftG.gain.value = 0;
+  driftS.connect(driftF1).connect(driftF2).connect(driftG); driftS.start();
   // the meters read nodes inside the deck: the router disconnects everything leaving a registered output
   const outA = ctx.createAnalyser(); outA.fftSize = 1024; mOut.connect(outA);
   const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
@@ -123,15 +134,18 @@ function initTape(root, instName) {
   function applyTape() {
     rate = 0.5 + tape.speed / 100;
     const w = tape.wow / 100;
-    wowG.gain.value = rate * 0.006 * w; flutG.gain.value = rate * 0.0025 * w;
+    const now = ctx.currentTime, ease = (prm, v) => prm.setTargetAtTime(v, now, 0.05);
+    ease(wowG.gain, rate * 0.006 * w); ease(flutG.gain, rate * 0.0025 * w); ease(driftG.gain, rate * 0.6 * w);
+    ease(tBump.frequency, 90 * rate);
     hissG.gain.setTargetAtTime(Math.pow(tape.hiss / 100, 2) * 0.05 * NR[opts.nr].hiss * (state === "play" || state === "rec" || monitor ? 1 : 0), ctx.currentTime, 0.03);
-    tLp.frequency.value = Math.max(2500, 7000 + (1 - tape.drive / 100) * 6000 + TAPE_TYPE[opts.tapeType].hf + NR[opts.nr].hf);
+    ease(tLp.frequency, Math.max(2500, (7000 + (1 - tape.drive / 100) * 6000 + TAPE_TYPE[opts.tapeType].hf + NR[opts.nr].hf) * (0.55 + 0.45 * rate)));
     duck.gain.setTargetAtTime(state === "rew" ? 0.3 : 1, ctx.currentTime, 0.02);
     tShape.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k);
   }
   function driveCurve(d) {
     const k = 1 + (d / 100) * 6, n = 1024, c = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.tanh(k * x) / Math.tanh(k); }
+    const f = (x) => Math.tanh(k * (x + 0.08 * x * x)), top = Math.max(Math.abs(f(1)), Math.abs(f(-1)));
+    for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = f(x) / top; }
     return c;
   }
 
@@ -197,7 +211,7 @@ function initTape(root, instName) {
       s.loop = loop && !rew && state === "play";
       if (s.loop) { const [A, B] = loopSpan(Ls); s.loopStart = direction > 0 ? A : Ls - B; s.loopEnd = direction > 0 ? B : Ls - A; }
       if (rew) { s.playbackRate.setValueAtTime(1.5, when); s.playbackRate.linearRampToValueAtTime(REW, when + 0.5); }
-      else { s.playbackRate.value = rate; wowG.connect(s.playbackRate); flutG.connect(s.playbackRate); }
+      else { s.playbackRate.value = rate; wowG.connect(s.playbackRate); flutG.connect(s.playbackRate); driftG.connect(s.playbackRate); }
       s.connect(t.play);
       const off = direction > 0 ? from : Ls - from;
       if (off >= Ls - 1e-3 && !s.loop) continue;
@@ -342,8 +356,11 @@ function initTape(root, instName) {
     let wo = null, fo = null;
     if (master) {
       const sh = oc.createWaveShaper(), lp = oc.createBiquadFilter(), hp = oc.createBiquadFilter(), g = oc.createGain(), out = oc.createGain();
-      sh.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k); sh.oversample = "2x"; lp.type = "lowpass"; lp.Q.value = 0.5; lp.frequency.value = tLp.frequency.value; hp.type = "highpass"; hp.frequency.value = 45; g.gain.value = 0.9;
-      bus.connect(sh).connect(lp).connect(hp).connect(g).connect(out); tail = out;
+      sh.curve = driveCurve(tape.drive * TAPE_TYPE[opts.tapeType].k); sh.oversample = "4x"; lp.type = "lowpass"; lp.Q.value = 0.5; lp.frequency.value = tLp.frequency.value; hp.type = "highpass"; hp.frequency.value = 45; g.gain.value = 0.9;
+      const pre = oc.createBiquadFilter(), de = oc.createBiquadFilter(), bump = oc.createBiquadFilter();
+      pre.type = de.type = "highshelf"; pre.frequency.value = de.frequency.value = 3000; pre.gain.value = 6; de.gain.value = -6;
+      bump.type = "peaking"; bump.Q.value = 1.1; bump.gain.value = 2.5; bump.frequency.value = 90 * r;
+      bus.connect(pre).connect(sh).connect(de).connect(bump).connect(lp).connect(hp).connect(g).connect(out); tail = out;
       const hs = oc.createBufferSource(), hg = oc.createGain(); hs.buffer = nb; hs.loop = true; hg.gain.value = Math.pow(tape.hiss / 100, 2) * 0.05 * NR[opts.nr].hiss; hs.connect(hg).connect(out); hs.start();
       const w = tape.wow / 100;
       wo = oc.createGain(); fo = oc.createGain(); wo.gain.value = r * 0.006 * w; fo.gain.value = r * 0.0025 * w;
@@ -370,15 +387,7 @@ function initTape(root, instName) {
     used.forEach((u) => { if (u !== t) u.set.mute = true; });
     renderStrips(); applyAll(); saveAudio();
   }
-  function wav(b) {
-    const n = b.length, ch = b.numberOfChannels, v = new DataView(new ArrayBuffer(44 + n * ch * 2));
-    const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-    ws(0, "RIFF"); v.setUint32(4, 36 + n * ch * 2, true); ws(8, "WAVE"); ws(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
-    v.setUint32(24, b.sampleRate, true); v.setUint32(28, b.sampleRate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); ws(36, "data"); v.setUint32(40, n * ch * 2, true);
-    const d = [...Array(ch)].map((_, c) => b.getChannelData(c));
-    for (let i = 0, o = 44; i < n; i++) for (let c = 0; c < ch; c++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, d[c][i])) * 32767, true);
-    return new Blob([v], { type: "audio/wav" });
-  }
+  const wav = (b) => AudioCore.wav([...Array(b.numberOfChannels)].map((_, c) => b.getChannelData(c)), b.sampleRate);
   async function eject() {
     const b = await renderMix(true); if (!b) return;
     const a = document.createElement("a"); a.href = URL.createObjectURL(wav(b)); a.download = `${tapeName.replace(/[^\w\- ]+/g, "").trim() || "tape"}.wav`; a.click();

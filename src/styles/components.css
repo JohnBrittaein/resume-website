@@ -2071,3 +2071,13 @@
 .pb__scope-btns { justify-content: flex-start; }
 .pb__scope-btns .pb__probe--quiet { margin-left: auto; }
 .pb__crt .pb__scope-view { cursor: ew-resize; touch-action: none; }
+/* Filter: type keys above the knobs */
+.pb__filter { display: grid; gap: 0.35rem; }
+.pb__fkeys { display: flex; justify-content: center; gap: 0.2rem; }
+.pb__fkeys button { display: grid; place-items: center; width: 2.2rem; height: 1.45rem; padding: 0; border: 1px solid #2e2e35; border-radius: 3px; background: #18181c; color: #6f6f78; cursor: pointer; }
+.pb__fkeys svg { width: 1.3rem; height: 0.8rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.pb__fkeys button[aria-pressed="true"] { background: #222228; color: var(--acc); box-shadow: inset 0 0 0 1px #3a3a43; }
+.pb__win--util[data-pb-type="Delay"] .pb__knob svg, .pb__win--util[data-pb-type="Filter"] .pb__knob svg { width: 2.6rem; height: 2.6rem; }
+.pb__out { grid-template-rows: 7.5rem auto auto; }
+.pb__lufs { color: #b9b3a5; }
+.rv__knobs .rv__knob { min-width: 0; }

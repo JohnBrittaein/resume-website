@@ -158,7 +158,7 @@ const roomverbSection = () => html`<section class="rv" data-roomverb="${url("/ro
       </div>
     </div>
     <div class="rv__side">
-      <div class="rv__knobs">${rvknob("height", "Height", 30, "height")}${rvknob("furn", "Furnishing", 40, "furn")}${rvknob("mix", "Mix", 45, "mix")}</div>
+      <div class="rv__knobs">${rvknob("height", "Height", 30, "height")}${rvknob("furn", "Furnishing", 40, "furn")}${rvknob("pre", "Pre-delay", 8, "pre")}${rvknob("mix", "Mix", 45, "mix")}</div>
       <div class="rv__mats">
         <label class="rv__mat"><span>Walls</span><select class="rv__select" data-rv-mat="walls"></select></label>
         <label class="rv__mat"><span>Floor</span><select class="rv__select" data-rv-mat="floor"></select></label>

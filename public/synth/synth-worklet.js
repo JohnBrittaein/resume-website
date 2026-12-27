@@ -225,6 +225,9 @@ class Voice {
     const jit = single ? Math.pow(10, ((Math.random() - 0.5) * 1.6) / 20) : 1;
     if (single) this.freq *= Math.pow(2, ((Math.random() - 0.5) * 8) / 1200);
     this.readers = zones.map((z) => new Reader(z, this.freq));
+    // a slow analog drift of its own (a couple of cents, two slow waves at random rates), so no two notes sit dead still
+    this.dPh = [Math.random() * 6.283, Math.random() * 6.283];
+    this.dRate = [(6.283 * (0.07 + Math.random() * 0.1)) / sampleRate, (6.283 * (0.16 + Math.random() * 0.15)) / sampleRate];
     this.weights = weights;
     const P = Math.max(...zones.map((z) => z.partials)), v = velocity / 127;
     this.P = P;
@@ -331,7 +334,7 @@ class Voice {
     let envEnd;
     if (this.held) envEnd = this.attack <= 0 ? 1 : Math.min(1, this.env + n / (this.attack * sampleRate));
     // released: the Release time, or for sustained sounds a slow fade that lets the recorded ending carry
-    else envEnd = this.env * Math.exp(-n / ((this.fast ? 0.003 : Math.max(params.release / 5, this.tail / 2)) * sampleRate));
+    else envEnd = this.env * Math.exp(-n / ((this.fast ? 0.015 : Math.max(params.release / 5, this.tail / 2)) * sampleRate));
     const env0 = this.env, dEnv = (envEnd - env0) / n;
     this.env = envEnd;
     if (this.autoOff >= 0 && (this.autoOff -= n) < 0) this.held = false;
@@ -345,7 +348,9 @@ class Voice {
     this.age += n;
     this.vibPh = (this.vibPh + (2 * Math.PI * 5.5 * n) / sampleRate) % (2 * Math.PI);
     const vib = params.vibrato > 0 ? params.vibrato * 40 * Math.min(1, this.age / (0.3 * sampleRate)) * Math.sin(this.vibPh) : 0;
-    this.ef = this.freq * Math.pow(2, (params.bend + (this.bendN || 0)) / 12 + vib / 1200);
+    this.dPh[0] += this.dRate[0] * n; this.dPh[1] += this.dRate[1] * n;
+    const drift = 1.4 * Math.sin(this.dPh[0]) + 0.8 * Math.sin(this.dPh[1]);
+    this.ef = this.freq * Math.pow(2, (params.bend + (this.bendN || 0)) / 12 + (vib + drift) / 1200);
 
     // read every zone, blend by weight
     const a0 = this.a0, a1 = this.a1, rat = this.rat, sa = this.sa, sb = this.sb;
