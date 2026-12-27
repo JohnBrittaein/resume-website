@@ -548,6 +548,8 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); saveLayout(); };
       head.addEventListener("pointermove", move); head.addEventListener("pointerup", up);
     });
+    const pow = w.querySelector("[data-pb-power]");
+    if (pow) pow.addEventListener("click", () => { remember(); power(name, w.classList.contains("is-bypassed")); saveLayout(); });
     const fold = w.querySelector("[data-pb-fold]"), close = w.querySelector("[data-pb-close]");
     fold.addEventListener("click", () => { remember(); const f = !w.classList.contains("is-folded"); w.classList.toggle("is-folded", f); fold.setAttribute("aria-pressed", String(f)); st(name).fold = f; saveLayout(); fit(); });
     if (close) close.addEventListener("click", () => closeWin(name));
@@ -555,6 +557,16 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     w.addEventListener("pointerleave", () => { if (hot === name) { hot = null; draw(); } });
     new ResizeObserver(() => fit()).observe(w);
     offscreen.observe(w);
+  }
+  // the power button: off bypasses an effect and silences a source; the window and its jacks share it
+  function power(n, on) {
+    const w = wins[n]; if (!w) return;
+    const names = new Set([n, ...[...w.querySelectorAll(".pb__jack")].map(jackName)]);
+    w.classList.toggle("is-bypassed", !on);
+    const b = w.querySelector("[data-pb-power]"); if (b) b.setAttribute("aria-pressed", String(on));
+    names.forEach((x) => { if (!!AudioCore.isBypassed(x) === on) AudioCore.setBypass(x, !on); });
+    if (on) delete st(n).off; else st(n).off = true;
+    if (!booting) draw();
   }
   function sizeWin(n, W) {
     const w = wins[n], pref = WIDTH[w.dataset.pbType] || 400;
@@ -599,7 +611,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     put(n, p.x, p.y); wins[n].style.zIndex = ++z; fit(); saveLayout();
   }
   function restoreLayout() {
-    for (const [n, w] of Object.entries(wins)) { const s = layout.wins[n] || {}; w.hidden = !!s.hidden; w.classList.toggle("is-folded", !!s.fold); w.querySelector("[data-pb-fold]").setAttribute("aria-pressed", String(!!s.fold)); }
+    for (const [n, w] of Object.entries(wins)) { const s = layout.wins[n] || {}; w.hidden = !!s.hidden; w.classList.toggle("is-folded", !!s.fold); w.querySelector("[data-pb-fold]").setAttribute("aria-pressed", String(!!s.fold)); power(n, !s.off); }
     const W = space.clientWidth, known = shown().filter((n) => layout.wins[n] && layout.wins[n].x != null);
     if (narrow() || !known.length) return tidy();
     for (const n of known) { sizeWin(n, W); put(n, Math.min(layout.wins[n].x, Math.max(0, W - wins[n].offsetWidth)), layout.wins[n].y); }
@@ -683,14 +695,15 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       }
       const lit = (hotJacks && (hotJacks.has(from) || hotJacks.has(to))) || from === menuName || to === menuName;
       if (prefs.show === "hover" && !lit) return;
-      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
+      const off = AudioCore.isBypassed(from) || AudioCore.isBypassed(to);
+      (lit ? hi : lo).push(`<path class="pb__cable${kind === "midi" ? " pb__cable--midi" : ""}${lit ? " is-lit" : ""}${off ? " is-off" : ""}" d="${d}" stroke="${color}"><title>${kind === "midi" ? "MIDI: " : ""}${from} to ${to}</title></path>`);
     };
     cables.forEach(([f, t], i) => add(f, t, "audio", COLORS[i % COLORS.length]));
     midi.forEach(([f, t]) => add(f, t, "midi", MIDI_COLOR));
     // modulation cables: from a mod jack to the knob it moves
     for (const [f, id] of modc) {
       const a = jackPos(space.querySelector(`[data-pb-modout="${CSS.escape(f)}"]`)), b = modPoint(id); if (!a || !b) continue;
-      hi.push(`<path class="pb__cable pb__cable--mod" d="${curve(a, b)}" stroke="${MOD_COLOR}"><title>${f} to ${id.replace("|", " ")}</title></path><circle class="pb__moddot" cx="${b[0].toFixed(1)}" cy="${b[1].toFixed(1)}" r="4" fill="${MOD_COLOR}"/>`);
+      hi.push(`<path class="pb__cable pb__cable--mod${AudioCore.isBypassed(f) ? " is-off" : ""}" d="${curve(a, b)}" stroke="${MOD_COLOR}"><title>${f} to ${id.replace("|", " ")}</title></path><circle class="pb__moddot" cx="${b[0].toFixed(1)}" cy="${b[1].toFixed(1)}" r="4" fill="${MOD_COLOR}"/>`);
     }
     if (temp) hi.push(`<path class="pb__cable pb__cable--temp is-lit" d="${curve(temp.a, temp.b)}" stroke="${temp.kind === "midi" ? MIDI_COLOR : temp.kind === "mod" ? MOD_COLOR : "#efe6cd"}"/>`);
     under.innerHTML = ""; over.innerHTML = lo.join("") + hi.join("");
@@ -1320,7 +1333,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     remember();
     for (const n of Object.keys(wins)) {
       if (!baseNames.has(n)) { if (!wins[n].hidden) closeWin(n); continue; }
-      wins[n].hidden = false; wins[n].classList.remove("is-folded"); wins[n].querySelector("[data-pb-fold]").setAttribute("aria-pressed", "false");
+      wins[n].hidden = false; wins[n].classList.remove("is-folded"); wins[n].querySelector("[data-pb-fold]").setAttribute("aria-pressed", "false"); power(n, true);
     }
     layout.wins = {};
     for (const n of Object.keys(wins)) { st(n).type = wins[n].dataset.pbType; if (!baseNames.has(n)) st(n).hidden = true; }
@@ -1384,7 +1397,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     for (const n of Object.keys(wins)) {
       // windows made after that point are put away again
       const ws = s.wins[n] || { type: wins[n].dataset.pbType, hidden: !baseNames.has(n) }, w = wins[n];
-      w.hidden = !!ws.hidden; w.classList.toggle("is-folded", !!ws.fold); w.querySelector("[data-pb-fold]").setAttribute("aria-pressed", String(!!ws.fold));
+      w.hidden = !!ws.hidden; w.classList.toggle("is-folded", !!ws.fold); w.querySelector("[data-pb-fold]").setAttribute("aria-pressed", String(!!ws.fold)); power(n, !ws.off);
       if (ws.x != null && !narrow()) { sizeWin(n, space.clientWidth); w.style.left = ws.x + "px"; w.style.top = ws.y + "px"; }
       s.wins[n] = ws;
     }
@@ -1481,11 +1494,12 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   }
   setInterval(() => {
     const now = performance.now(), cur = {};
-    for (const n of Object.keys(modSources)) if (wins[n] && !wins[n].hidden) cur[n] = modSources[n].value(now);
+    for (const n of Object.keys(modSources)) if (wins[n] && !wins[n].hidden && !AudioCore.isBypassed(n)) cur[n] = modSources[n].value(now);
     if (!modc.length) return;
     const sum = new Map();
     for (const [f, id] of modc) { if (!(f in cur)) continue; const s = modSources[f]; sum.set(id, (sum.get(id) || 0) + cur[f] * s.depth() * (s.uni ? 1 : 0.5)); }
     for (const [id, off] of sum) applyMod(id, off);
+    for (const id of [...modBase.keys()]) if (!sum.has(id)) restoreBase(id); // a source switched off lets its knobs go back
   }, 16);
 
   // ---------- links: the patch (windows, cables, controls; not the tape) in the address ----------

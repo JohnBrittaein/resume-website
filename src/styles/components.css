@@ -1911,6 +1911,13 @@
 .pb__win.tape-cream:is([data-pb-type="Multitrack"], [data-pb-type="Cassette"]) .tape__ico { border-color: #5e4b33; background: linear-gradient(180deg, #f7efd9, #cdbb93); color: #3b2f22; box-shadow: 0 3px 0 #6e5a3e; }
 .pb__win.tape-cream:is([data-pb-type="Multitrack"], [data-pb-type="Cassette"]) .tape__ico[aria-pressed="true"] { color: #b8341f; background: linear-gradient(180deg, #f3e2c4, #d6bf94); box-shadow: none; }
 /* a module's own settings */
+.pb__power svg { width: 0.8rem; height: 0.8rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; vertical-align: middle; }
+.pb__power[aria-pressed="true"] { color: #7fd36b; }
+.pb__power[aria-pressed="true"] svg { filter: drop-shadow(0 0 2px rgba(127, 211, 107, 0.7)); }
+.pb__power[aria-pressed="false"] { color: #5a5a62; }
+.pb__win.is-bypassed > .pb__win-body { opacity: 0.42; filter: grayscale(0.7); }
+.pb__win.is-bypassed .pb__win-name { opacity: 0.55; }
+.pb__cable.is-off { opacity: 0.22; stroke-dasharray: 5 5; }
 .pb__ctl-set svg { width: 0.8rem; height: 0.8rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; vertical-align: middle; }
 .pb__set--mod { top: 2.2rem; right: 0.4rem; width: 19rem; }
 

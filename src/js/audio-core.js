@@ -8,7 +8,7 @@
 // { type: "off", note }.
 const AudioCore = (() => {
   let ctx = null, master = null, cables = null, midiCables = [];
-  const mods = new Map(), listeners = new Set(), tListeners = new Set(), midiListeners = new Set(), taps = new Map();
+  const mods = new Map(), listeners = new Set(), tListeners = new Set(), midiListeners = new Set(), taps = new Map(), bypassed = new Set();
   const notify = () => listeners.forEach((f) => f());
   // transport: tempo and play state shared by everything that steps in time
   const transport = { bpm: 110, playing: false, start: 0 };
@@ -100,28 +100,41 @@ const AudioCore = (() => {
     tap(name, node) { let s = taps.get(name); if (!s) taps.set(name, (s = new Set())); s.add(node); const m = mods.get(name); if (m && m.out) m.out.connect(node); },
     untap(name, node) { const s = taps.get(name); if (s) s.delete(node); const m = mods.get(name); if (m && m.out) { try { m.out.disconnect(node); } catch {} } },
     onMidi(f) { midiListeners.add(f); return () => midiListeners.delete(f); },
+    // switched off: a module with an input passes it on to where its output goes (bypass); one without goes silent
+    setBypass(name, on) { if (on) bypassed.add(name); else bypassed.delete(name); this.route(); notify(); },
+    isBypassed(name) { return bypassed.has(name); },
     route() {
+      const destsOf = (name, seen) => {
+        const out = new Set();
+        for (const [from, to] of cables) {
+          if (from !== name) continue;
+          if (to === "Output") { if (!bypassed.has("Output")) out.add(this.master()); continue; }
+          const m = mods.get(to); if (!m || !m.in) continue;
+          if (!bypassed.has(to)) { out.add(m.in); continue; }
+          if (seen.has(to)) continue;
+          seen.add(to); destsOf(to, seen).forEach((d) => out.add(d));
+        }
+        return out;
+      };
       for (const [name, m] of mods) {
         if (!m.out) continue;
         try { m.out.disconnect(); } catch {}
         const tp = taps.get(name); if (tp) for (const n of tp) m.out.connect(n);
+        if (bypassed.has(name)) continue;
         if (!cables) { m.out.connect(this.master()); continue; }
-        for (const [from, to] of cables) {
-          if (from !== name) continue;
-          const dest = to === "Output" ? this.master() : mods.get(to) && mods.get(to).in;
-          if (dest) m.out.connect(dest);
-        }
+        destsOf(name, new Set([name])).forEach((d) => m.out.connect(d));
       }
     },
     // send a MIDI message from a module along its MIDI cables
     // a message may carry at: the AudioContext time it should sound. Modules registered with timed: true
     // schedule it themselves (sample-accurate); the rest are handed it when the moment comes.
     midi(from, msg) {
+      if (bypassed.has(from)) return;
       midiListeners.forEach((f) => f(from, msg));
       for (const [f, to] of midiCables) {
         if (f !== from) continue;
         const m = mods.get(to);
-        if (!m || !m.midiIn) continue;
+        if (!m || !m.midiIn || bypassed.has(to)) continue;
         if (msg.at != null && !m.timed) {
           const wait = (msg.at - this.ctx().currentTime) * 1000;
           if (wait > 1) { setTimeout(() => m.midiIn(msg), wait); continue; }
