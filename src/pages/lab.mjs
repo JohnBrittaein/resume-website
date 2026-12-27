@@ -207,6 +207,7 @@ ${pageHead({ title: "Patchy Lab" })}
     <div class="pb__bar">
       <span class="pb__name">Patchy Lab</span>
       <select class="rv__select pb__patch" data-pb-patch aria-label="Patch"></select>
+      <button class="rv__btn pb__ibtn pb__allpower" type="button" data-pb-allpower aria-pressed="true" title="Everything on / off" aria-label="Everything on or off"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 5.6a6 6 0 1 0 7.4 0"/><path d="M10 3v6.5"/></svg></button>
       <button class="rv__btn seq__play" type="button" data-pb-play aria-pressed="false">Play</button>
       <label class="seq__bpm mono"><input class="rv__select" type="number" min="30" max="300" value="110" data-pb-bpm aria-label="Tempo"> BPM</label>
       <span class="pb__grow"></span>

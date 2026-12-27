@@ -1915,6 +1915,9 @@
 .pb__power[aria-pressed="true"] { color: #7fd36b; }
 .pb__power[aria-pressed="true"] svg { filter: drop-shadow(0 0 2px rgba(127, 211, 107, 0.7)); }
 .pb__power[aria-pressed="false"] { color: #5a5a62; }
+.pb__allpower svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.pb__allpower[aria-pressed="true"] { color: #7fd36b; }
+.pb__allpower[aria-pressed="false"] { color: #c8312b; }
 .pb__win.is-sel { outline: 2px solid rgba(77, 255, 122, 0.55); outline-offset: 2px; }
 .pb__win.is-bypassed > .pb__win-body { opacity: 0.42; filter: grayscale(0.7); }
 .pb__win.is-bypassed .pb__win-name { opacity: 0.55; }

@@ -782,7 +782,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
       head.addEventListener("pointermove", move); head.addEventListener("pointerup", up);
     });
     const pow = w.querySelector("[data-pb-power]");
-    if (pow) pow.addEventListener("click", () => { remember(); power(name, w.classList.contains("is-bypassed")); saveLayout(); });
+    if (pow) pow.addEventListener("click", () => { remember(); const on = w.classList.contains("is-bypassed"); if (on) AudioCore.wake(); power(name, on); saveLayout(); });
     const fold = w.querySelector("[data-pb-fold]"), close = w.querySelector("[data-pb-close]");
     fold.addEventListener("click", () => { remember(); const f = !w.classList.contains("is-folded"); w.classList.toggle("is-folded", f); fold.setAttribute("aria-pressed", String(f)); st(name).fold = f; saveLayout(); fit(); });
     if (close) close.addEventListener("click", () => closeWin(name));
@@ -799,8 +799,28 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const b = w.querySelector("[data-pb-power]"); if (b) b.setAttribute("aria-pressed", String(on));
     names.forEach((x) => { if (!!AudioCore.isBypassed(x) === on) AudioCore.setBypass(x, !on); });
     if (on) delete st(n).off; else st(n).off = true;
+    allBtn.setAttribute("aria-pressed", String(shown().some((x) => !st(x).off)));
+    if (on && !booting && ctx.state === "suspended") AudioCore.wake(); // undo or a patch can switch things back on after everything was off
     if (!booting) draw();
   }
+  // everything off: stops the transport, switches every module off and suspends the audio engine (no work at all);
+  // on again brings back the ones that were on
+  const allBtn = $("[data-pb-allpower]");
+  allBtn.addEventListener("click", () => {
+    remember();
+    const vis = shown();
+    if (vis.some((n) => !st(n).off)) {
+      layout.wasOff = vis.filter((n) => st(n).off);
+      AudioCore.play(false); vis.forEach((n) => power(n, false));
+      setTimeout(() => { if (!shown().some((n) => !st(n).off)) ctx.suspend().catch(() => {}); }, 120);
+    } else {
+      const keep = new Set((layout.wasOff || []).filter((n) => vis.includes(n)));
+      if (keep.size >= vis.length) keep.clear();
+      AudioCore.wake(); vis.forEach((n) => power(n, !keep.has(n)));
+      delete layout.wasOff;
+    }
+    saveLayout();
+  });
   // ---------- racks: a few modules saved together (settings and the cables between them), added again in one go ----------
   const selected = new Set(), rackBtn = $("[data-pb-rack]");
   function select(n, on) { if (on) selected.add(n); else selected.delete(n); wins[n].classList.toggle("is-sel", on); rackBtn.disabled = [...selected].filter((x) => MULTI.has(wins[x].dataset.pbType)).length < 2; }
