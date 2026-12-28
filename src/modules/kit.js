@@ -36,7 +36,7 @@ if (PB.on) {
   function dryWet(w, name, file, proc) {
     const input = ctx.createGain(), out = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain();
     input.connect(dry).connect(out); wet.connect(out);
-    AudioCore.register(name, { in: input, out });
+    AudioCore.register(name, { in: input, out: AudioCore.safe(ctx, out) });
     const box = { node: null, queue: {}, onmsg: null, send(m) { if (this.node) this.node.port.postMessage(m); else Object.assign(this.queue, m); } };
     dspLoad(file).then(() => {
       box.node = new AudioWorkletNode(ctx, proc, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });

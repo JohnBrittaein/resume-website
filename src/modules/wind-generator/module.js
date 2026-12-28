@@ -45,11 +45,11 @@ function initWind(root, NAME = "Wind Generator") {
       noise.connect(input).connect(hp).connect(body).connect(peak).connect(peak2).connect(soft).connect(pan).connect(out).connect(level).connect(unmake).connect(lim);
       input.connect(rumbleLp).connect(rumble).connect(pan);
       const port = ctx.createGain();
-      port.gain.value = 2.1; // level calibration: up to the nominal level the other modules share
+      port.gain.value = 2.2; // level calibration: up to the nominal level the other modules share
       lim.connect(port);
       lim.connect(split); split.connect(mL, 0); split.connect(mR, 1);
       nodes = { ctx, noise, input, body, peak, peak2, soft, rumble, pan, out, mL, mR };
-      AudioCore.register(NAME, { out: port });
+      AudioCore.register(NAME, { out: AudioCore.safe(ctx, port) });
       apply(true);
       return nodes;
     })();

@@ -6,7 +6,7 @@ if (PB.on) {
     const gain = ctx.createGain(), out = ctx.createGain(), ana = ctx.createAnalyser(), td2 = new Float32Array(512);
     ana.fftSize = 512; gain.connect(out); gain.connect(ana);
     // the device's own latency, as the browser reports it (for the performance meter)
-    AudioCore.register(name, { out, inLatency: () => { const tr = stream && stream.getAudioTracks()[0], s = tr && tr.getSettings ? tr.getSettings() : {}; return typeof s.latency === "number" ? s.latency : null; } });
+    AudioCore.register(name, { out: AudioCore.safe(ctx, out), inLatency: () => { const tr = stream && stream.getAudioTracks()[0], s = tr && tr.getSettings ? tr.getSettings() : {}; return typeof s.latency === "number" ? s.latency : null; } });
     const sel = w.querySelector("[data-pb-ain]"), meter = w.querySelector("[data-pb-ain-meter]");
     let stream = null, src = null, lvl = 0;
     async function devices() {

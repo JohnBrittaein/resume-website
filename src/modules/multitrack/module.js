@@ -38,7 +38,8 @@ function initTape(root, instName) {
   tBump.type = "peaking"; tBump.Q.value = 1.1; tBump.gain.value = 2.5;
   // 12 dB of room before the tape's curve (a shaper clips hard past full scale): in at a quarter, a curve for four times the range
   const tRoom = ctx.createGain(); tRoom.gain.value = 1 / 4;
-  mix.connect(duck).connect(tPre).connect(tRoom).connect(tShape).connect(tDe).connect(tBump).connect(tLp).connect(tHp).connect(tGain).connect(mOut).connect(tOut);
+  mix.connect(duck).connect(tPre).connect(tRoom).connect(tShape).connect(tDe).connect(tBump).connect(tLp).connect(tHp).connect(tGain).connect(mOut);
+  const deckOut = AudioCore.safe(ctx, mOut, "2x"); deckOut.connect(tOut); // the deck never passes full scale
   const nb = ctx.createBuffer(1, SR * 2, SR), nd = nb.getChannelData(0);
   for (let i = 0, y = 0; i < nd.length; i++) { const w = Math.random() * 2 - 1; y = 0.6 * y + 0.4 * w; nd[i] = (w - y) * 0.5; } // hiss: brighter than white
   const hissG = ctx.createGain(); hissG.gain.value = 0; hissG.connect(mOut);
@@ -228,8 +229,10 @@ function initTape(root, instName) {
   function driveCurve(d) {
     const k = 1 + (d / 100) * 6, n = 4096, c = new Float32Array(n);
     // the asymmetric term is held to the nominal range, so far past it the curve stays monotonic
-    const f = (x) => { const u = Math.max(-1.2, Math.min(1.2, x)); return Math.tanh(k * (x + 0.08 * u * u)); }, top = Math.max(Math.abs(f(1)), Math.abs(f(-1)));
-    for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = f(x) / top; }
+    // scaled for unity gain at normal levels (the slope at zero is k): Drive bends the peaks and adds harmonics, it
+    // doesn't make everything louder (it used to: scaled for full scale, normal levels came out up to k times louder)
+    const f = (x) => { const u = Math.max(-1.2, Math.min(1.2, x)); return Math.tanh(k * (x + 0.08 * u * u)) / k; };
+    for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = f(x); }
     return c;
   }
 

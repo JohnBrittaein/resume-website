@@ -23,7 +23,7 @@ registerProcessor("pb-ladder", class extends AudioWorkletProcessor {
     if (!input || !input.length) return true;
     const fs2 = sampleRate * 2, mode = Math.round(p.mode[0]), drive = p.drive[0];
     const fcT = Math.min(p.cutoff[0], fs2 * 0.45), kT = p.res[0] * 3.9;
-    const norm = 1 / Math.max(1, Math.tanh(drive) * 1.15);
+    const norm = 1 / Math.max(1, drive); // unity gain at normal levels whatever the Drive (it saturates more, it isn't louder)
     for (let c = 0; c < output.length; c++) {
       const x = input[Math.min(c, input.length - 1)], y = output[c], s = this.s[c];
       let fc = this.fc, k = this.k, y4 = this.y4[c], prev = this.last[c];

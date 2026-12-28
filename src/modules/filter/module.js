@@ -7,7 +7,7 @@ if (PB.on) {
   function initFilter(w, name) {
     const fIn = ctx.createGain(), biq = ctx.createBiquadFilter(), fOut = ctx.createGain();
     fIn.connect(biq).connect(fOut);
-    AudioCore.register(name, { in: fIn, out: fOut });
+    AudioCore.register(name, { in: fIn, out: AudioCore.safe(ctx, fOut) });
     const st = { cut: 2000, res: 0.2, drive: 1, type: "lowpass" };
     let lad = null;
     const MODES = { lowpass: 0, highpass: 1, bandpass: 2 };

@@ -11,7 +11,7 @@ if (PB.on) {
       const lp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), sat = ctx.createWaveShaper(), n = 1024, c = new Float32Array(n);
       lp.type = "lowpass"; lp.Q.value = 0.4; hp.type = "highpass"; hp.frequency.value = 120; hp.Q.value = 0.5;
       const room = ctx.createGain(); room.gain.value = 1 / 4;
-      for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = Math.tanh(x * 1.4) / Math.tanh(1.4); }
+      for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = Math.tanh(x * 1.4) / 1.4; } // unity slope: the repeats warm up, they don't grow
       sat.curve = c; sat.oversample = "2x";
       lp.connect(hp).connect(room).connect(sat);
       return { lp, hp, sat };
@@ -21,7 +21,7 @@ if (PB.on) {
     dl.connect(A.lp); A.sat.connect(fbL).connect(dr); dr.connect(B.lp); B.sat.connect(fbR).connect(dl);
     dl.connect(merge, 0, 0); dr.connect(merge, 0, 1); merge.connect(dWet).connect(dOut);
     const wob = ctx.createOscillator(), wobG = ctx.createGain(); wob.frequency.value = 0.35; wobG.gain.value = 0.0012; wob.connect(wobG); wobG.connect(dl.delayTime); wobG.connect(dr.delayTime); wob.start();
-    AudioCore.register(name, { in: dIn, out: dOut });
+    AudioCore.register(name, { in: dIn, out: AudioCore.safe(ctx, dOut) });
     const ease = (prm, v, tau = 0.03) => prm.setTargetAtTime(v, ctx.currentTime, tau);
     bindKnobs(w, name, {
       "delay-time": (v) => { const t = lerpExp(0.03, 1.2, v / 100); ease(dl.delayTime, t, 0.08); ease(dr.delayTime, t, 0.08); return `${Math.round(t * 1000)} ms`; },

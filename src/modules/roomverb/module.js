@@ -99,7 +99,7 @@ function initRoomverb(root, NAME = "Roomverb") {
       g.gain.value = 0.16; wet.connect(d).connect(g).connect(out);
     }
     A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null, pre };
-    AudioCore.register(NAME, { out, in: input });
+    AudioCore.register(NAME, { out: AudioCore.safe(ctx, out), in: input });
     A.meter = ctx.createAnalyser(); A.meter.fftSize = 512; input.connect(A.meter);
     setMix();
     if (latest && latest.sr === ctx.sampleRate) applyIR(latest); else request();

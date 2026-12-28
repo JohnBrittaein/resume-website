@@ -10,7 +10,7 @@ document.querySelectorAll("[data-avc]").forEach((root) => {
   const $$ = (s) => [...root.querySelectorAll(s)];
   const S = () => AVC.settings();
   const ctx = AudioCore.ctx(), out = ctx.createGain(), voiceGain = ctx.createGain();
-  out.gain.value = 2.5; // level calibration: up to the nominal level the other modules share
+  out.gain.value = 3.0; // level calibration: up to the nominal level the other modules share
   voiceGain.connect(out);
   AVC.setupSynth(ctx, voiceGain);
   AVC.loadExample("piece");
@@ -90,7 +90,7 @@ document.querySelectorAll("[data-avc]").forEach((root) => {
     AVC.command("light", ...pick.slice(0, 8).map(([v]) => String(v.id)), "for", String(0.5 + (vel / 127) * 1.5));
   }
   AudioCore.register(NAME, {
-    out,
+    out: AudioCore.safe(AudioCore.ctx(), out),
     midiOut: true,
     midiIn(m) {
       const ch = S().listenCh;

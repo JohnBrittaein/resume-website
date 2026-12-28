@@ -63,6 +63,7 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
   // the windows on the page from the start (an embedded patcher may have only some of them)
   ["Audio In", "Delay", "Master", "LFO", "Filter", "Tape Loop", "Bounce"].forEach((n) => { const w = $(`.pb__space > [data-pb-win='${n}']`); if (w && AudioCore.types[n]) AudioCore.types[n](w, n); });
   // Output: a fader for the master and a stereo meter
+  const OUT_MAKEUP = Math.pow(10, 9.5 / 20);
   const mSplit = ctx.createChannelSplitter(2), meterLR = [ctx.createAnalyser(), ctx.createAnalyser()];
   meterLR.forEach((a, i) => { a.fftSize = 1024; mSplit.connect(a, i); }); AudioCore.post().connect(mSplit);
   {
@@ -71,7 +72,9 @@ document.querySelectorAll("[data-patchbay]").forEach((bar) => {
     const setVol = (v, from) => {
       vol = Math.round(Math.max(0, Math.min(100, v)));
       const g = Math.pow(vol / 100, 2) * 1.5;
-      AudioCore.master().gain.setTargetAtTime(g, ctx.currentTime, 0.02);
+      // the patch runs with headroom (every module at unity, nothing near full scale); the loudness is made up here,
+      // in one place, just before the master limiter (the fader reads as before)
+      AudioCore.master().gain.setTargetAtTime(g * OUT_MAKEUP, ctx.currentTime, 0.02);
       cap.style.bottom = `calc(${vol}% - ${vol / 100} * 0.9rem)`; slot.setAttribute("aria-valuenow", vol);
       shown.textContent = g ? `${(20 * Math.log10(g)).toFixed(1)} dB` : "-inf";
       if (from !== "input") hidden.value = vol;

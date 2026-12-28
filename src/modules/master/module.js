@@ -21,15 +21,16 @@ if (PB.on) {
     mid.connect(merge, 0, 0); mid.connect(merge, 0, 1); sideW.connect(merge, 0, 0); sideW.connect(inv).connect(merge, 0, 1);
     const room = ctx.createGain(); room.gain.value = 1 / 4;
     merge.connect(pre).connect(room).connect(drive).connect(post).connect(out);
-    AudioCore.register(name, { in: input, out });
+    AudioCore.register(name, { in: input, out: AudioCore.safe(ctx, out, "2x") });
     const ease = (prm, v) => prm.setTargetAtTime(v, ctx.currentTime, 0.03);
-    const curve = (amt) => { const n = 4096, c = new Float32Array(n), k = 1 + amt * 5; for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = Math.tanh(k * x) / Math.tanh(k); } return c; };
+    // unity slope at zero (tanh(kx)/k): Drive saturates the peaks without raising the level
+    const curve = (amt) => { const n = 4096, c = new Float32Array(n), k = 1 + amt * 5; for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4; c[i] = Math.tanh(k * x) / k; } return c; };
     bindKnobs(w, name, {
       "m-low": (v) => { const g = ((v - 50) / 50) * 6; ease(low.gain, g); return `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`; },
       "m-air": (v) => { const g = ((v - 50) / 50) * 6; ease(air.gain, g); return `${g > 0 ? "+" : ""}${g.toFixed(1)} dB`; },
-      "m-glue": (v) => { const t = -(v / 100) * 22; glue.threshold.setTargetAtTime(t, ctx.currentTime, 0.05); ease(makeup.gain, Math.pow(10, (-t * 0.45) / 20)); return `${v}%`; },
+      "m-glue": (v) => { const t = -(v / 100) * 22; glue.threshold.setTargetAtTime(t, ctx.currentTime, 0.05); ease(makeup.gain, Math.pow(10, -Math.max(0, 0.3 * -t - 0.85) / 20)); return `${v}%`; }, // the compressor's own make-up gain (measured: 0.3 dB per dB of threshold, less 0.85 for the knee) taken back: Glue only turns peaks down
       "m-width": (v) => { const wv = v / 50; ease(sideW.gain, wv); return `${Math.round(wv * 100)}%`; },
-      "m-drive": (v) => { const a = v / 100; drive.curve = curve(a); ease(pre.gain, 1 + a * 1.5); ease(post.gain, 1 / (1 + a * 0.9)); return `${v}%`; },
+      "m-drive": (v) => { const a = v / 100; drive.curve = curve(a); ease(pre.gain, 1 + a * 1.5); ease(post.gain, 1 / (1 + a * 1.5)); return `${v}%`; },
     });
   }
   AudioCore.defineType("Master", initMaster);

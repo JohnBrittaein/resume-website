@@ -48,7 +48,10 @@ const AudioCore = (() => {
         for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4, a = Math.abs(x); curve[i] = a < 0.9 ? x : Math.sign(x) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1)); }
         const room = c.createGain(); room.gain.value = 1 / 4;
         clip.curve = curve; clip.oversample = "2x"; // a safety net that only bends what slips past the limiter: 2x is plenty, and it runs on every block
-        master.connect(lim).connect(room).connect(clip).connect(c.destination);
+        // the browser's compressor adds its own make-up gain (+0.85 dB at these settings): taken back, so the
+        // limiter only ever turns things down and its ceiling really is -1.5 dBFS
+        const unmake = c.createGain(); unmake.gain.value = Math.pow(10, -0.85 / 20);
+        master.connect(lim).connect(unmake).connect(room).connect(clip).connect(c.destination);
         this._post = clip; this._lim = lim;
       }
       return master;
@@ -101,6 +104,15 @@ const AudioCore = (() => {
       if (perf.every > 1 && Math.round((document.timeline.currentTime || 0) / 16.667) % perf.every) return true;
       const w = el && el.closest && el.closest(".pb__win");
       return !!(w && (w.hidden || w.classList.contains("is-folded") || w.classList.contains("is-off")));
+    },
+    // a module's output guard: nothing below -1 dBFS is touched (the curve is a straight line there), louder
+    // bends softly to a ceiling at full scale, so no cable carries more than 0 dBFS. 12 dB of room before the curve.
+    // safe(ctx, node, oversample) connects node into it and returns its output (register that as the module's out).
+    safe(c, node, os = "none") {
+      if (!this._safeCurve) { const n = 4096, cv = new Float32Array(n); for (let i = 0; i < n; i++) { const x = ((i / (n - 1)) * 2 - 1) * 4, a = Math.abs(x); cv[i] = a < 0.89 ? x : Math.sign(x) * (0.89 + 0.11 * Math.tanh((a - 0.89) / 0.11)); } this._safeCurve = cv; }
+      const room = c.createGain(), sh = c.createWaveShaper(); room.gain.value = 1 / 4; sh.curve = this._safeCurve; sh.oversample = os;
+      node.connect(room).connect(sh);
+      return sh;
     },
     // module types the patch bay can make more of: init(root, name) builds one on fresh markup
     types: {},
