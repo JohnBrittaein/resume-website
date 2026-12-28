@@ -78,6 +78,8 @@ function initRoomverb(root, NAME = "Roomverb") {
   }
   const draftNow = () => { const now = performance.now(); if (now - lastDraft < 40) return; lastDraft = now; request(true); };
   worker.onmessage = (e) => {
+    // the low end as waves comes a moment after the full response, for the same request
+    if (e.data.refined) { if (e.data.id === reqId && !drag) { latest = e.data; applyIR(latest); showStats(latest); } return; }
     busy = false;
     if (e.data.draft) { if (drag) applyIR(e.data); }
     else { latest = e.data; applyIR(latest); showStats(latest); say(""); }
