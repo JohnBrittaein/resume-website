@@ -177,19 +177,28 @@ function compute(msg) {
       { pos: [lis[0] - (left[0] * spacing) / 2, lis[1] - (left[1] * spacing) / 2], axis: facing + ang, card: mic !== "ab" },
     ];
   }
-  const parts = speakers.map((S, si) => pairIR(room, S, mics, T, sr, id * 7 + si * 977, spacing, cohK));
-  const data = parts.flatMap((p) => p.out);
-  // one level for all of them, so a stereo pair keeps its balance
+  const parts = speakers.map((S, si) => pairIR(room, S, mics, T, sr, id * 7 + si * 977, spacing, cohK, msg.draft, msg.tMixFix));
+  const micInfo = mics.map((m) => ({ pos: m.pos, axis: m.axis, card: m.card }));
+  // a draft: the early part only, at the scale of the last full result
+  if (msg.draft) { const early = parts.flatMap((p) => p.early); for (const o of early) for (let i = 0; i < o.length; i++) o[i] *= msg.scale; return { id, sr, draft: true, early, tMix: parts[0].tMix, mics: micInfo }; }
+  const data = parts.flatMap((p) => p.out), early = parts.flatMap((p) => p.early), late = parts.flatMap((p) => p.late);
+  // one level for all of them (a stereo pair keeps its balance), then the convolver's own normalisation worked out
+  // here instead (so the early and late parts, in two convolvers, add up exactly as the one response would):
+  // the browser scales by -58 dB over the RMS of the whole response, by 44.1 kHz over the rate, and by half for true stereo
   let pk = 0; for (const o of data) for (let i = 0; i < o.length; i++) pk = Math.max(pk, Math.abs(o[i]));
-  if (pk > 0) for (const o of data) for (let i = 0; i < o.length; i++) o[i] *= 0.9 / pk;
-  return { id, sr, data, T, tMix: parts[0].tMix, mics: mics.map((m) => ({ pos: m.pos, axis: m.axis, card: m.card })), nRefl: parts[0].nRefl };
+  let pw = 0; for (const o of data) for (let i = 0; i < o.length; i++) pw += (o[i] * 0.9 / (pk || 1)) ** 2;
+  const rms = Math.max(0.000125, Math.sqrt(pw / (data.length * data[0].length)));
+  const scale = (0.9 / (pk || 1)) * (1 / rms) * Math.pow(10, -58 / 20) * (44100 / sr) * (data.length === 4 ? 0.5 : 1);
+  for (const set of [data, early, late]) for (const o of set) for (let i = 0; i < o.length; i++) o[i] *= scale;
+  return { id, sr, data, early, late, scale, T, tMix: parts[0].tMix, mics: micInfo, nRefl: parts[0].nRefl };
 }
 
 // one speaker to the two microphones
-function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
+function pairIR(room, src, mics, T, sr, id, spacing, cohK, draft, tMixFix) {
   const H = room.h, zS = 1.5, zR = 1.6, objs = (room.objects || []).filter((o) => o.pts && o.pts.length >= 3);
   const mic = cohK === 1 ? "ab" : "ortf";
-  const nWalls = room.pts.length, N2 = nWalls <= 4 ? 5 : nWalls <= 6 ? 4 : nWalls <= 8 ? 3 : 3, Nz = 3, Ntot = N2 + 2;
+  // a draft (while something is being dragged) traces fewer orders: quick enough to follow the pointer
+  const nWalls = room.pts.length, N2 = draft ? (nWalls <= 6 ? 3 : 2) : nWalls <= 4 ? 5 : nWalls <= 6 ? 4 : 3, Nz = draft ? 2 : 3, Ntot = N2 + 2;
   const { all, walls } = imageTree(room.pts, src, N2, 40000);
   const zImgs = [];
   for (let m = -Nz; m <= Nz; m++) {
@@ -251,7 +260,7 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
       }
     }
   });
-  const tMix = Math.max(0.012, Math.min(0.35, (Number.isFinite(tComplete) ? tComplete : tMaxRefl) * 0.9));
+  const tMix = tMixFix || Math.max(0.012, Math.min(0.35, (Number.isFinite(tComplete) ? tComplete : tMaxRefl) * 0.9));
   const len = Math.min(Math.round(sr * Math.min(10, tMix + Math.max(...T) * 1.05 + 0.05)), sr * 10);
 
   // ----- early part: per-band impulse trains, filtered and summed in the frequency domain -----
@@ -289,6 +298,10 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
     });
   }
 
+  if (draft) {
+    const nE = iMix + xfade, earlyOnly = early.map((e) => { const o = new Float32Array(nE); for (let i = 0; i < nE && i < e.length; i++) { const u = Math.min(1, Math.max(0, (i - (iMix - xfade)) / (2 * xfade))); o[i] = e[i] * Math.cos((Math.PI / 2) * u); } return o; });
+    return { early: earlyOnly, tMix };
+  }
   // energy the reflections carry per band just before the mixing time (per sample)
   // (at least the last 12 reflections before it, so a sparse moment doesn't leave the tail silent)
   const Eb = mics.map((_, c) => {
@@ -330,19 +343,23 @@ function pairIR(room, src, mics, T, sr, id, spacing, cohK) {
   }
 
   // ----- join: early up to the mixing time, crossfading (equal power) into the tail -----
-  const out = [new Float32Array(len), new Float32Array(len)];
+  // also kept apart: the early part (it changes as things move) and the late part (it doesn't), for two convolvers
+  const out = [new Float32Array(len), new Float32Array(len)], nE = iMix + xfade;
+  const eOut = [new Float32Array(nE), new Float32Array(nE)], lOut = [new Float32Array(len), new Float32Array(len)];
   for (let c = 0; c < 2; c++) {
     const e = early[c], tl = tail[c], o = out[c];
     for (let i = 0; i < len; i++) {
       const u = Math.min(1, Math.max(0, (i - (iMix - xfade)) / (2 * xfade)));
       const ge = Math.cos((Math.PI / 2) * u), gt = Math.sin((Math.PI / 2) * u);
-      o[i] = (i < e.length ? e[i] * ge : 0) + tl[i] * gt;
+      const ev = i < e.length ? e[i] * ge : 0, lv = tl[i] * gt;
+      o[i] = ev + lv; lOut[c][i] = lv; if (i < nE) eOut[c][i] = ev;
     }
   }
-  return { out, tMix, nRefl: refl[0].length };
+  return { out, early: eOut, late: lOut, tMix, nRefl: refl[0].length };
 }
 
 self.onmessage = (e) => {
   const r = compute(e.data);
-  self.postMessage(r, r.data.map((d) => d.buffer));
+  // transfer the buffers (a draft has only the early part)
+  self.postMessage(r, [...(r.data || []), ...(r.late || []), ...(r.early || [])].map((d) => d.buffer));
 };

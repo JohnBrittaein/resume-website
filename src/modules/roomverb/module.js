@@ -66,31 +66,35 @@ function initRoomverb(root, NAME = "Roomverb") {
 
   // ---------- the worker and the audio ----------
   const worker = new Worker(base + "rv-worker.js");
-  let reqId = 0, latest = null, busy = false, pending = false, paths = [];
-  function request() {
-    if (busy) { pending = true; return; }
-    busy = true; pending = false;
-    say("Working out the room\u2026");
-    worker.postMessage({ room, src, lis, mic, spk, srcL, srcR, micL, micR, sr: A ? A.ctx.sampleRate : 48000, id: ++reqId });
+  // a full response when something is set or let go; while something is dragged, drafts of the early reflections
+  // (they are what moving a speaker, a mic or a wall changes), so the room answers as it moves
+  let reqId = 0, latest = null, busy = false, pending = null, paths = [], lastDraft = 0;
+  function request(draft = false) {
+    if (draft && (!latest || !A)) return;
+    if (busy) { pending = pending === "full" || !draft ? "full" : "draft"; return; }
+    busy = true; pending = null;
+    if (!draft) say("Working out the room\u2026");
+    worker.postMessage({ room, src, lis, mic, spk, srcL, srcR, micL, micR, sr: A ? A.ctx.sampleRate : 48000, id: ++reqId, draft, tMixFix: draft ? latest.tMix : 0, scale: draft ? latest.scale : 1 });
   }
+  const draftNow = () => { const now = performance.now(); if (now - lastDraft < 40) return; lastDraft = now; request(true); };
   worker.onmessage = (e) => {
     busy = false;
-    latest = e.data;
-    applyIR(latest);
-    showStats(latest);
-    say("");
-    if (pending) request();
+    if (e.data.draft) { if (drag) applyIR(e.data); }
+    else { latest = e.data; applyIR(latest); showStats(latest); say(""); }
+    if (pending) request(pending === "draft");
   };
   let A = null;
   async function audio() {
     if (A) return A;
     const ctx = await AudioCore.wake();
     const input = ctx.createGain(), dry = ctx.createGain(), wet = ctx.createGain(), out = ctx.createGain();
-    // two convolvers, so a new room crossfades in instead of clicking
-    const conv = [ctx.createConvolver(), ctx.createConvolver()], cg = [ctx.createGain(), ctx.createGain()];
+    // the early reflections and the late tail in convolvers of their own, two of each, so a new one crossfades in
+    // instead of clicking; the worker has already scaled them (normalize off) so together they are the one response
+    const pair = () => ({ conv: [ctx.createConvolver(), ctx.createConvolver()], cg: [ctx.createGain(), ctx.createGain()], cur: 0 });
+    const E = pair(), L = pair();
     // pre-delay: a gap before the room answers
     const pre = ctx.createDelay(0.3); pre.delayTime.value = preK ? preMs(preK.get()) / 1000 : 0.01; input.connect(pre);
-    conv.forEach((c, i) => { c.normalize = true; pre.connect(c); c.connect(cg[i]).connect(wet); cg[i].gain.value = i ? 0 : 1; });
+    for (const P of [E, L]) P.conv.forEach((c, i) => { c.normalize = false; pre.connect(c); c.connect(P.cg[i]).connect(wet); P.cg[i].gain.value = i ? 0 : 1; });
     input.connect(dry).connect(out); wet.connect(out);
     // a slow motion in the tail: two softly wandering copies, so it never sits still and metallic
     for (const [ms, hz] of [[11, 0.21], [17, 0.33]]) {
@@ -98,24 +102,28 @@ function initRoomverb(root, NAME = "Roomverb") {
       d.delayTime.value = ms / 1000; lfo.frequency.value = hz; lg.gain.value = 0.0009; lfo.connect(lg).connect(d.delayTime); lfo.start();
       g.gain.value = 0.16; wet.connect(d).connect(g).connect(out);
     }
-    A = { ctx, input, dry, wet, out, conv, cg, cur: 0, src: null, pre };
+    A = { ctx, input, dry, wet, out, E, L, src: null, pre };
     AudioCore.register(NAME, { out: AudioCore.safe(ctx, out), in: input });
     A.meter = ctx.createAnalyser(); A.meter.fftSize = 512; input.connect(A.meter);
     setMix();
     if (latest && latest.sr === ctx.sampleRate) applyIR(latest); else request();
     return A;
   }
-  function applyIR(r) {
-    if (!A) return;
-    const ch = r.data.length, buf = A.ctx.createBuffer(ch, r.data[0].length, A.ctx.sampleRate);
-    r.data.forEach((d, i) => buf.copyToChannel(d, i));
-    const next = 1 - A.cur, t = A.ctx.currentTime;
+  function swapIn(P, data, fade) {
+    const ch = data.length, buf = A.ctx.createBuffer(ch, data[0].length, A.ctx.sampleRate);
+    data.forEach((d, i) => buf.copyToChannel(d, i));
+    const next = 1 - P.cur, t = A.ctx.currentTime;
     // one speaker hears both input channels; a stereo pair hears left and right apart (true stereo, four responses)
-    A.conv[next].channelCountMode = "explicit"; A.conv[next].channelCount = ch === 4 ? 2 : 1;
-    A.conv[next].buffer = buf;
-    A.cg[next].gain.cancelScheduledValues(t); A.cg[next].gain.setValueAtTime(A.cg[next].gain.value, t); A.cg[next].gain.linearRampToValueAtTime(1, t + 0.25);
-    A.cg[A.cur].gain.cancelScheduledValues(t); A.cg[A.cur].gain.setValueAtTime(A.cg[A.cur].gain.value, t); A.cg[A.cur].gain.linearRampToValueAtTime(0, t + 0.25);
-    A.cur = next;
+    P.conv[next].channelCountMode = "explicit"; P.conv[next].channelCount = ch === 4 ? 2 : 1;
+    P.conv[next].buffer = buf;
+    P.cg[next].gain.cancelScheduledValues(t); P.cg[next].gain.setValueAtTime(P.cg[next].gain.value, t); P.cg[next].gain.linearRampToValueAtTime(1, t + fade);
+    P.cg[P.cur].gain.cancelScheduledValues(t); P.cg[P.cur].gain.setValueAtTime(P.cg[P.cur].gain.value, t); P.cg[P.cur].gain.linearRampToValueAtTime(0, t + fade);
+    P.cur = next;
+  }
+  function applyIR(r) {
+    if (!A || r.sr !== A.ctx.sampleRate) return;
+    if (r.late) swapIn(A.L, r.late, 0.25);
+    swapIn(A.E, r.early, r.draft ? 0.05 : 0.25);
   }
   function setMix() {
     if (!A) return;
@@ -194,8 +202,7 @@ function initRoomverb(root, NAME = "Roomverb") {
   });
   $("[data-rv-hear-ir]").addEventListener("click", async () => {
     await audio(); stop();
-    const b = A.conv[A.cur].buffer;
-    if (b) { const s = A.ctx.createBufferSource(); s.buffer = b; s.connect(A.out); s.start(); }
+    if (latest && latest.sr === A.ctx.sampleRate) { const b = A.ctx.createBuffer(latest.data.length, latest.data[0].length, latest.sr); latest.data.forEach((d, i) => b.copyToChannel(d, i)); const s = A.ctx.createBufferSource(); s.buffer = b; s.connect(A.out); s.start(); }
   });
 
   // ---------- controls ----------
@@ -590,7 +597,7 @@ function initRoomverb(root, NAME = "Roomverb") {
       else if (drag.kind === "srcL") srcL = m; else if (drag.kind === "srcR") srcR = m;
       else if (drag.kind === "micL") micL = m; else if (drag.kind === "micR") micR = m;
     }
-    redraw();
+    redraw(); draftNow();
   });
   ["pointerup", "pointercancel"].forEach((t) => plan.addEventListener(t, () => {
     if (!drag) return;
