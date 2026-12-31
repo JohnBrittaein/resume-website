@@ -11,7 +11,10 @@ registerProcessor("pl-module", class extends AudioWorkletProcessor {
     this.on = true; this.notes = []; // on their way: [when, status, a, b], in the order of time
     this.frame = 0; this.next = 0; // this block's first, and the one after it. Chrome's own count can stand still for a block or two while the page connects other nodes, though the sound goes on
     this.playing = false; this.bpm = 110; this.beat = 0; this.behind = 0; this.toEar = 0; this.told = null; this.cabled = 0; // behind: beats to be made up for; cabled: which of the other outputs have a cable
-    this.port.onmessage = ({ data: m }) => {
+    this.long = []; this.at = 0; // messages that come bit by bit, and how far the first of them has got
+    const take = this.port.onmessage = ({ data: m }) => {
+      if (m.helper) m.helper.onmessage = take; // the worker with its slow work (work.js)
+      if (m.bit) { this.long.push(m); return; }
       if (m.knobs) for (const [i, to] of m.knobs) x.knob(i, to);
       if (m.message) { const at = x.room(m.message.length) / 4; this.memory().set(m.message, at); x.tell(m.kind); }
       if (m.note) { let k = this.notes.length; while (k > 0 && this.notes[k - 1][0] > m.note[0]) k--; this.notes.splice(k, 0, m.note); }
@@ -19,6 +22,12 @@ registerProcessor("pl-module", class extends AudioWorkletProcessor {
       if (m.act) x.act(m.act); if ("cabled" in m) this.cabled = m.cabled;
       if ("on" in m && m.on !== this.on) { this.on = m.on; this.notes = []; if (!m.on) x.reset(); }
     };
+  }
+
+  // the next bit of a long message
+  bit() {
+    const { kind, message } = this.long[0], n = Math.min(32768, message.length - this.at); if (!this.at) this.x.begin(message.length);
+    const at = this.x.more(n) / 4; this.memory().set(message.subarray(this.at, this.at + n), at); this.at += n; if (this.at === message.length) { this.x.tell(kind); this.long.shift(); this.at = 0; }
   }
 
   // its memory as numbers. When that grows, it becomes another one
@@ -33,7 +42,7 @@ registerProcessor("pl-module", class extends AudioWorkletProcessor {
   }
 
   process([from, ...more], [to, ticks, ...others]) {
-    const x = this.x, n = to[0].length; this.frame = Math.max(currentFrame, this.next); this.next = this.frame + n; const now = this.frame / sampleRate; if (this.told) { this.follow(this.told); this.told = null; } if (!this.on) return true;
+    const x = this.x, n = to[0].length; this.frame = Math.max(currentFrame, this.next); this.next = this.frame + n; const now = this.frame / sampleRate; if (this.told) { this.follow(this.told); this.told = null; } if (this.long.length) this.bit(); if (!this.on) return true;
     let m = this.memory(), used = 0; const side = (sound, c, k) => { const s = sound[c] || sound[0], at = this.sound + BLOCK * k; if (s) m.set(s, at); else m.fill(0, at, at + BLOCK); };
     side(from, 0, 0); side(from, 1, 1); for (let i = 0; i < this.ins; i++) if (more[i].length) { used |= 1 << i; side(more[i], 0, 5 + 2 * i); side(more[i], 1, 6 + 2 * i); }
     if (this.device) for (const c of [0, 1]) side(more[this.ins], c, 5 + 2 * (this.ins + this.outs) + c);
