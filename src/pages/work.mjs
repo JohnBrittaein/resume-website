@@ -1,5 +1,6 @@
 import { html, md, isTodo, linkAttrs } from "../../scripts/lib/html.mjs";
 import { url } from "../../scripts/lib/paths.mjs";
+import { patchyFrame } from "./patchy-lab.mjs";
 import { picture, zoomable, gallery, grid, videoEmbed, ratioOf } from "../components/media.mjs";
 import { pageHead, breadcrumbs, filters, workRow, specList, linkList, credits, prevNext, arrow, extArrow, badge } from "../components/ui.mjs";
 
@@ -115,6 +116,7 @@ export function workItem(ctx, item) {
   ${item.subtitle || item.inProgress ? html`<p class="item__sub mono">${item.subtitle || ""} ${badge(item)}</p>` : ""}
   ${item.lede ? html`<p class="lede">${item.lede}</p>` : ""}
   ${game}
+  ${patchyFrame(item)}
 
   ${isArt
     ? html`<div class="prose item__intro">${md(item.description, { placeholders: site.showPlaceholders })}</div>`

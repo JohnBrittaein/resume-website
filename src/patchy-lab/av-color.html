@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width">{{head}}<link rel="stylesheet" href="{{files}}app.css?v=6179ce7f81"></head>
+<body class="app is-web is-solo" data-theme="dark">
+<h1 hidden>AV Color</h1>
+<div class="item__patch item__patch--solo">  <section class="pb" data-patchbay aria-label="Patchy Lab" data-pb-solo data-tempo data-pb-key="av-color" data-pb-default="{&quot;name&quot;:&quot;AV Color&quot;,&quot;cables&quot;:[[&quot;AV Color&quot;,&quot;Output&quot;]],&quot;midi&quot;:[[&quot;MIDI In&quot;,&quot;AV Color&quot;],[&quot;AV Color&quot;,&quot;MIDI Out&quot;]]}">
+    <div class="pb__bar">
+      <div class="pb__group pb__group--patch">
+        <span class="pb__name">Patchy Lab</span>
+        <select class="rv__select pb__patch" data-pb-patch aria-label="Patch" title="Patch"></select>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-save title="Save patch" aria-label="Save patch"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9"/><path d="m6.5 8.7 3.5 3.5 3.5-3.5"/><path d="M3.5 12.5v4h13v-4"/></svg></button>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-share title="Copy a link to this patch" aria-label="Copy a link to this patch"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5.5" cy="10" r="2"/><circle cx="14.5" cy="5" r="2"/><circle cx="14.5" cy="15" r="2"/><path d="m7.3 9 5.4-3M7.3 11l5.4 3"/></svg></button>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-undo title="Undo" aria-label="Undo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8h7a4 4 0 0 1 0 8H8"/><path d="M8 5 5 8l3 3"/></svg></button>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-rack title="Save the selected modules as a rack (shift-click titles to select)" aria-label="Save the selected modules as a rack (shift-click titles to select)" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M3 8h14M3 12.5h14"/><circle class="dot" cx="5.5" cy="5.5" r=".8"/><circle class="dot" cx="5.5" cy="10.2" r=".8"/><circle class="dot" cx="5.5" cy="14.8" r=".8"/></svg></button>
+      </div>
+      <div class="pb__group pb__group--play">
+        <button class="rv__btn pb__playbtn" type="button" data-pb-play aria-pressed="false" aria-label="Play" title="Play (space bar)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13L17 10z"/></svg></button>
+        <button class="rv__btn" type="button" data-pb-tap title="Tap the tempo">Tap</button>
+        <div class="pb__tempo">
+          <label class="rv__select pb__bpm"><input type="number" min="30" max="300" value="110" data-pb-bpm aria-label="Tempo"><span>BPM<b data-pb-time-is title="Time signature">4/4</b></span></label>
+          <span class="pb__spin" aria-hidden="true"><button type="button" tabindex="-1" data-pb-bpm-by="1"><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M5 1 9 5H1z"/></svg></button><button type="button" tabindex="-1" data-pb-bpm-by="-1"><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M5 5 1 1h8z"/></svg></button></span>
+          <div class="pb__drop"><span><input type="range" min="30" max="300" value="110" data-pb-bpm-slide aria-label="Tempo slider"><span class="pb__time" data-pb-time data-own></span></span></div>
+        </div>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-metro title="Metronome" aria-label="Metronome" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.2 3h5.6l3 14H4.2z"/><path d="M5.1 13h9.8"/><path d="M10 13 14.6 4.6"/><circle class="dot" cx="12.6" cy="8.2" r="1.3"/></svg></button>
+        <button class="pb__level" type="button" data-pb-level title="Output level" aria-label="Output level"><i><b></b></i><i><b></b></i><em></em></button>
+        <label class="rv__knob pb__knob pb__volume" data-pb-volume title="Volume"><input class="wind__input" type="range" min="0" max="100" value="100" data-default="100" aria-label="Volume"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg><output></output></label>
+        <button class="rv__btn pb__ibtn pb__allpower" type="button" data-pb-allpower aria-pressed="true" title="Everything on / off" aria-label="Everything on or off"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 5.6a6 6 0 1 0 7.4 0"/><path d="M10 3v6.5"/></svg></button>
+      </div>
+      <div class="pb__side">
+      <div class="pb__group">
+        <button class="rv__btn pb__ibtn" type="button" data-pb-keys title="Computer keys play notes" aria-label="Computer keys play notes"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="4.5" width="15" height="11" rx="1.2"/><path d="M7.5 11v4.5M12.5 11v4.5"/><path class="dot" d="M6 4.5h3V11H6zM11 4.5h3V11h-3z"/></svg></button>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-learn title="MIDI learn" aria-label="MIDI learn"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><circle class="dot" cx="5.8" cy="9.2" r="1.1"/><circle class="dot" cx="14.2" cy="9.2" r="1.1"/><circle class="dot" cx="7.4" cy="13" r="1.1"/><circle class="dot" cx="12.6" cy="13" r="1.1"/><circle class="dot" cx="10" cy="6.2" r="1.1"/></svg></button>
+        <button class="rv__btn pb__ibtn" type="button" data-pb-settings title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.4"/><path d="M8.6 2.5h2.8l.4 2.1 1.5.8 2-.8 1.4 2.4-1.6 1.4v1.7l1.6 1.4-1.4 2.4-2-.8-1.5.8-.4 2.1H8.6l-.4-2.1-1.5-.8-2 .8-1.4-2.4 1.6-1.4V9.2L3.3 7.8l1.4-2.4 2 .8 1.5-.8z"/></svg></button>
+        <button class="pb__perf" type="button" data-pb-perf aria-expanded="false" title="Processor load">DSP<span class="pb__load"><b></b><span data-pb-perf-dsp>–</span></span></button>
+      </div></div>
+    </div>
+  </section>
+  <svg class="pb__defs" aria-hidden="true" focusable="false"><defs><radialGradient id="pbCap" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#7a7a84"/><stop offset="0.45" stop-color="#34343b"/><stop offset="1" stop-color="#121216"/></radialGradient><radialGradient id="pbShine" cx="40%" cy="22%" r="85%"><stop offset="0" stop-color="#fff" stop-opacity="0.26"/><stop offset="0.42" stop-color="#fff" stop-opacity="0.05"/><stop offset="0.7" stop-color="#000" stop-opacity="0.12"/><stop offset="1" stop-color="#000" stop-opacity="0.5"/></radialGradient><linearGradient id="pbLip" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.38"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.05"/><stop offset="1" stop-color="#000" stop-opacity="0.5"/></linearGradient><linearGradient id="pbMetal" x2="1" y2="1"><stop offset="0" stop-color="#f2f2f4"/><stop offset="0.35" stop-color="#a5a6ab"/><stop offset="0.55" stop-color="#d9dadd"/><stop offset="1" stop-color="#6d6e74"/></linearGradient><radialGradient id="ashRim" cx="36%" cy="28%" r="85%"><stop offset="0" stop-color="#e8f4f4" stop-opacity="0.62"/><stop offset="0.5" stop-color="#8fa9ab" stop-opacity="0.5"/><stop offset="1" stop-color="#24383b" stop-opacity="0.72"/></radialGradient>
+      <radialGradient id="ashBowl" cx="60%" cy="66%" r="72%"><stop offset="0" stop-color="#a9b8b4" stop-opacity="0.6"/><stop offset="0.62" stop-color="#53625f" stop-opacity="0.68"/><stop offset="1" stop-color="#16211f" stop-opacity="0.82"/></radialGradient>
+      <radialGradient id="ashDust"><stop offset="0" stop-color="#cfcac1" stop-opacity="1"/><stop offset="0.55" stop-color="#99948a" stop-opacity="0.7"/><stop offset="1" stop-color="#6d6860" stop-opacity="0"/></radialGradient>
+      <radialGradient id="ashTar"><stop offset="0" stop-color="#35250f" stop-opacity="0.75"/><stop offset="0.55" stop-color="#4a320f" stop-opacity="0.58"/><stop offset="0.86" stop-color="#573809" stop-opacity="0.8"/><stop offset="1" stop-color="#3a270c" stop-opacity="0.2"/></radialGradient>
+      <filter id="ashStain" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.045 0.06" numOctaves="4" seed="11"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 3.6 0 0 -1.12"/><feComposite in="SourceGraphic" operator="in"/></filter>
+      <linearGradient id="ashPaper" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="0.55" stop-color="#f1ede4"/><stop offset="1" stop-color="#b9b2a4"/></linearGradient><linearGradient id="ashFilter" x2="0" y2="1"><stop offset="0" stop-color="#eab672"/><stop offset="0.55" stop-color="#cf9048"/><stop offset="1" stop-color="#8a5722"/></linearGradient></defs></svg>
+  <div class="pb__space" data-pb-space>
+    <svg class="pb__cables" data-pb-cables aria-hidden="true"></svg>
+    <svg class="pb__cables pb__cables--top" data-pb-cables-top aria-hidden="true"></svg>
+    <div class="pb__win" data-pb-win="AV Color" data-pb-type="AV Color">
+    <div class="pb__win-head" data-pb-drag>
+      <span class="pb__ports"><button class="pb__jack pb__jack--in pb__jack--midi" type="button" data-pb-min="AV Color" aria-label="AV Color MIDI input" title="MIDI in"></button></span>
+      <span class="pb__win-name">AV Color<i class="pb__dot" data-pb-live="AV Color"></i></span>
+      <span class="pb__ctl"><button class="pb__ctl-b pb__power" type="button" data-pb-power aria-pressed="true" aria-label="AV Color power" title="On / off"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 5.6a6 6 0 1 0 7.4 0"/><path d="M10 3v6.5"/></svg></button><button class="pb__ctl-b pb__ctl-set" type="button" data-pb-swap aria-label="Replace AV Color" title="Replace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12l-3.2-3.2M16 13H4l3.2 3.2"/></svg></button><button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold AV Color">–</button><button class="pb__ctl-b" type="button" data-pb-close aria-label="Close AV Color">×</button></span>
+      <span class="pb__ports"><button class="pb__jack pb__jack--out pb__jack--midi" type="button" data-pb-mout="AV Color" aria-label="AV Color MIDI output" title="MIDI out"></button><button class="pb__jack pb__jack--out pb__jack--audio" type="button" data-pb-out="AV Color" aria-label="AV Color output" title="Audio out"></button></span>
+    </div>
+    <div class="pb__win-body"><div class="avc">
+    <input type="hidden" data-pb-state data-avc-state aria-label="Piece">
+    <div class="seq__bar" data-own>
+      <button class="rv__btn pb__playbtn" type="button" data-avc-play aria-pressed="false" aria-label="Play" title="Play (space bar)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5v13L17 10z"/></svg></button>
+      <select class="rv__select avc__piece" data-avc-piece aria-label="Piece"></select>
+      <input type="file" accept=".json,application/json" data-avc-file hidden>
+      <select class="rv__select" data-avc-key aria-label="Key"></select><select class="rv__select avc__scale" data-avc-scale aria-label="Scale"></select>
+    </div>
+    <canvas class="avc__canvas" data-avc-canvas aria-label="The piece: click to send the play line there"></canvas>
+    <div class="avc__tabs" role="tablist">
+      <button class="avc__tabbtn" type="button" role="tab" data-avc-tabbtn="connect" aria-selected="true">Connect</button><button class="avc__tabbtn" type="button" role="tab" data-avc-tabbtn="midi" aria-selected="false">MIDI</button><button class="avc__tabbtn" type="button" role="tab" data-avc-tabbtn="play" aria-selected="false">Play</button>
+    </div>
+    <div class="avc__tab" data-avc-tab="connect" role="tabpanel" data-own>
+      <div class="avc__conns" data-avc-conns></div>
+      <button class="rv__btn avc__add" type="button" data-avc-add>+ Connection</button>
+    </div>
+    <div class="avc__tab" data-avc-tab="midi" role="tabpanel" hidden>
+      <div class="avc__fields">
+        <label class="avc__field" data-own><span>Notes in</span><select class="rv__select" data-avc-in aria-label="Notes in"><option value="animate">animate the shapes</option><option value="jump">jump to a phrase</option><option value="light">light exact pitches</option><option value="input">source only</option></select></label>
+        <label class="avc__field" data-own><span>Knob CCs from</span><input class="rv__select avc__num" type="number" min="0" max="120" data-avc-cc aria-label="Knob CCs from"></label>
+        <label class="avc__field"><span>Notes out</span><select class="rv__select" data-avc-send aria-label="Notes out"><option value="on">on</option><option value="off">off</option></select></label>
+        <label class="avc__field" data-own><span>Channels</span><select class="rv__select" data-avc-by aria-label="Channels"><option value="voice">one per voice</option><option value="phrase">one per phrase</option><option value="one">all on 1</option></select></label>
+      </div>
+      <div class="avc__knobrow"><label class="rv__knob pb__knob" data-pb-knob="avc-k1" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 1">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k1"></output><span class="rv__lbl">Knob 1</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k2" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 2">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k2"></output><span class="rv__lbl">Knob 2</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k3" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 3">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k3"></output><span class="rv__lbl">Knob 3</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k4" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 4">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k4"></output><span class="rv__lbl">Knob 4</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k5" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 5">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k5"></output><span class="rv__lbl">Knob 5</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k6" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 6">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k6"></output><span class="rv__lbl">Knob 6</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k7" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 7">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k7"></output><span class="rv__lbl">Knob 7</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-k8" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="0" data-default="0" aria-label="Knob 8">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-k8"></output><span class="rv__lbl">Knob 8</span>
+    </label><label class="rv__knob pb__knob" data-pb-knob="avc-voice" data-ac-knob>
+      <input class="wind__input" type="range" min="0" max="100" value="60" data-default="60" aria-label="Voice">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg>
+      <output class="rv__val" data-pb-val="avc-voice"></output><span class="rv__lbl">Voice</span>
+    </label></div>
+    </div>
+    <div class="avc__tab" data-avc-tab="play" role="tabpanel" hidden>
+      <div class="avc__fields">
+        <label class="avc__field" data-own><span>Plays by</span><select class="rv__select" data-avc-mode aria-label="Plays by"></select></label>
+        <label class="avc__field" data-own><span>Direction</span><select class="rv__select" data-avc-dir aria-label="Direction"><option value="lr">left to right</option><option value="rl">right to left</option><option value="tb">top to bottom</option><option value="bt">bottom to top</option></select></label>
+        <label class="avc__field" data-own><span>At the end</span><select class="rv__select" data-avc-end aria-label="At the end"><option value="loop">loop</option><option value="bounce">bounce</option><option value="once">stop</option></select></label>
+        <label class="avc__field" data-own><span>Play lines</span><select class="rv__select" data-avc-lines aria-label="Play lines"><option value="1">1</option><option value="2">2 (canon)</option><option value="3">3</option><option value="4">4</option></select></label>
+        <label class="avc__field" data-own><span>Line gap (beats)</span><input class="rv__select avc__num" type="number" min="0.5" step="0.5" data-avc-gap aria-label="Line gap (beats)"></label>
+      </div>
+    </div>
+  </div></div>
+  </div><div class="pb__win pb__win--util" data-pb-win="Output" data-pb-type="Output">
+    <div class="pb__win-head" data-pb-drag>
+      <span class="pb__ports"><button class="pb__jack pb__jack--in pb__jack--audio" type="button" data-pb-in="Output" aria-label="Output input" title="Audio in"></button></span>
+      <span class="pb__win-name">Output<i class="pb__dot" data-pb-live="Output"></i></span>
+      <span class="pb__ctl"><button class="pb__ctl-b pb__power" type="button" data-pb-power aria-pressed="true" aria-label="Output power" title="On / off"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 5.6a6 6 0 1 0 7.4 0"/><path d="M10 3v6.5"/></svg></button><button class="pb__ctl-b pb__ctl-set" type="button" data-pb-swap aria-label="Replace Output" title="Replace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12l-3.2-3.2M16 13H4l3.2 3.2"/></svg></button><button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold Output">–</button><button class="pb__ctl-b" type="button" data-pb-close aria-label="Close Output">×</button></span>
+      <span class="pb__ports"></span>
+    </div>
+    <div class="pb__win-body"><div class="pb__out">
+      <select class="rv__select pb__outsel" data-pb-outsel aria-label="Output device"><option value="">Default output</option></select>
+      <div class="mt__slot pb__oslot" data-pb-ofader tabindex="0" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80"><i class="mt__cap"></i><svg viewBox="0 0 48 48" aria-hidden="true"><path class="pb__track" d="M 9.86 38.14 A 20 20 0 1 1 38.14 38.14"/><path class="pb__arc" d="" data-ac-arc/><circle class="pb__skirt" cx="24" cy="24" r="16.5"/><circle class="pb__knurl" cx="24" cy="24" r="15.4"/><circle class="rv__rim" cx="24" cy="24" r="15"/><circle class="pb__shine" cx="24" cy="24" r="15"/><g data-ac-pointer><path class="rv__ptr" d="M24 21.5V11"/><path class="pb__short" d="M24 19.5v-6.5"/></g></svg></div>
+      <canvas class="pb__meter" data-pb-meter aria-hidden="true"></canvas>
+      <output class="pb__outval mono" data-pb-outval></output>
+      <output class="pb__outval pb__lufs mono" data-pb-lufs title="Loudness, the last 3 seconds">– LUFS</output>
+      <output class="pb__outval pb__clipst mono" data-pb-clipst title="The limiter's gain reduction"></output>
+      <input type="range" min="0" max="100" value="80" data-default="80" data-pb-outvol aria-label="Volume level" hidden>
+    </div></div>
+  </div>
+    <div class="pb__win pb__win--util" data-pb-win="MIDI In" data-pb-type="MIDI In">
+    <div class="pb__win-head" data-pb-drag>
+      <span class="pb__ports"></span>
+      <span class="pb__win-name">MIDI In<i class="pb__dot" data-pb-live="MIDI In"></i></span>
+      <span class="pb__ctl"><button class="pb__ctl-b pb__power" type="button" data-pb-power aria-pressed="true" aria-label="MIDI In power" title="On / off"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 5.6a6 6 0 1 0 7.4 0"/><path d="M10 3v6.5"/></svg></button><button class="pb__ctl-b pb__ctl-set" type="button" data-pb-swap aria-label="Replace MIDI In" title="Replace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12l-3.2-3.2M16 13H4l3.2 3.2"/></svg></button><button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold MIDI In">–</button><button class="pb__ctl-b" type="button" data-pb-close aria-label="Close MIDI In">×</button></span>
+      <span class="pb__ports"><button class="pb__jack pb__jack--out pb__jack--midi" type="button" data-pb-mout="MIDI In" aria-label="MIDI In MIDI output" title="MIDI out"></button></span>
+    </div>
+    <div class="pb__win-body"><div class="pb__midi"><select class="rv__select" data-pb-midiin aria-label="MIDI input device"><option value="">None</option><option value="keys">Computer keys</option><option value="*">All</option></select><i class="pb__act" data-pb-midiin-act></i></div></div>
+  </div>
+    <div class="pb__win pb__win--util" data-pb-win="MIDI Out" data-pb-type="MIDI Out">
+    <div class="pb__win-head" data-pb-drag>
+      <span class="pb__ports"><button class="pb__jack pb__jack--in pb__jack--midi" type="button" data-pb-min="MIDI Out" aria-label="MIDI Out MIDI input" title="MIDI in"></button></span>
+      <span class="pb__win-name">MIDI Out<i class="pb__dot" data-pb-live="MIDI Out"></i></span>
+      <span class="pb__ctl"><button class="pb__ctl-b pb__power" type="button" data-pb-power aria-pressed="true" aria-label="MIDI Out power" title="On / off"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.3 5.6a6 6 0 1 0 7.4 0"/><path d="M10 3v6.5"/></svg></button><button class="pb__ctl-b pb__ctl-set" type="button" data-pb-swap aria-label="Replace MIDI Out" title="Replace"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h12l-3.2-3.2M16 13H4l3.2 3.2"/></svg></button><button class="pb__ctl-b" type="button" data-pb-fold aria-pressed="false" aria-label="Fold MIDI Out">–</button><button class="pb__ctl-b" type="button" data-pb-close aria-label="Close MIDI Out">×</button></span>
+      <span class="pb__ports"></span>
+    </div>
+    <div class="pb__win-body"><div class="pb__midi"><select class="rv__select" data-pb-midiout aria-label="MIDI output device"><option value="">Choose a device…</option></select><i class="pb__act" data-pb-midiout-act></i></div></div>
+  </div>
+  </div>
+  
+</div>
+<script src="{{files}}app.js?v=6179ce7f81"></script>
+</body>
+</html>

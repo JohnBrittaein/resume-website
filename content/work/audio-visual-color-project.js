@@ -9,6 +9,9 @@ export default {
   musicCategory: "instruments",
   date: "2026",
   order: 1,
+  labOrder: 7,
+  labKind: "Instrument",
+  patch: { key: "av-color" },
   summary: "A Max engine and a browser studio that turn geometric drawings into music.",
   cover: "/images/projects/avc-geometry-editor.png",
   description:

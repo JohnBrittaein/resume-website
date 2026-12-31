@@ -2172,3 +2172,6 @@
 .rv__knobs .rv__knob { min-width: 0; }
 .pb__win--util[data-pb-type="Master"] { --acc: #e9e3d3; }
 .pb__win--util[data-pb-type="Master"] .pb__knob svg { width: 2.5rem; height: 2.5rem; }
+
+/* an instrument from Patchy Lab (src/pages/patchy-lab.mjs); it sets its own height */
+.item__lab { width: 100%; height: 40rem; margin: 1.5rem 0 0; border: 0; background: none; }

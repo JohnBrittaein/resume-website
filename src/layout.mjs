@@ -30,7 +30,7 @@ function csp(site) {
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: https://i.ytimg.com",
     "media-src 'self'",
-    "frame-src https://www.youtube-nocookie.com https://player.vimeo.com https://bandcamp.com https://w.soundcloud.com https://open.spotify.com",
+    "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://bandcamp.com https://w.soundcloud.com https://open.spotify.com",
     `connect-src 'self'${formOrigin}`,
     `form-action 'self' mailto:${formOrigin}`,
     "base-uri 'self'",

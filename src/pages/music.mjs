@@ -1,8 +1,5 @@
 import { html, md, isTodo } from "../../scripts/lib/html.mjs";
-import { patchLab } from "./lab.mjs";
-import { synthSection } from "../modules/resynth/markup.mjs";
-import { windSection } from "../modules/wind-generator/markup.mjs";
-import { roomverbSection } from "../modules/roomverb/markup.mjs";
+import { patchyFrame } from "./patchy-lab.mjs";
 import { url } from "../../scripts/lib/paths.mjs";
 import { audioPlayer, comparisonTable, videoEmbed, embed, picture, zoomable } from "../components/media.mjs";
 import { pageHead, breadcrumbs, specList, linkList, credits, prevNext, arrow } from "../components/ui.mjs";
@@ -104,10 +101,7 @@ export function musicItem(ctx, item) {
   <h1 class="page-title page-title--item">${item.title}</h1>
   ${item.subtitle ? html`<p class="item__sub mono">${item.subtitle}</p>` : ""}
   ${item.lede ? html`<p class="lede">${item.lede}</p>` : ""}
-  ${item.synth ? synthSection() : ""}
-  ${item.wind ? windSection() : ""}
-  ${item.roomverb ? roomverbSection() : ""}
-  ${item.patch ? html`<div class="item__patch item__patch--solo">${patchLab({ ...item.patch, solo: true })}</div>` : ""}
+  ${patchyFrame(item)}
   <div class="item__grid">
     <div class="item__main">
       ${item.audio.map((a) => audioPlayer(a, { size: "player--big" }))}
